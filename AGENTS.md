@@ -46,6 +46,28 @@ On the menu screen, level 1 is built as an animated backdrop: `update(dt, input)
 
 Stars are automatic unless the game calls `api.setStars(n)` (1–3, its own rating, shown live and used at the end): 3 = no hits OR time ≤ par, 2 = ≤ 3 hits OR time ≤ 2×par, 1 = finished.
 
+## Shared cute characters (`shared/toys.js`) — use these instead of building your own people
+```js
+import { makeChibi } from '../../shared/toys.js';
+const kid = makeChibi({ skin, shirt, pants, hat /* color or null */, hair });   // ~1.6 tall, feet at y=0, faces +Z
+scene.add(kid.object);
+// every frame: kid.update(dt, walkSpeed0to1)
+// reactions: kid.cheer(), kid.wave(), kid.wobble(), kid.hop(), kid.setLean(radians), kid.lookAt(vec3 | null)
+```
+Scale with `kid.object.scale.setScalar(s)`. It already breathes, blinks and looks around.
+
+## Design pillars (most important — a game that passes tests but is plain is a failed game)
+- **Finesse:** the core action needs a skill moment — timing, aiming, a path choice, a rhythm. "Hold a button until done" or
+  "walk into the ring" alone is not enough. Kids should feel *clever* or *skilled* when they get it right.
+- **Elegance:** a perfect action is rewarded more than an OK one (a golden glint, a musical note in a rising melody, a combo).
+  Good feedback is layered: sound + motion + particles + the character reacting.
+- **Thought:** something to decide — which order, which route, when to go, what to pick.
+- **Variety:** every 1–2 levels introduce one new idea (a new object, a twist, a new place). Never just "more of the same".
+- **Cute characters (chibi style):** head ≈ 50–60% of total height, big round eyes (dark sphere + 1–2 white highlight dots,
+  placed low on the face), pink blush cheeks (flat pink circles), a tiny smile, round soft bodies, short stubby limbs,
+  pastel/candy colors, `roughness ~.4`. Idle animation always: gentle breathing (scale y ±3%), blinking every 2–4 s, small sways.
+  Characters react to everything: look at targets, cheer, wobble when bumped, balance with arms.
+
 ## Game design rules
 - Levels are **data** in the `levels` array. They get harder step by step: more targets, more obstacles, longer distances, moving things. Level 1 should be finishable by a 4-year-old in under a minute.
 - At least 10 levels when finished.

@@ -17,6 +17,10 @@ Roles: **Claude** = planner, tester, reviewer, git. **pi + local LLM** (`tools/c
 ## Phase cycle
 develop → test → fix bugs → add levels/features → add fun/easter eggs → (back to test) …
 A game is `done` when the STATUS checklist is all ticked and 2 consecutive review passes find nothing important.
+**Publish gate (Claude answers in STATUS.md before unhiding):** What is the skill/finesse moment? What is the
+satisfying reward for doing it perfectly? What decision does the player make? What new idea does each level add?
+Is the character genuinely cute (chibi rules in AGENTS.md)? Any weak answer → not ready, write tasks to fix it.
+(User rejected Cloud Stacker v1 for being plain with a non-cute figure — tests + checklist are NOT enough.)
 Then set `hidden: false` in game.json (it's already on the index if hidden is absent) and notify the user.
 
 ## Limits
