@@ -8,6 +8,8 @@ const CONE = new THREE.ConeGeometry(1, 1, 4);
 const TOR = new THREE.TorusGeometry(1, .13, 10, 28);
 const MATS = {};
 const mat = c => MATS[c] || (MATS[c] = new THREE.MeshStandardMaterial({ color: c }));
+// glowing window material for the evening level
+const GLOW = new THREE.MeshStandardMaterial({ color: 0xffdd66, emissive: 0xffaa22, emissiveIntensity: 1 });
 function put(parent, geo, c, x, y, z, sx = 1, sy = sx, sz = sx) {
   const m = new THREE.Mesh(geo, mat(c));
   m.position.set(x, y, z); m.scale.set(sx, sy, sz);
@@ -78,15 +80,87 @@ const levels = [
       { pos: [22, -70], orders: ['milk'] },
     ],
     sheep: [[-6, -18], [14, -28], [4, -58], [16, -66], [-8, -40]],
-    stream: [8, -46, -8, -46], // little blue stream crossing the road
-    bridge: [0, -46], // wooden bridge deck over the stream
+    streams: [[8, -46, -8, -46]], // little blue stream crossing the road
+    bridges: [[0, -46]], // wooden bridge deck over the stream
+  },
+  {
+    par: 75, dairy: [0, 0],
+    road: [[0, 0], [0, -12], [10, -20], [10, -34], [2, -42], [-8, -52], [-8, -64], [2, -72], [12, -72]],
+    houses: [
+      { pos: [15, -22], orders: ['milk'] },
+      { pos: [-2, -48], orders: ['eggs'] },
+      { pos: [-13, -66], orders: ['hay'] },
+      { pos: [17, -76], orders: ['milk'] },
+    ],
+    sheep: [[5, -26], [-2, -46], [6, -68]],
+    mud: [[10, -27, 3.5], [2, -42, 4], [-8, -58, 3.5]], // sticky mud: 30% speed
+  },
+  {
+    par: 85, dairy: [0, 0],
+    road: [[0, 0], [0, -14], [-10, -22], [-10, -36], [-2, -46], [-2, -60], [8, -68], [18, -76], [28, -76]],
+    houses: [
+      { pos: [-15, -24], orders: ['milk'] },
+      { pos: [-14, -50], orders: ['eggs'] },
+      { pos: [4, -62], orders: ['hay'] },
+      { pos: [20, -82], orders: ['milk'] },
+      { pos: [34, -72], orders: ['eggs'] },
+    ],
+    sheep: [[-5, -28], [-14, -42], [2, -66], [22, -72]],
+    streams: [[-18, -29, -2, -29], [-10, -53, 6, -53]],
+    bridges: [[-10, -29], [-2, -53]],
+  },
+  {
+    par: 90, dairy: [0, 0],
+    road: [[0, 0], [0, -12], [12, -20], [12, -34], [2, -42], [2, -56], [12, -64], [24, -64], [30, -52]],
+    houses: [
+      { pos: [17, -22], orders: ['milk'] },
+      { pos: [-4, -44], orders: ['eggs'] },
+      { pos: [-2, -60], orders: ['hay'] },
+      { pos: [16, -70], orders: ['milk'] },
+      { pos: [36, -50], orders: ['eggs'] },
+    ],
+    // duck families crossing the road, back and forth (bump one → it quacks & flutters)
+    ducks: [[[8, -27], [16, -27]], [[-2, -49], [6, -49]]],
+  },
+  {
+    par: 100, dairy: [0, 0],
+    road: [[0, 0], [0, -10], [8, -16], [8, -28], [0, -34], [0, -46], [8, -52], [8, -66], [-2, -74], [-2, -88], [8, -94]],
+    houses: [
+      { pos: [13, -18], orders: ['milk'] },
+      { pos: [-6, -30], orders: ['eggs'] },
+      { pos: [-6, -42], orders: ['hay'] },
+      { pos: [14, -58], orders: ['milk'] },
+      { pos: [-8, -80], orders: ['eggs'] },
+      { pos: [14, -96], orders: ['hay'] },
+    ],
+    sheep: [[3, -22], [3, -40], [3, -58], [-7, -68], [3, -86]],
+    narrow: true, // fences hug both sides of the road
+  },
+  {
+    par: 120, dairy: [0, 0], evening: true, // warm sunset sky, glowing house windows
+    road: [[0, 0], [0, -14], [10, -22], [10, -36], [0, -44], [-10, -52], [-10, -66], [0, -74], [10, -82], [22, -88], [32, -88]],
+    houses: [
+      { pos: [15, -24], orders: ['milk'] },
+      { pos: [5, -50], orders: ['eggs'] },
+      { pos: [-17, -50], orders: ['hay'] },
+      { pos: [-4, -70], orders: ['milk'] },
+      { pos: [16, -84], orders: ['eggs'] },
+      { pos: [28, -94], orders: ['hay'] },
+      { pos: [38, -82], orders: ['milk'] },
+    ],
+    sheep: [[5, -28], [5, -40], [-14, -44], [-6, -80], [16, -78]],
+    mud: [[10, -29, 3.5], [-10, -64, 3]],
+    streams: [[-16, -57, -4, -57]],
+    bridges: [[-10, -57]],
+    ducks: [[[-5, -8], [5, -8]], [[-15, -63], [-5, -63]]],
   },
 ];
 
 startGame({
   id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚜', action: '📯', levels,
-  build(api, level) {
+  build(api, level, index) {
     const { scene } = api;
+    if (level.evening) scene.background = new THREE.Color(0xff9950); // warm sunset
 
     // ----- ground -----
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), mat(0x7ccf5a));
@@ -104,6 +178,11 @@ startGame({
       const stripe = put(scene, BOX, 0xeccf9c, (x1 + x2) / 2, .11, (z1 + z2) / 2, 2.2, .12, len + 5.5);
       stripe.rotation.y = ang; stripe.castShadow = false;
     }
+    // round discs at every road point so bends have no box seams
+    road.forEach(([x, z]) => {
+      const disc = put(scene, CYL, 0xd9b47a, x, .05, z, 2.75, .1, 2.75); disc.castShadow = false;
+      const sd = put(scene, CYL, 0xeccf9c, x, .11, z, 1.1, .13, 1.1); sd.castShadow = false;
+    });
 
     // ----- soft green hills around the edges -----
     const HILL_G = [0x69bd4c, 0x8ad868, 0x59ad41, 0x74c957];
@@ -117,20 +196,32 @@ startGame({
       const pond = put(scene, SPH, 0x4aa8e8, px, .02, pz, rx, .06, rz); pond.castShadow = false;
     });
 
-    // ----- stream + bridge (level 5) -----
-    if (level.stream) {
-      const [x1, z1, x2, z2] = level.stream;
+    // ----- streams + bridges -----
+    const streams = level.streams || (level.stream ? [level.stream] : []);
+    const bridges = level.bridges || (level.bridge ? [level.bridge] : []);
+    streams.forEach(([x1, z1, x2, z2]) => {
       const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
       const water = put(scene, BOX, 0x4aa8e8, (x1 + x2) / 2, .02, (z1 + z2) / 2, 5, .06, len);
       water.rotation.y = Math.atan2(dx, dz); water.castShadow = false;
-    }
-    if (level.bridge) {
-      const [bx, bz] = level.bridge;
+    });
+    bridges.forEach(([bx, bz]) => {
       const deck = put(scene, BOX, 0x9a6a3a, bx, .12, bz, 5, .2, 7);
       deck.castShadow = false;
       put(scene, BOX, 0x7a5230, bx - 2.4, .5, bz, .2, .8, 7);
       put(scene, BOX, 0x7a5230, bx + 2.4, .5, bz, .2, .8, 7);
-    }
+    });
+
+    // ----- mud patches: brown flat discs with bubbly spheres, slow the tractor to 30% -----
+    const mudBubbles = [];
+    (level.mud || []).forEach(([mx, mz, mr]) => {
+      const disc = put(scene, CYL, 0x6a4526, mx, .07, mz, mr, .14, mr); disc.castShadow = false;
+      for (let k = 0; k < 6; k++) {
+        const r = .15 + Math.random() * .22;
+        const b = put(scene, SPH, 0x7d5530, mx + (Math.random() - .5) * mr * 1.5, .12, mz + (Math.random() - .5) * mr * 1.5, r);
+        b.castShadow = false;
+        mudBubbles.push({ m: b, r, ph: Math.random() * 6 });
+      }
+    });
 
     // ----- dairy (start): white barn with big milk bottle on the roof, off to the side of the road -----
     const dairy = new THREE.Group();
@@ -154,6 +245,12 @@ startGame({
       const roof = put(inner, CONE, 0xbb4433, 0, 4.2, 0, 4.4, 2.4, 3.6); roof.rotation.y = Math.PI / 4;
       put(inner, BOX, 0x775533, 0, 1, 2.05, 1.4, 2, .2);
       put(inner, BOX, 0x996644, 1.5, 4.3, -.9, .7, 1.8, .7); // chimney
+      if (level.evening) { // glowing windows in the evening level
+        [[-1.5, 1.8], [1.5, 1.8]].forEach(([wx, wy]) => {
+          const win = new THREE.Mesh(BOX, GLOW);
+          win.position.set(wx, wy, 2.02); win.scale.set(1.1, .9, .12); inner.add(win);
+        });
+      }
       // family: 2 round figures by the door
       const family = [];
       [[-1.2, 0xffddbb], [1.2, 0xeeaa77]].forEach(([fx, fc], j) => {
@@ -178,7 +275,7 @@ startGame({
         item.position.x = (j - (h.orders.length - 1) / 2) * 1.3;
         bubble.add(item); return item;
       });
-      return { g, ring, ringPos, bubble, orderMeshes, orders: h.orders.slice(), remaining: h.orders.length, family, done: false, jump: 0, px: h.pos[0], pz: h.pos[1] };
+      return { g, ring, ringPos, bubble, orderMeshes, orders: h.orders.slice(), remaining: h.orders.length, family, done: false, jump: 0, hearts: 0, heartT: 0, px: h.pos[0], pz: h.pos[1] };
     });
 
     // ----- tractor with trailer: starts on the road 6 units in front of the dairy, facing along it -----
@@ -214,16 +311,18 @@ startGame({
       trailer.add(c); return { type: t, mesh: c, row };
     });
 
-    // ----- fence posts along parts of the road -----
+    // ----- fence posts along parts of the road (both sides & dense when the road is narrow) -----
     for (let i = 0; i < road.length - 1; i += 1) {
       const [x1, z1] = road[i], [x2, z2] = road[i + 1];
       const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
-      const nx = -dz / len * 3.4, nz = dx / len * 3.4;
-      const n = Math.floor(len / 3);
-      for (let k = 0; k <= n; k++) {
-        const px = x1 + dx * (k / n) + nx, pz = z1 + dz * (k / n) + nz;
-        put(scene, BOX, 0xffffff, px, .5, pz, .18, 1, .18);
-      }
+      (level.narrow ? [3.0, -3.0] : [3.4]).forEach(s => {
+        const nx = -dz / len * s, nz = dx / len * s;
+        const n = Math.floor(len / (level.narrow ? 2 : 3));
+        for (let k = 0; k <= n; k++) {
+          const px = x1 + dx * (k / n) + nx, pz = z1 + dz * (k / n) + nz;
+          put(scene, BOX, 0xffffff, px, .5, pz, .18, 1, .18);
+        }
+      });
     }
 
     // ----- trees & hay bales scattered -----
@@ -260,7 +359,67 @@ startGame({
       put(s, SPH, 0x443333, 0, 1, -.95, .35); // head
       put(s, SPH, 0xfafafa, 0, 1.35, -.9, .2); // tuft
       [[-.4, .5], [.4, .5], [-.4, -.5], [.4, -.5]].forEach(([lx, lz]) => put(s, CYL, 0x443333, lx, .3, lz, .1, .6, .1));
-      return { mesh: s, home: new THREE.Vector2(x, z), dir: Math.random() * Math.PI * 2, timer: Math.random() * 2, bounce: 0 };
+      return { mesh: s, home: new THREE.Vector2(x, z), dir: Math.random() * Math.PI * 2, timer: Math.random() * 2, bounce: 0, hop: 0 };
+    });
+
+    // ----- black & white cows standing in the fields (2–4 per level) -----
+    function makeCow() {
+      const g = new THREE.Group();
+      put(g, BOX, 0xf5f5f5, 0, 1.1, 0, 1.1, .9, 1.7); // body
+      put(g, BOX, 0x222222, 0, 1.2, .35, 1.14, .55, .6); // spot on the back
+      put(g, BOX, 0x222222, 0, .95, -.55, 1.14, .5, .5); // spot on the side
+      put(g, BOX, 0xf5f5f5, 0, 1.55, -1.15, .6, .55, .6); // head
+      put(g, BOX, 0xff99aa, 0, 1.4, -1.5, .42, .26, .14); // pink nose
+      put(g, BOX, 0x222222, -.36, 1.75, -1.15, .16, .3, .16); // ear
+      put(g, BOX, 0x222222, .36, 1.75, -1.15, .16, .3, .16); // ear
+      put(g, BOX, 0xffaacc, 0, .6, .7, .4, .25, .4); // udder
+      [[-.4, .55], [.4, .55], [-.4, -.6], [.4, -.6]].forEach(([lx, lz]) => put(g, BOX, 0x333333, lx, .35, lz, .18, .7, .18));
+      put(g, BOX, 0x333333, 0, 1.2, .95, .08, .5, .08); // tail
+      return g;
+    }
+    const cows = [];
+    const cowCount = 2 + (index % 3);
+    let cowTries = 0;
+    while (cows.length < cowCount && cowTries++ < 80) {
+      const x = (rnd() - .5) * 70, z = -rnd() * 80 + 5;
+      if (nearRoad(x, z)) continue;
+      const g = makeCow(); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2; scene.add(g);
+      cows.push({ mesh: g, jump: 0, spin: 0, baseRot: g.rotation.y });
+    }
+
+    // ----- easter egg: a hidden golden chicken behind the last house -----
+    const chH = houses[houses.length - 1];
+    let nearP = road[0], bd = 1e9;
+    road.forEach(p => { const d = Math.hypot(p[0] - chH.px, p[1] - chH.pz); if (d < bd) { bd = d; nearP = p; } });
+    const chA = new THREE.Vector2(chH.px - nearP[0], chH.pz - nearP[1]).normalize();
+    const chicken = new THREE.Group();
+    chicken.position.set(chH.px + chA.x * 6.5, 0, chH.pz + chA.y * 6.5);
+    scene.add(chicken);
+    put(chicken, SPH, 0xffc820, 0, .5, 0, .4, .45, .5); // golden body
+    put(chicken, SPH, 0xffc820, 0, .95, -.3, .22); // head
+    put(chicken, CONE, 0xff8820, 0, .95, -.55, .09, .25, .09).rotation.x = -Math.PI / 2; // beak
+    put(chicken, CONE, 0xff5533, 0, 1.22, -.3, .09, .22, .09); // comb
+    const wingL = put(chicken, BOX, 0xffee44, -.44, .55, 0, .12, .32, .42);
+    const wingR = put(chicken, BOX, 0xffee44, .44, .55, 0, .12, .32, .42);
+    const chickenState = { found: false, t: 0, egg: false };
+
+    // ----- duck families crossing the road in a loop -----
+    const duckGroups = (level.ducks || []).map(([a, b]) => {
+      const grp = { ax: a[0], az: a[1], bx: b[0], bz: b[1], t: Math.random(), dir: 1, units: [] };
+      const len = Math.hypot(grp.bx - grp.ax, grp.bz - grp.az) || 1;
+      grp.len = len;
+      for (let k = 0; k < 3; k++) {
+        const d = new THREE.Group();
+        put(d, SPH, 0xffdd44, 0, .35, 0, .35, .3, .45); // body
+        put(d, SPH, 0xffdd44, 0, .72, -.25, .2); // head
+        put(d, CONE, 0xff8820, 0, .7, -.48, .08, .2, .08).rotation.x = -Math.PI / 2; // beak
+        const w1 = put(d, BOX, 0xf0c830, -.37, .4, 0, .12, .26, .36);
+        const w2 = put(d, BOX, 0xf0c830, .37, .4, 0, .12, .26, .36);
+        d.rotation.y = Math.atan2(grp.bx - grp.ax, grp.bz - grp.az); // face along the crossing
+        scene.add(d);
+        grp.units.push({ mesh: d, off: k * .9, w1, w2, quack: 0 });
+      }
+      return grp;
     });
 
     // ----- bouncing arrow over the next house -----
@@ -282,8 +441,23 @@ startGame({
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .6);
     };
     const flap = () => api.melody([900, 1200], .05, 'square');
-    api.onTap((ray) => { // tap: cows... here: clicking anything makes animals react
-      if (ray.intersectObjects(sheep.map(s => s.mesh), true).length) { moo(); return; }
+    api.onTap((ray) => { // tap: cows moo & spin, sheep hop, everything else goes "flap"
+      const cowHit = ray.intersectObjects(cows.map(c => c.mesh), true)[0];
+      if (cowHit) {
+        let o = cowHit.object;
+        while (o && !cows.some(c => c.mesh === o)) o = o.parent;
+        const c = cows.find(cc => cc.mesh === o);
+        if (c) {
+          c.spin = 1; c.jump = .8;
+          if (mooCd <= 0) { moo(); mooCd = .6; }
+          api.burst(c.mesh.position.clone().setY(2), 0xffffff, 14);
+          return;
+        }
+      }
+      if (ray.intersectObjects(sheep.map(s => s.mesh), true).length) {
+        sheep.forEach(s => { if (ray.intersectObject(s.mesh, true).length) s.hop = .8; });
+        flap(); api.sfx('tap'); return;
+      }
       flap(); api.sfx('tap');
     });
 
@@ -309,6 +483,7 @@ startGame({
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
     const flying = []; // items in flight: {mesh, from, to, t, house}
+    const hearts = []; // little red hearts floating up from delivered houses
     const nextHouse = () => houses.find(h => !h.done);
     let hud = '';
 
@@ -323,6 +498,7 @@ startGame({
       return false;
     };
     const inPuddle = (x, z) => puddles.some(p => Math.hypot(x - p.x, z - p.z) < p.r);
+    const inMud = (x, z) => (level.mud || []).some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr);
 
     // delivery: hop the crate in an arc to the house bubble
     function deliver(house) {
@@ -341,6 +517,7 @@ startGame({
         house.bubble.add(it);
       });
       house.jump = 1;
+      house.hearts = 5; house.heartT = 0; // family keeps waving & hearts float up for a few seconds
       api.sfx('pick');
       api.burst(house.ringPos.clone().setY(1), [0xffcc00, 0xff8844, 0xffffff], 24);
       if (mooCd <= 0) { moo(); mooCd = 1; }
@@ -366,18 +543,19 @@ startGame({
           let maxSpeed = 7;
           if (!onRoad(tractor.position.x, tractor.position.z)) maxSpeed *= .5;
           if (inPuddle(tractor.position.x, tractor.position.z)) { maxSpeed *= .6; if (Math.random() < dt * 8) api.burst(tractor.position.clone().setY(.3), 0x8a6a40, 4); }
+          if (inMud(tractor.position.x, tractor.position.z)) { maxSpeed *= .3; if (Math.random() < dt * 8) api.burst(tractor.position.clone().setY(.3), 0x6a4526, 4); }
           speed += (maxSpeed - speed) * Math.min(1, dt * 4);
         } else speed *= Math.max(0, 1 - dt * 5);
         tractor.position.x -= Math.sin(heading) * speed * dt;
         tractor.position.z -= Math.cos(heading) * speed * dt;
         tractor.rotation.y = heading;
-        tractor.position.y = Math.sin(api.time * 20) * .03 * (speed > 1 ? 1 : 0); // gentle rumble
+        tractor.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0); // suspension bounce while driving
         wheels.forEach(({ w, r }) => { w.rotation.x -= speed * dt / r; });
 
         // exhaust smoke
         smokeT -= dt;
         if (smokeT <= 0 && speed > .5) {
-          smokeT = .25;
+          smokeT = .3;
           const p = put(scene, SPH, 0xdddddd, 0, 0, 0, .2); p.castShadow = false;
           p.position.copy(tractor.localToWorld(new THREE.Vector3(.5, 2.35, -1.3)));
           smoke.push({ mesh: p, life: 1 });
@@ -385,6 +563,16 @@ startGame({
         for (let i = smoke.length - 1; i >= 0; i--) {
           const s = smoke[i]; s.life -= dt * 1.5; s.mesh.position.y += dt * 2; s.mesh.scale.setScalar(Math.max(.05, s.life) * .25);
           if (s.life <= 0) { scene.remove(s.mesh); smoke.splice(i, 1); }
+        }
+
+        // mud bubbles pulse
+        mudBubbles.forEach(b => { b.m.scale.y = b.r * (1 + Math.sin(api.time * 3 + b.ph) * .5); });
+
+        // hearts float up & fade
+        for (let i = hearts.length - 1; i >= 0; i--) {
+          const ht = hearts[i]; ht.life -= dt; ht.mesh.position.y += dt * 1.6;
+          ht.mesh.scale.setScalar(Math.max(.02, ht.life / 2) * .22);
+          if (ht.life <= 0) { scene.remove(ht.mesh); hearts.splice(i, 1); }
         }
 
         // --- deliveries ---
@@ -396,12 +584,21 @@ startGame({
             h.done = true;
             deliver(h);
           }
-          if (h.jump > 0) { // family jumps & waves
-            h.jump -= dt;
+          if (h.jump > 0 || h.hearts > 0) { // family jumps & waves
+            h.jump -= dt; h.hearts -= dt;
             h.family.forEach((f, j) => {
               f.position.y = Math.abs(Math.sin(api.time * 10 + j)) * .6;
               f.rotation.z = Math.sin(api.time * 12) * .3;
             });
+            if (h.hearts > 0) { // little hearts float up from the house
+              h.heartT -= dt;
+              if (h.heartT <= 0) {
+                h.heartT = .4;
+                const hm = put(scene, SPH, 0xff3355, h.px + (Math.random() - .5) * 3, 3.5, h.pz + (Math.random() - .5) * 3, .22);
+                hm.castShadow = false;
+                hearts.push({ mesh: hm, life: 2 });
+              }
+            }
           } else h.family.forEach(f => { f.position.y = 0; f.rotation.z = 0; });
         });
 
@@ -441,6 +638,7 @@ startGame({
           if (Math.hypot(d.x - s.home.x, d.z - s.home.y) > 6) s.dir = Math.atan2(s.home.x - d.x, s.home.y - d.y);
           d.x -= Math.sin(s.dir) * .8 * dt; d.z -= Math.cos(s.dir) * .8 * dt;
           s.mesh.position.y = Math.abs(Math.sin(api.time * 6 + s.home.x)) * .08;
+          if (s.hop > 0) { s.hop -= dt; s.mesh.position.y = Math.max(s.mesh.position.y, Math.abs(Math.sin(api.time * 12)) * .7); }
           // bump!
           if (tractor.position.distanceTo(d) < 1.6 && api.hit()) {
             s.bounce = .6; s.dir = Math.atan2(d.x - tractor.position.x, d.z - tractor.position.z);
@@ -456,12 +654,63 @@ startGame({
           }
         });
 
+        // --- cows: honk makes them jump, tap makes them spin ---
+        cows.forEach(c => {
+          if (c.jump > 0) { c.jump -= dt; c.mesh.position.y = Math.abs(Math.sin(c.jump * 6)) * .9; }
+          else c.mesh.position.y = 0;
+          if (c.spin > 0) { c.spin -= dt; c.mesh.rotation.y += dt * 14; if (c.spin <= 0) c.mesh.rotation.y = c.baseRot; }
+        });
+
+        // --- golden chicken easter egg: flaps into the air, lays a rainbow egg ---
+        if (!chickenState.found && tractor.position.distanceTo(chicken.position) < 2.2) {
+          chickenState.found = true; chickenState.t = 0;
+          api.sfx('whoosh');
+          api.burst(chicken.position.clone().setY(1), 0xffd700, 20);
+        }
+        if (chickenState.found) {
+          chickenState.t += dt;
+          chicken.position.y = Math.min(9, chickenState.t * 3.5);
+          chicken.position.x += Math.sin(api.time * 2.5) * dt * 1.5;
+          chicken.position.z += Math.cos(api.time * 2.5) * dt * 1.5;
+          wingL.rotation.z = Math.sin(api.time * 22) * .8; wingR.rotation.z = -Math.sin(api.time * 22) * .8;
+          if (!chickenState.egg && chickenState.t > .5) {
+            chickenState.egg = true;
+            put(scene, SPH, 0xffffff, chicken.position.x, .35, chicken.position.z, .3, .38, .3); // the rainbow egg stays as a trophy
+            api.melody([523, 659, 784, 1047, 1319]);
+            api.burst(chicken.position.clone().setY(1), [0xff2244, 0xff8800, 0xffee00, 0x22cc44, 0x2288ff, 0x8844ff], 60);
+          }
+        }
+
+        // --- ducks crossing the road ---
+        duckGroups.forEach(grp => {
+          grp.t += grp.dir * dt * 1.2 / grp.len;
+          if (grp.t > 1) { grp.t = 1; grp.dir = -1; }
+          if (grp.t < 0) { grp.t = 0; grp.dir = 1; }
+          const dx = grp.bx - grp.ax, dz = grp.bz - grp.az;
+          grp.units.forEach((u, i) => {
+            const t = Math.max(0, Math.min(1, grp.t - u.off / grp.len * grp.dir));
+            u.mesh.position.set(grp.ax + dx * t, Math.abs(Math.sin(api.time * 5 + i)) * .06, grp.az + dz * t);
+            if (u.quack > 0) { // startled: quack & flutter
+              u.quack -= dt;
+              u.w1.rotation.z = Math.sin(api.time * 30) * .9; u.w2.rotation.z = -Math.sin(api.time * 30) * .9;
+              u.mesh.position.y += Math.abs(Math.sin(api.time * 18)) * .4;
+            } else { u.w1.rotation.z = 0; u.w2.rotation.z = 0; }
+            if (u.quack <= 0 && tractor.position.distanceTo(u.mesh.position) < 1.5 && api.hit()) {
+              u.quack = 1;
+              api.melody([440, 330], .07, 'square'); // quack!
+              api.burst(u.mesh.position.clone().setY(.8), 0xffdd44, 10);
+            }
+          });
+        });
+
         // --- horn ---
         if (input.actionPressed) {
           api.melody([392, 330], .15, 'square');
           if (mooCd <= 0) { moo(); mooCd = .8; }
           flap();
           api.burst(tractor.position.clone().setY(2.5), 0xffee66, 8);
+          cows.forEach(c => { if (tractor.position.distanceTo(c.mesh.position) < 7) { c.jump = 1; if (mooCd <= 0) { moo(); mooCd = .8; } } });
+          sheep.forEach(s => { if (tractor.position.distanceTo(s.mesh.position) < 7) s.hop = .8; });
         }
 
         api.follow(tractor, new THREE.Vector3(0, 18, 14), .06);

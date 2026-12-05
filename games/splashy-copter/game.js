@@ -10,9 +10,9 @@ const FLY_H = 8, SPEED = 9, RING_R = 2.5, FIRE_TIME = 1.5;
 const levels = [
   { par: 25, fires: [[2, 2], [3, 2]], birds: 0 },
   { par: 35, fires: [[1, 1], [3, 2], [2, 4]], birds: 0 },
-  { par: 45, fires: [[0, 0], [4, 1], [1, 3], [3, 4]], birds: 0 },
-  { par: 55, fires: [[0, 4], [2, 0], [4, 4], [1, 2], [3, 3]], birds: 2 },
-  { par: 65, fires: [[0, 0], [2, 1], [4, 0], [1, 3], [3, 2], [4, 4]], birds: 4 },
+  { par: 45, fires: [[0, 0], [4, 1], [1, 3], [3, 4]], birds: 0, tank: true },
+  { par: 55, fires: [[0, 4], [2, 0], [4, 4], [1, 2], [3, 3]], birds: 2, tank: true },
+  { par: 65, fires: [[0, 0], [2, 1], [4, 0], [1, 3], [3, 2], [4, 4]], birds: 4, tank: true },
 ];
 
 const cellPos = (c, r) => [(c - (N - 1) / 2) * PITCH, (r - (N - 1) / 2) * PITCH];
@@ -46,9 +46,14 @@ startGame({
     const roofGeo = new THREE.BoxGeometry(5.5, .35, 5.5);
     const winGeo = new THREE.BoxGeometry(.7, .9, .12);
     const winMat = S(0xfff3b0, { emissive: 0x665522 });
-    const buildings = [];                    // { x, z, h, group, bounce }
+    // water tank levels (3+) have a lake in one park cell — pick a cell without fires
+    const LAKE_CELLS = [[2, 2], [0, 4], [4, 0], [2, 0], [0, 0], [4, 4], [2, 4], [4, 2]];
+    const lakeCell = level.tank ? LAKE_CELLS.find(([c, r]) => !level.fires.some(([fc, fr]) => fc === c && fr === r)) : null;
+
+    const buildings = [];                    // { x, z, h, group, bounce } (null on the lake cell)
     const wins = [];                         // instance transforms
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
+      if (lakeCell && c === lakeCell[0] && r === lakeCell[1]) { buildings.push(null); continue; }
       const [x, z] = cellPos(c, r);
       const h = rand(2, 7);
       const g = new THREE.Group(); g.position.set(x, 0, z);
@@ -128,6 +133,33 @@ startGame({
       return { g, cones, puffs, x: b.x, z: b.z, b, health: 1, out: false, t: 0, fade: 0 };
     });
 
+    // ---------- lake with ducks (tank levels) ----------
+    let lake = null;
+    if (lakeCell) {
+      const [lx, lz] = cellPos(lakeCell[0], lakeCell[1]);
+      const water = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 2.7, .14, 28),
+        S(0x3d9bff, { roughness: .15, metalness: .2 }));
+      water.position.set(lx, .07, lz); scene.add(water);
+      const duckBodyGeo = new THREE.SphereGeometry(.3, 10, 8);
+      const duckHeadGeo = new THREE.SphereGeometry(.18, 8, 6);
+      const beakGeo = new THREE.ConeGeometry(.08, .22, 6);
+      const duckMat = S(0xfff3b0), beakMat = S(0xff9500);
+      const ducks = [];
+      for (let i = 0; i < 3; i++) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(duckBodyGeo, duckMat); body.scale.set(1, .85, 1.2); g.add(body);
+        const head = new THREE.Mesh(duckHeadGeo, duckMat); head.position.set(0, .35, .22); g.add(head);
+        const beak = new THREE.Mesh(beakGeo, beakMat);
+        beak.rotation.x = Math.PI / 2; beak.position.set(0, .33, .42); g.add(beak);
+        const a = i / 3 * Math.PI * 2 + .6;
+        g.position.set(lx + Math.cos(a) * 1.4, .25, lz + Math.sin(a) * 1.4);
+        g.rotation.y = -a - Math.PI / 2;
+        scene.add(g);
+        ducks.push({ g, seed: i * 2.1 });
+      }
+      lake = { x: lx, z: lz, ducks };
+    }
+
     // ---------- trees along the roads + toy cars ----------
     const treeTrunkGeo = new THREE.CylinderGeometry(.18, .22, .8, 8);
     const treeTopGeo = new THREE.SphereGeometry(.75, 12, 10);
@@ -205,7 +237,7 @@ startGame({
     // height of whatever is under a point: rooftop, else ground
     const surfaceY = (x, z) => {
       for (const b of buildings)
-        if (Math.abs(x - b.x) < 2.75 && Math.abs(z - b.z) < 2.75) return b.h + .45;
+        if (b && Math.abs(x - b.x) < 2.75 && Math.abs(z - b.z) < 2.75) return b.h + .45;
       return .06;
     };
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(.9, 1.8, 12), S(0xffdd00, { emissive: 0x775500 }));
@@ -245,10 +277,19 @@ startGame({
     const vel = new THREE.Vector3();
     let won = false;
     const tmp = new THREE.Vector3();
+    const TANK_MAX = 5, TANK_USE = TANK_MAX / 4;         // ~4 s of spraying
+    let tank = level.tank ? TANK_MAX : Infinity;
+    let glugT = 0, hudDrops = TANK_MAX;
+    const ringBase = new THREE.Color(0x66ccff), ringBright = new THREE.Color(0xeaffff);
 
     function updateHud() {
       const left = fires.filter(f => !f.out).length;
-      api.setHud(left ? '🔥'.repeat(left) : '🎉');
+      let hud = left ? '🔥'.repeat(left) : '🎉';
+      if (level.tank) {
+        const d = Math.ceil(tank);
+        if (d > 0) hud += ' ' + '💧'.repeat(d);
+      }
+      api.setHud(hud);
     }
     updateHud();
 
@@ -283,9 +324,35 @@ startGame({
         const pulse = 1 + Math.sin(api.time * 5) * .03;
         ring.scale.set(pulse, pulse, 1);
 
-        // --- arrow above the nearest burning fire ---
+        // --- water tank: spray usage + refill over the lake ---
+        let overLake = false;
+        if (lake && level.tank && tank < TANK_MAX) {
+          const ld = Math.hypot(copter.position.x - lake.x, copter.position.z - lake.z);
+          if (ld < 3) {
+            overLake = true;
+            tank = Math.min(TANK_MAX, tank + dt * TANK_MAX);   // full refill in ~1 s
+            glugT += dt;
+            if (glugT > .2) { glugT = 0; api.sfx('pick'); }
+          }
+        }
+        const hudWater = Math.ceil(tank);
+        if (level.tank && hudWater !== hudDrops) { hudDrops = hudWater; updateHud(); }
+        // ring turns bright over the lake
+        ring.material.color.lerp(overLake ? ringBright : ringBase, Math.min(1, 10 * dt));
+        // ducks bob on the water
+        for (const d of lake ? lake.ducks : []) {
+          d.g.position.y = .25 + Math.sin(api.time * 2.5 + d.seed) * .07;
+          d.g.rotation.z = Math.sin(api.time * 2 + d.seed) * .1;
+        }
+
+        // --- arrow above the nearest burning fire (or over the lake when tank is empty) ---
         const lit = fires.filter(f => !f.out);
-        if (lit.length) {
+        const tankEmpty = level.tank && tank <= 0;
+        if (tankEmpty && lake) {
+          arrow.visible = true;
+          arrow.position.set(lake.x, 4.5 + Math.sin(api.time * 4) * .5, lake.z);
+          arrow.rotation.y += dt * 3;
+        } else if (lit.length) {
           let best = lit[0], bd = Infinity;
           for (const f of lit) {
             const d = (f.x - copter.position.x) ** 2 + (f.z - copter.position.z) ** 2;
@@ -297,7 +364,8 @@ startGame({
         } else arrow.visible = false;
 
         // --- spraying water ---
-        const spraying = input.action;
+        const spraying = input.action && (!level.tank || tank > 0);
+        if (level.tank && spraying) tank = Math.max(0, tank - dt * TANK_USE);
         if (spraying) for (let i = 0; i < 2; i++) spawnDrop();
         for (const d of drops) {
           if (!d.alive) continue;
@@ -355,7 +423,7 @@ startGame({
 
         // building happy bounce
         for (const b of buildings) {
-          if (b.bounce > 0) {
+          if (b && b.bounce > 0) {
             b.bounce = Math.max(0, b.bounce - dt * 1.4);
             const s = 1 + Math.sin(b.bounce * Math.PI * 3) * .18 * b.bounce;
             b.group.scale.set(1 + (1 - s) * .5, s, 1 + (1 - s) * .5);
@@ -384,6 +452,31 @@ startGame({
 
         api.follow(copter, new THREE.Vector3(0, 13, 12));
         if (!lit.length && !won) { won = true; setTimeout(() => api.win(), 400); }
+      },
+
+      autoplay() {
+        const cx = copter.position.x, cz = copter.position.z;
+        const lit = fires.filter(f => !f.out);
+        if (!lit.length) return { x: 0, y: 0, action: false };
+        const steer = (tx, tz) => {
+          const dx = tx - cx, dz = tz - cz, len = Math.hypot(dx, dz);
+          if (len < .05) return { x: 0, y: 0 };
+          const s = Math.min(1, len / 3);          // slow down so we don't overshoot
+          return { x: dx / len * s, y: -dz / len * s };
+        };
+        // tank empty (or nearly) → refill at the lake first
+        if (level.tank && tank <= 0 && lake) {
+          const len = Math.hypot(lake.x - cx, lake.z - cz);
+          return len < .4 ? { x: 0, y: 0, action: false } : { ...steer(lake.x, lake.z), action: false };
+        }
+        let best = lit[0], bd = Infinity;
+        for (const f of lit) {
+          const d = (f.x - cx) ** 2 + (f.z - cz) ** 2;
+          if (d < bd) { bd = d; best = f; }
+        }
+        const len = Math.hypot(best.x - cx, best.z - cz);
+        const action = len < 1.5;
+        return len < .4 ? { x: 0, y: 0, action } : { ...steer(best.x, best.z), action };
       },
     };
   },
