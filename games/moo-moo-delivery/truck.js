@@ -1,7 +1,7 @@
 // The cute vintage milk truck: cream rounded body, navy roof & fenders, wooden crate bed
 // with silver milk cans, chunky tires with cream hubcaps, cow-face door logo.
 import { THREE } from '../../shared/engine.js';
-import { BOX, SPH, CYL, TOR, RBOX, M4, mergeMesh, blob, METALMAT } from './art.js';
+import { BOX, SPH, CYL, TOR, RBOX, M4, mergeMesh, blob, METALMAT, VCMAT } from './art.js';
 
 const CREAM = 0xf3e3c3, NAVY = 0x3d5a99, WOOD = 0x9a6a3e, TIRE = 0x2b2b2b, GLASS = 0xbfe6ff;
 
@@ -62,7 +62,7 @@ export function makeTruck() {
   const wheels = [];
   [[-1.04, -1.35, .5, .36], [1.04, -1.35, .5, .36], [-1.07, 1.25, .62, .44], [1.07, 1.25, .62, .44]]
     .forEach(([wx, wz, r, w]) => {
-      const m = new THREE.Mesh(wheelGeo(r, w, Math.sign(wx)));
+      const m = new THREE.Mesh(wheelGeo(r, w, Math.sign(wx)), VCMAT); // vertex-colored: dark tire + cream hubcap
       m.position.set(wx, r, wz); m.castShadow = true; g.add(m); wheels.push({ w: m, r });
     });
   // bed group where the delivery crates ride (floor top at y≈1.63)

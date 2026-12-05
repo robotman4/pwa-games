@@ -20,7 +20,7 @@ export function makeHills(scene) {
   blob(scene, false, ...parts);
 }
 
-// ----- big fluffy clouds: white sphere clusters, ONE merged mesh -----
+// ----- big fluffy clouds: pure white with a little emissive glow, ONE merged mesh -----
 export function makeClouds(scene) {
   const parts = [];
   [[-45, 26, -55, 1.2], [38, 30, -70, 1.4], [8, 34, -90, 1.6], [-68, 27, -18, 1.1], [62, 25, -28, 1.2],
@@ -30,7 +30,8 @@ export function makeClouds(scene) {
       parts.push([SPH_LO, 0xffffff, x + (k - 2) * 1.7 * s, y + (k % 2) * .8 * s, z + (Math.random() - .5) * 1.5, r, r * .72, r]);
     }
   });
-  blob(scene, false, ...parts);
+  const m = blob(scene, false, ...parts);
+  m.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, emissive: 0xffffff, emissiveIntensity: .3 });
 }
 
 // ----- round cauliflower trees: trunk IM + crown-sphere IM (2 greens) + apple IM -----
@@ -61,7 +62,7 @@ export function makeTrees(scene, treePos, rnd) {
     }
   });
   crownIM.count = ci;
-  crownIM.castShadow = trunkIM.castShadow = true; // only truck, houses & trees cast shadows
+  crownIM.castShadow = trunkIM.castShadow = false; // trees don't cast: keeps the software-renderer first frame cheap
   scene.add(trunkIM, crownIM);
   if (apples.length) {
     const appleIM = new THREE.InstancedMesh(SPH_TINY, mat(0xdd3322), apples.length);
@@ -130,6 +131,42 @@ export function makePebbles(scene, road, rnd, dum) {
     }
   }
   IM.count = n; scene.add(IM);
+}
+
+// ----- big yellow buttercup clusters hugging the road edge near the start (foreground) -----
+export function makeBigFlowers(scene, road, rnd) {
+  const IM = new THREE.InstancedMesh(SPH_TINY, new THREE.MeshStandardMaterial({ roughness: .7 }), 72);
+  const dummy = new THREE.Object3D(), col = new THREE.Color();
+  const C = [0xffd21e, 0xffe84a, 0xffc400, 0xffdd33];
+  // walk the first stretch of road, drop clusters of 6 big blossoms on both sides
+  let fi = 0, s = 2;
+  const at = (d) => { // point + normal at distance d along the first segments
+    let acc = 0;
+    for (let i = 0; i < road.length - 1; i++) {
+      const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (acc + len >= d) { const t = (d - acc) / len; return { x: x1 + dx * t, z: z1 + dz * t, nx: -dz / len, nz: dx / len }; }
+      acc += len;
+    }
+    return null;
+  };
+  while (fi < 72 && s < 26) {
+    const p = at(s); if (!p) break;
+    for (const side of [-1, 1]) {
+      if (fi >= 72) break;
+      const cx = p.x + p.nx * side * (3.6 + rnd()), cz = p.z + p.nz * side * (3.6 + rnd());
+      for (let k = 0; k < 6 && fi < 72; k++, fi++) {
+        dummy.position.set(cx + (rnd() - .5) * 1.6, .3 + rnd() * .2, cz + (rnd() - .5) * 1.6);
+        dummy.scale.setScalar(.3 + rnd() * .18); dummy.updateMatrix();
+        IM.setMatrixAt(fi, dummy.matrix);
+        IM.setColorAt(fi, col.set(C[(rnd() * C.length) | 0]));
+      }
+    }
+    s += 2.6 + rnd() * 2;
+  }
+  IM.count = fi; IM.instanceMatrix.needsUpdate = true;
+  if (IM.instanceColor) IM.instanceColor.needsUpdate = true;
+  scene.add(IM);
 }
 
 // ----- yellow buttercup flowers in clusters -----

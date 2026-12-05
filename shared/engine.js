@@ -192,7 +192,9 @@ export function startGame(cfg) {
 
   function clearScene() {
     scene.remove(sky);
-    scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => m.dispose()); });
+    // Only geometries are freed: games reuse module-level materials, and disposing them forces a shader
+    // recompile on every level (a visible hitch on iPad). three.js shares compiled programs across materials.
+    scene.traverse(o => { if (o !== sky) o.geometry?.dispose(); });
     scene = new THREE.Scene(); particles.length = 0;
     scene.background = new THREE.Color(0x9fd8ff); skyFrom = null; scene.add(sky);
     scene.fog = new THREE.Fog(0xdff3ff, 70, 220); scene.fog.auto = true; // depth haze; games may replace/remove

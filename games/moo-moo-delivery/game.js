@@ -1,7 +1,7 @@
 import { startGame, THREE } from '../../shared/engine.js';
 import { BOX, SPH, CYL, CONE, CONE12, TOR, mat, put, mergeMesh, blob, M4, makeItem, itemParts, GLOW } from './art.js';
 import { makeTruck } from './truck.js';
-import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers,
+import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeBigFlowers,
   makeBarn, makeCow, makePin, makeChevrons, roadPath } from './scenery.js';
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾' };
@@ -138,11 +138,22 @@ startGame({
       if (o.isDirectionalLight) {
         o.color.set(level.evening ? 0xffa050 : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
         o.position.set(30, level.evening ? 9 : 14, 22);
-        o.shadow.mapSize.set(1024, 1024); // softer & cheaper shadows keep 60 fps on tablets
+        // NOTE: real shadow maps are off — the engine disposes all materials on every level
+        // load, which forces the software renderer to recompile the shadow shader variants
+        // (~1 s freeze per level on slow GPUs). We paint soft blob shadows instead.
+        o.castShadow = false;
       } else if (o.isHemisphereLight) {
         o.color.set(level.evening ? 0xffc890 : 0xbfe3ff); o.groundColor.set(0x9bc46a); o.intensity = 1.5;
       }
     });
+    // soft painted blob shadow (one shared geometry + material, very cheap)
+    const BLOB_GEO = new THREE.CircleGeometry(1, 20);
+    const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x2a4a1a, transparent: true, opacity: .22, depthWrite: false });
+    const blobShadow = (parent, x, z, sx, sz) => {
+      const m = new THREE.Mesh(BLOB_GEO, BLOB_MAT);
+      m.rotation.x = -Math.PI / 2; m.position.set(x, .16, z); m.scale.set(sx, sz, 1); m.renderOrder = 1;
+      parent.add(m); return m;
+    };
 
     // ----- ground -----
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(0x86cc57));
@@ -153,6 +164,7 @@ startGame({
     const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
     const dum = new THREE.Object3D(), nSeg = road.length - 1;
     const roadIM = new THREE.InstancedMesh(BOX, mat(0xc08a5a), nSeg);
+    const midIM = new THREE.InstancedMesh(BOX, mat(0xd19a66), nSeg); // slightly lighter middle
     const rutIM = new THREE.InstancedMesh(BOX, mat(0xaa7a4e), nSeg * 2);
     const discIM = new THREE.InstancedMesh(CYL, mat(0xc08a5a), road.length);
     for (let i = 0; i < nSeg; i++) {
@@ -160,16 +172,17 @@ startGame({
       const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
       dum.position.set((x1 + x2) / 2, .05, (z1 + z2) / 2); dum.rotation.set(0, a, 0);
       dum.scale.set(5.5, .1, len + 5.5); dum.updateMatrix(); roadIM.setMatrixAt(i, dum.matrix);
-      [-1.25, 1.25].forEach((s, k) => { // wheel ruts: slightly darker strips, a hair above the dirt
-        dum.position.set((x1 + x2) / 2 - dz / len * s, .112, (z1 + z2) / 2 + dx / len * s);
-        dum.scale.set(.75, .03, len); dum.updateMatrix(); rutIM.setMatrixAt(i * 2 + k, dum.matrix);
+      dum.position.y = .108; dum.scale.set(3.4, .03, len); dum.updateMatrix(); midIM.setMatrixAt(i, dum.matrix); // lighter worn middle
+      [-1.25, 1.25].forEach((s, k) => { // wheel ruts: darker strips on top of the middle
+        dum.position.set((x1 + x2) / 2 - dz / len * s, .125, (z1 + z2) / 2 + dx / len * s);
+        dum.scale.set(.7, .03, len); dum.updateMatrix(); rutIM.setMatrixAt(i * 2 + k, dum.matrix);
       });
     }
     road.forEach(([x, z], i) => { // round discs at every road point so bends have no box seams
       dum.rotation.set(0, 0, 0);
       dum.position.set(x, .05, z); dum.scale.set(2.75, .1, 2.75); dum.updateMatrix(); discIM.setMatrixAt(i, dum.matrix);
     });
-    scene.add(roadIM, rutIM, discIM);
+    scene.add(roadIM, midIM, rutIM, discIM);
 
     // ----- rolling hills, ponds, clouds -----
     makeHills(scene);
@@ -243,6 +256,9 @@ startGame({
     truck.position.set(level.road[0][0] + d0.x * 6, 0, level.road[0][1] + d0.y * 6);
     truck.scale.setScalar(1.3); scene.add(truck);
     const wheels = truckObj.wheels;
+    // soft shadow that follows the truck on the ground
+    const truckShadow = new THREE.Group(); scene.add(truckShadow);
+    blobShadow(truckShadow, 0, 0, 2.3, 3.6);
     // crates on the bed (collected up front, delivered from there): box + icon in one mesh each
     const allItems = houses.flatMap(h => h.orders);
     const crates = allItems.map((t, i) => {
@@ -299,6 +315,7 @@ startGame({
     // ----- wandering sheep (one merged mesh each) -----
     const sheep = (level.sheep || []).map(([x, z]) => {
       const s = new THREE.Group(); s.position.set(x, 0, z); scene.add(s);
+      blobShadow(s, 0, 0, .95, 1.15);
       blob(s, false, // fluffy body, head, tuft & 4 legs in one draw call
         [SPH, 0xfafafa, 0, .8, 0, .8, .65, .9], [SPH, 0x443333, 0, 1, -.95, .35], [SPH, 0xfafafa, 0, 1.35, -.9, .2],
         ...[[-.4, .5], [.4, .5], [-.4, -.5], [.4, -.5]].map(([lx, lz]) => [CYL, 0x443333, lx, .3, lz, .1, .6, .1]));
@@ -313,6 +330,7 @@ startGame({
       const x = (rnd() - .5) * 70, z = -rnd() * 80 + 5;
       if (nearRoad(x, z)) continue;
       const g = makeCow(); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2; scene.add(g);
+      blobShadow(g, 0, 0, 1.35, 1.7);
       cows.push({ mesh: g, jump: 0, spin: 0, baseRot: g.rotation.y });
     }
 
@@ -356,33 +374,35 @@ startGame({
     const chev = makeChevrons(scene);
     const path = roadPath(road);
 
-    // ----- yellow buttercup flowers -----
+    // ----- yellow buttercup flowers: small field ones + big clusters near the camera -----
     makeFlowers(scene, rnd, nearRoad);
+    makeBigFlowers(scene, road, rnd);
 
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
     const flying = []; // items in flight: {mesh, from, to, t, house}
     const hearts = []; // little red hearts floating up from delivered houses
     const puffs = []; // dust puffs behind the wheels
-    const DUSTMAT = new THREE.MeshStandardMaterial({ color: 0xe9d6b2, transparent: true, opacity: .7, roughness: 1 });
+    const DUSTMAT = new THREE.MeshStandardMaterial({ color: 0xe9d6b2, transparent: true, opacity: .55, roughness: 1 });
     let puffT = 0;
     const nextHouse = () => houses.find(h => !h.done);
     let hud = '';
+    let roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0;
 
-    // low chase camera behind the truck, looking ahead down the road
+    // low chase camera behind the truck, looking far ahead down the road
     const camDesired = new THREE.Vector3(), lookPt = new THREE.Vector3();
     function chase() {
       const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      camDesired.set(truck.position.x - fx * 9, truck.position.y + 4.5, truck.position.z - fz * 9);
+      camDesired.set(truck.position.x - fx * 13, 6.5, truck.position.z - fz * 13);
       api.camera.position.lerp(camDesired, .06);
-      lookPt.set(truck.position.x + fx * 6, 1, truck.position.z + fz * 6);
+      lookPt.set(truck.position.x + fx * 8, 1, truck.position.z + fz * 8);
       api.camera.lookAt(lookPt);
     }
     // place the camera right away so the first frame is already behind the truck
     {
       const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      api.camera.position.set(truck.position.x - fx * 9, 4.5, truck.position.z - fz * 9);
-      api.camera.lookAt(truck.position.x + fx * 6, 1, truck.position.z + fz * 6);
+      api.camera.position.set(truck.position.x - fx * 13, 6.5, truck.position.z - fz * 13);
+      api.camera.lookAt(truck.position.x + fx * 8, 1, truck.position.z + fz * 8);
     }
 
     // how much of a point is on road? (returns true near any road segment)
@@ -478,21 +498,31 @@ startGame({
         truck.position.x -= Math.sin(heading) * speed * dt;
         truck.position.z -= Math.cos(heading) * speed * dt;
         truck.rotation.y = heading;
-        truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0); // suspension bounce
+        // gentle body roll toward the outside of the turn (max .08 rad) + bob over bumps
+        let dh = heading - prevHeading; prevHeading = heading;
+        const rollTarget = Math.max(-.08, Math.min(.08, -(dh / Math.max(dt, 1e-4)) * .018));
+        roll += (rollTarget - roll) * Math.min(1, dt * 6);
+        truck.rotation.z = roll;
+        const nowOn = onRoad(truck.position.x, truck.position.z);
+        if (nowOn !== wasOnRoad) { bumpT = .5; wasOnRoad = nowOn; } // jolt when leaving/returning to the road
+        if (api.hits > prevHits) { bumpT = .5; prevHits = api.hits; } // jolt on a bump into sheep/ducks/rocks
+        bumpT = Math.max(0, bumpT - dt);
+        truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0)
+          + Math.abs(Math.sin(bumpT * 14)) * bumpT * .4; // extra bob on bumps
         wheels.forEach(({ w, r }) => { w.rotation.x -= speed * dt / r; });
 
-        // dust puffs behind the wheels while driving
+        // small dust puffs trailing behind the wheels, only while driving
         puffT -= dt;
         if (puffT <= 0 && speed > 1.5) {
-          puffT = .13;
-          const m = put(scene, SPH, DUSTMAT, 0, 0, 0, .2);
-          m.position.copy(truck.localToWorld(new THREE.Vector3(Math.random() < .5 ? -1.05 : 1.05, .25, 1.5)));
+          puffT = .16;
+          const m = put(scene, SPH, DUSTMAT, 0, 0, 0, .15);
+          m.position.copy(truck.localToWorld(new THREE.Vector3(Math.random() < .5 ? -1.05 : 1.05, .12, 2.5)));
           puffs.push({ mesh: m, life: 1 });
         }
         for (let i = puffs.length - 1; i >= 0; i--) {
-          const s = puffs[i]; s.life -= dt * 1.3;
-          s.mesh.position.y += dt * .7;
-          s.mesh.scale.setScalar(Math.max(.05, .15 + (1 - s.life) * .55));
+          const s = puffs[i]; s.life -= dt * 1.6;
+          s.mesh.position.y += dt * .4;
+          s.mesh.scale.setScalar(Math.max(.05, .15 + (1 - s.life) * .35)); // start .15, grow to .5
           if (s.life <= 0) { scene.remove(s.mesh); puffs.splice(i, 1); }
         }
 
@@ -664,6 +694,8 @@ startGame({
         }
 
         chase();
+        truckShadow.position.set(truck.position.x, .16, truck.position.z);
+        truckShadow.rotation.y = heading;
       },
       autoplay() {
         // steer toward the next house's ring; input is camera-relative, so
