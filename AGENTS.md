@@ -55,6 +55,8 @@ scene.add(kid.object);
 // every frame: kid.update(dt, walkSpeed0to1)
 // reactions: kid.cheer(), kid.wave(), kid.wobble(), kid.hop(), kid.setLean(radians), kid.lookAt(vec3 | null)
 ```
+Kitten: `const cat = makeKitten({ fur, stripe, belly, eye })` (~0.95 tall, faces +Z) → `cat.update(dt, speed)`,
+`cat.setStretch(-1..1)` (crouch → stretched pounce pose), `cat.wiggle()` (butt wiggle), `cat.happy(sec)` (^^ eyes).
 Scale with `kid.object.scale.setScalar(s)`. It already breathes, blinks and looks around.
 
 ## Design pillars (most important — a game that passes tests but is plain is a failed game)

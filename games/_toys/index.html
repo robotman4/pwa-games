@@ -2,7 +2,7 @@
 <script type="module">
 // Gallery of shared toys (dev only, not on the index). Screenshot with tools/toy-shot.mjs
 import * as THREE from '../../shared/vendor/three.module.js';
-import { makeChibi } from '../../shared/toys.js';
+import { makeChibi, makeKitten } from '../../shared/toys.js';
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; document.body.appendChild(r.domElement);
 const s = new THREE.Scene(); s.background = new THREE.Color(0xffe9f1);
 s.add(new THREE.HemisphereLight(0xffffff, 0xffc0d0, 1.8)); const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(3, 5, 4); d.castShadow = true; s.add(d);
@@ -11,6 +11,8 @@ const c = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, .1, 50); c.p
 const kids = [makeChibi(), makeChibi({ shirt: 0x7ad1a8, pants: 0xffb347, hat: null, hair: 0x2b2b2b }), makeChibi({ shirt: 0xb48cff, pants: 0xff7aa2, hat: 0xff6b6b, skin: 0xc68a5e })];
 kids.forEach((k, i) => { k.object.position.x = (i - 1) * 1.3; k.object.rotation.y = (1 - i) * .3; s.add(k.object); });
 kids[1].wave(); kids[2].cheer();
+const cats = [makeKitten(), makeKitten({ fur: 0xf2a65a, stripe: 0xc8702a, eye: 0x4a8a3a })];
+cats.forEach((k, i) => { k.object.position.set((i ? .9 : -.9), 0, 1.2); k.object.rotation.y = i ? -.5 : .5; s.add(k.object); kids.push(k); });
 let last = performance.now();
 r.setAnimationLoop(now => { const dt = Math.min(.05, (now - last) / 1000); last = now; kids.forEach((k, i) => k.update(dt, i === 0 ? .5 : 0)); r.render(s, c); });
 window.ready = true;
