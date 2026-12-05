@@ -25,7 +25,7 @@ start=$(date +%s)
 while kill -0 $pid 2>/dev/null; do
   sleep 20
   now=$(date +%s); idle=$(( now - $(stat -f %m "$events") ))
-  if [ $idle -gt 480 ]; then echo "STALLED: no activity for ${idle}s, killed" >>"$log"; kill $pid; break; fi
+  if [ $idle -gt 900 ]; then echo "STALLED: no activity for ${idle}s, killed" >>"$log"; kill $pid; break; fi
   if [ $(( now - start )) -gt 2400 ]; then echo "TIMEOUT: 40 min, killed" >>"$log"; kill $pid; break; fi
 done
 wait $pid; code=$?

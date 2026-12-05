@@ -84,6 +84,9 @@ export function startGame(cfg) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!navigator.webdriver });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.NeutralToneMapping; // keeps candy colors, softens harsh highlights
+  renderer.toneMappingExposure = 1.05;
   document.body.appendChild(renderer.domElement);
   const camera = new THREE.PerspectiveCamera(55, 1, .1, 1000);
   let scene = new THREE.Scene();
@@ -162,10 +165,34 @@ export function startGame(cfg) {
     },
   };
 
+  // Soft vertical gradient sky, derived automatically from scene.background (games just set a Color).
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = smoothstep(-.15, .7, vP.y); gl_FragColor = vec4(mix(bottom, top, h), 1.); }',
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), skyMat);
+  sky.renderOrder = -1; sky.frustumCulled = false;
+  let skyFrom = null;
+  function syncSky() {
+    const bg = scene.background;
+    if (!bg || !bg.isColor) { sky.visible = false; return; }
+    sky.visible = true; sky.position.copy(camera.position);
+    if (skyFrom && skyFrom.equals(bg)) return;
+    skyFrom = bg.clone();
+    const hsl = {}; bg.getHSL(hsl);
+    skyMat.uniforms.top.value.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), Math.max(0, hsl.l * .8));
+    skyMat.uniforms.bottom.value.setHSL(hsl.h, hsl.s * .7, Math.min(.97, hsl.l + (1 - hsl.l) * .55));
+    if (scene.fog?.isFog && scene.fog.auto) scene.fog.color.copy(skyMat.uniforms.bottom.value);
+  }
+
   function clearScene() {
+    scene.remove(sky);
     scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => m.dispose()); });
     scene = new THREE.Scene(); particles.length = 0;
-    scene.background = new THREE.Color(0x9fd8ff);
+    scene.background = new THREE.Color(0x9fd8ff); skyFrom = null; scene.add(sky);
+    scene.fog = new THREE.Fog(0xdff3ff, 70, 220); scene.fog.auto = true; // depth haze; games may replace/remove
     scene.add(new THREE.HemisphereLight(0xffffff, 0x88aa66, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(20, 40, 15); sun.castShadow = true;
@@ -237,6 +264,7 @@ export function startGame(cfg) {
       if (p.userData.life <= 0) { scene.remove(p); p.geometry.dispose(); p.material.dispose(); particles.splice(i, 1); }
     }
     if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake; }
+    syncSky();
     renderer.render(scene, camera);
   });
 

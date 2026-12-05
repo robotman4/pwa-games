@@ -57,7 +57,7 @@ try {
     for (const k of ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']) {
       await page.keyboard.down(k); await page.keyboard.press('Space'); await wait(quick ? 150 : 400); await page.keyboard.up(k);
     }
-    await page.screenshot({ path: join(shots, `level-${String(i + 1).padStart(2, '0')}.png`) });
+    if (!quick || i % 3 === 0) await page.screenshot({ path: join(shots, `level-${String(i + 1).padStart(2, '0')}.png`) });
     const s1 = await page.evaluate(() => window.__game.state());
     await page.evaluate(() => window.__game.win());
     await wait(1800);
@@ -68,7 +68,7 @@ try {
     const hasBot = await page.evaluate(() => window.__game.autoplay(true));
     let b = { screen: 'play', time: 0, par: 1 };
     const t0 = Date.now();
-    while (hasBot && b.screen === 'play' && b.time < b.par * 2.5 && Date.now() - t0 < 90000) { await wait(500); b = await page.evaluate(() => window.__game.state()); }
+    while (hasBot && b.screen === 'play' && b.time < b.par * 2.5 && Date.now() - t0 < (quick ? 25000 : 90000)) { await wait(500); b = await page.evaluate(() => window.__game.state()); }
     await page.evaluate(() => window.__game.autoplay(false));
     if (i === 2) await page.screenshot({ path: join(shots, 'bot-level-3.png') });
     check(`level ${i + 1} beatable by autoplay`, hasBot && b.screen !== 'play', hasBot ? `screen=${b.screen} gameTime=${b.time.toFixed(1)} par=${b.par} hits=${b.hits}` : 'no autoplay() returned from build()');

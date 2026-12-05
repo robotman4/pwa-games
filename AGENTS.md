@@ -6,7 +6,8 @@
 - **Only edit files inside `games/<your-game>/`.** Never touch `shared/`, `tools/` or other games. If shared code has a bug, say so in your summary.
 - **No build step, no npm packages, no CDN.** Plain ES modules. Import three.js only via
   `import { startGame, THREE } from '../../shared/engine.js';`
-- Everything is made from three.js primitives (Box, Sphere, Cylinder, Cone, Torus, Plane…) with bright `MeshStandardMaterial` colors. No image/model/audio files.
+- Everything is made from three.js primitives with bright `MeshStandardMaterial` colors. No image/model/audio files.
+- **Rounded shapes look like toys, sharp boxes look cheap:** use `import { RoundedBoxGeometry } from "../../shared/vendor/RoundedBoxGeometry.js"` (`new RoundedBoxGeometry(w, h, d, 3, radius)`) for buildings, vehicles, blocks, furniture. Fluffy things (trees, clouds, bushes) = clusters of 3–7 overlapping spheres.
 - **Nobody ever dies or loses a level.** Obstacles call `api.hit()` (a bump: shake + sound + costs stars). The level always continues and can always be finished.
 - **No text in the game for the player.** Use icons/emoji, arrows, colors, sounds. Children can't read.
 - Keep `game.js` under ~800 lines. If it grows, split into `games/<game>/*.js` modules.
