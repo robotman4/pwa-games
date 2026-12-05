@@ -1,0 +1,234 @@
+// Shared base for every game: levels, stars, saving, HUD, touch/keyboard input, sound, PWA.
+// Games only call startGame({...}). See AGENTS.md for the contract.
+import * as THREE from './vendor/three.module.js';
+export { THREE };
+
+const el = (tag, cls, parent = document.body, html = '') => {
+  const e = document.createElement(tag);
+  e.className = cls; e.innerHTML = html; parent.appendChild(e); return e;
+};
+
+// ---------- sound (synthesized, no files) ----------
+let ac;
+const TONES = {
+  tap: [660, .06, 'sine'], pop: [700, .12, 'triangle', 1400], hit: [220, .3, 'sawtooth', 80],
+  pick: [740, .1, 'square', 1100], star: [988, .15, 'triangle', 1480], whoosh: [300, .25, 'sine', 900],
+  boing: [200, .3, 'sine', 600], splash: [900, .3, 'triangle', 200],
+};
+function unlockAudio() { ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume(); }
+function tone(f, d, type = 'sine', f2 = f, delay = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + d);
+  g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
+}
+export function sfx(name) { const s = TONES[name] || TONES.tap; tone(...s); }
+export function melody(notes, step = .12, type = 'triangle') { notes.forEach((f, i) => tone(f, step * 1.5, type, f, i * step)); }
+
+// ---------- stars ----------
+// 3 stars: no hits OR finished within par time. 2: few hits OR within double par. 1: finished.
+export function starsFor(time, hits, par) {
+  if (hits === 0 || time <= par) return 3;
+  if (hits <= 3 || time <= par * 2) return 2;
+  return 1;
+}
+
+// ---------- input ----------
+const input = { x: 0, y: 0, action: false, actionPressed: false };
+const keys = new Set();
+addEventListener('keydown', e => { keys.add(e.code); unlockAudio(); });
+addEventListener('keyup', e => keys.delete(e.code));
+let stick = null, actionTouch = false, actionWas = false;
+function readInput() {
+  let x = 0, y = 0;
+  if (keys.has('ArrowLeft') || keys.has('KeyA')) x -= 1;
+  if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
+  if (keys.has('ArrowUp') || keys.has('KeyW')) y += 1;
+  if (keys.has('ArrowDown') || keys.has('KeyS')) y -= 1;
+  if (stick) { x = stick.x; y = stick.y; }
+  const len = Math.hypot(x, y); if (len > 1) { x /= len; y /= len; }
+  const action = actionTouch || keys.has('Space') || keys.has('Enter');
+  Object.assign(input, { x, y, action, actionPressed: action && !actionWas });
+  actionWas = action;
+}
+
+// ---------- PWA: offline + auto update + fullscreen ----------
+let updateReady = false;
+if ('serviceWorker' in navigator && location.hostname !== 'localhost' && !navigator.webdriver) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update());
+    setInterval(() => reg.update(), 30 * 60e3);
+  });
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) updateReady = true; had = true; });
+}
+const fsEl = document.documentElement;
+const canFullscreen = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen) && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+const toggleFullscreen = () => {
+  if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl);
+};
+
+// ---------- main ----------
+export function startGame(cfg) {
+  const { id, title, icon = '⭐', action = null, levels, build } = cfg;
+  const saveKey = 'pwa-games:' + id;
+  const save = JSON.parse(localStorage.getItem(saveKey) || '{"stars":[]}');
+  const persist = () => localStorage.setItem(saveKey, JSON.stringify(save));
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!navigator.webdriver });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(55, 1, .1, 1000);
+  let scene = new THREE.Scene();
+  const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  addEventListener('resize', resize); resize();
+
+  // touch joystick (left/anywhere) + action button (right)
+  const knobBase = el('div', 'stick hidden'), knob = el('div', 'knob', knobBase);
+  const actBtn = action ? el('button', 'action hidden', document.body, action) : null;
+  if (actBtn) {
+    actBtn.addEventListener('pointerdown', e => { e.preventDefault(); unlockAudio(); actionTouch = true; actBtn.classList.add('down'); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) actBtn.addEventListener(ev, () => { actionTouch = false; actBtn.classList.remove('down'); });
+  }
+  let stickId = null, ox = 0, oy = 0;
+  renderer.domElement.addEventListener('pointerdown', e => {
+    unlockAudio(); if (screen !== 'play' || stickId !== null) return;
+    stickId = e.pointerId; ox = e.clientX; oy = e.clientY; stick = { x: 0, y: 0 };
+    knobBase.style.left = ox + 'px'; knobBase.style.top = oy + 'px'; knobBase.classList.remove('hidden');
+  });
+  addEventListener('pointermove', e => {
+    if (e.pointerId !== stickId) return;
+    let dx = e.clientX - ox, dy = e.clientY - oy; const l = Math.hypot(dx, dy), m = 60;
+    if (l > m) { dx *= m / l; dy *= m / l; }
+    stick = { x: dx / m, y: -dy / m }; knob.style.transform = `translate(${dx}px,${dy}px)`;
+  });
+  const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; stick = null; knobBase.classList.add('hidden'); knob.style.transform = ''; };
+  addEventListener('pointerup', endStick); addEventListener('pointercancel', endStick);
+
+  // UI
+  const hud = el('div', 'hud hidden');
+  el('button', 'btn small', hud, '🏠').onclick = () => showMenu();
+  const hudStars = el('div', 'hud-stars', hud);
+  const hudExtra = el('div', 'hud-extra', hud);
+  const menu = el('div', 'screen');
+  const result = el('div', 'screen hidden');
+  if (canFullscreen) el('button', 'btn small fs', document.body, '⛶').onclick = toggleFullscreen;
+
+  let screen = 'menu', levelIndex = 0, game = null, time = 0, hits = 0, grace = 0, shake = 0, won = false;
+  const particles = [];
+
+  const api = {
+    THREE, camera, renderer, sfx, melody, input,
+    get scene() { return scene; },
+    get time() { return time; },
+    get hits() { return hits; },
+    // Register a bump. Never kills. Returns false during the 1s grace period.
+    hit() { if (grace > 0 || screen !== 'play') return false; hits++; grace = 1; shake = .4; sfx('hit'); navigator.vibrate?.(80); return true; },
+    win() { if (screen === 'play' && !won) { won = true; setTimeout(showResult, 600); melody([523, 659, 784, 1047]); } },
+    // Colorful particle burst at a Vector3 — use for every fun moment.
+    burst(pos, color = 0xffcc00, count = 24) {
+      for (let i = 0; i < count; i++) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(.15, .15, .15), new THREE.MeshBasicMaterial({ color: Array.isArray(color) ? color[i % color.length] : color }));
+        m.position.copy(pos);
+        m.userData.v = new THREE.Vector3((Math.random() - .5) * 6, Math.random() * 6 + 2, (Math.random() - .5) * 6);
+        m.userData.life = 1; scene.add(m); particles.push(m);
+      }
+    },
+    // Icons/emoji shown in the top bar, e.g. api.setHud('🔥🔥🔥'). Cheap to call every frame.
+    setHud(html) { if (hudExtra._h !== html) hudExtra.innerHTML = hudExtra._h = html; },
+    // Smooth third-person camera. Call every frame from update().
+    follow(target, offset = new THREE.Vector3(0, 8, 10), lerp = .08) {
+      camera.position.lerp(target.position.clone().add(offset), lerp);
+      camera.lookAt(target.position);
+    },
+  };
+
+  function clearScene() {
+    scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => m.dispose()); });
+    scene = new THREE.Scene(); particles.length = 0;
+    scene.background = new THREE.Color(0x9fd8ff);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x88aa66, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(20, 40, 15); sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
+    sun.shadow.mapSize.set(2048, 2048);
+    scene.add(sun);
+  }
+
+  function loadLevel(i) {
+    api.setHud(''); levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
+    clearScene();
+    camera.position.set(0, 10, 12); camera.lookAt(0, 0, 0);
+    game = build(api, levels[i], i) || {};
+    screen = 'play';
+    menu.classList.add('hidden'); result.classList.add('hidden'); hud.classList.remove('hidden');
+    actBtn?.classList.remove('hidden');
+  }
+
+  function starRow(n) { return [1, 2, 3].map(s => `<span class="${s <= n ? 'on' : 'off'}">★</span>`).join(''); }
+
+  function showMenu() {
+    if (updateReady) return location.reload();
+    screen = 'menu';
+    hud.classList.add('hidden'); result.classList.add('hidden'); actBtn?.classList.add('hidden');
+    menu.classList.remove('hidden');
+    const total = save.stars.reduce((a, b) => a + (b || 0), 0);
+    menu.innerHTML = `<h1>${icon} ${title}</h1><div class="total">★ ${total} / ${levels.length * 3}</div><div class="grid"></div>
+      <a class="btn small home" href="../../">⬅</a>`;
+    const grid = menu.querySelector('.grid');
+    levels.forEach((_, i) => {
+      const unlocked = i === 0 || save.stars[i - 1] > 0;
+      const b = el('button', 'btn level' + (unlocked ? '' : ' locked'), grid, unlocked ? `<b>${i + 1}</b><div class="stars">${starRow(save.stars[i] || 0)}</div>` : '🔒');
+      if (unlocked) b.onclick = () => { sfx('tap'); loadLevel(i); };
+    });
+  }
+
+  function showResult() {
+    screen = 'result';
+    const n = starsFor(time, hits, levels[levelIndex].par);
+    save.stars[levelIndex] = Math.max(save.stars[levelIndex] || 0, n); persist();
+    hud.classList.add('hidden'); actBtn?.classList.add('hidden');
+    result.classList.remove('hidden');
+    const hasNext = levelIndex + 1 < levels.length;
+    result.innerHTML = `<div class="big-stars">${starRow(n)}</div><div class="row">
+      <button class="btn" data-a="menu">🏠</button><button class="btn" data-a="again">🔁</button>
+      ${hasNext ? '<button class="btn go" data-a="next">▶️</button>' : '<div class="trophy">🏆</div>'}</div>`;
+    result.querySelectorAll('.big-stars span.on').forEach((s, i) => setTimeout(() => { s.classList.add('pop'); sfx('star'); }, 300 + i * 350));
+    result.querySelector('[data-a=menu]').onclick = () => showMenu();
+    result.querySelector('[data-a=again]').onclick = () => loadLevel(levelIndex);
+    result.querySelector('[data-a=next]')?.addEventListener('click', () => loadLevel(levelIndex + 1));
+    api.burst(camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(6)), [0xff4466, 0xffcc00, 0x44ddff, 0x66ff66], 60);
+  }
+
+  let last = performance.now(), frames = 0, fpsT = 0, fps = 0;
+  renderer.setAnimationLoop(now => {
+    const dt = Math.min((now - last) / 1000, .05); last = now;
+    frames++; fpsT += dt; if (fpsT > 1) { fps = frames / fpsT; frames = 0; fpsT = 0; }
+    readInput();
+    if (screen === 'play') {
+      if (!won) time += dt;
+      grace = Math.max(0, grace - dt);
+      game.update?.(dt, input);
+      hudStars.innerHTML = starRow(starsFor(time, hits, levels[levelIndex].par));
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]; p.userData.life -= dt; p.userData.v.y -= 12 * dt;
+      p.position.addScaledVector(p.userData.v, dt); p.rotation.x += dt * 5; p.scale.setScalar(Math.max(p.userData.life, .01));
+      if (p.userData.life <= 0) { scene.remove(p); p.geometry.dispose(); p.material.dispose(); particles.splice(i, 1); }
+    }
+    if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake; }
+    renderer.render(scene, camera);
+  });
+
+  // test hooks for tools/test.mjs
+  window.__game = {
+    levels: levels.length, load: loadLevel, win: () => api.win(), menu: showMenu,
+    state: () => ({ screen, level: levelIndex, time, hits, fps, objects: scene.children.length }),
+  };
+
+  clearScene(); game = build(api, levels[0], 0) || {}; // menu backdrop
+  showMenu();
+}

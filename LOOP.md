@@ -1,0 +1,30 @@
+# The build loop (orchestrator playbook — Claude reads this every iteration)
+
+Roles: **Claude** = planner, tester, reviewer, git. **pi + local LLM** (`tools/coder.sh`) = writes game code.
+
+## One iteration
+1. Pick the active game: the first `games/*/STATUS.md` whose phase isn't `done`. If all are done, start a new game from IDEAS below.
+2. Read its STATUS.md and the latest `.loop/<game>-*.log`.
+3. Run `node tools/test.mjs <game>` and look at `shots/` (menu, 2–3 levels, a result screen).
+4. Decide the next task according to the phase cycle. Write `games/<game>/tasks/NNN.md`: small, concrete, with acceptance criteria.
+   One focus per task. Bugs first, always.
+5. Run `tools/coder.sh <game> games/<game>/tasks/NNN.md` (in the background, ≤ 40 min).
+6. Review: test PASS? screenshots look right? diff sane (`git diff --stat`), only the game folder touched?
+   - Good → `node tools/index.mjs`, commit, push to master (that deploys to Pages).
+   - Bad → `git checkout -- games/<game>` and re-plan **smaller**. If the same thing fails 3×, Claude fixes it directly.
+7. Update STATUS.md (phase, iteration, checklist, one log line).
+
+## Phase cycle
+develop → test → fix bugs → add levels/features → add fun/easter eggs → (back to test) …
+A game is `done` when the STATUS checklist is all ticked and 2 consecutive review passes find nothing important.
+Then set `hidden: false` in game.json (it's already on the index if hidden is absent) and notify the user.
+
+## Limits
+- Max 40 iterations per game per run. Shared code (`shared/`, `tools/`) is changed only by Claude.
+- Notify the user only when: a game is published/done, or something blocks (git push fails, LLM endpoint down > 30 min).
+
+## IDEAS (next games, in order)
+1. splashy-copter — fire helicopter (in progress)
+2. moo-moo-delivery — tractor/milk truck delivering orders to farms over bumpy, twisty roads
+3. yarn-pounce — a cat chasing and tangling yarn balls around a cozy house
+4. (Claude invents more: e.g. a bubble submarine collecting fish friends, a snowplow clearing paths for animals)

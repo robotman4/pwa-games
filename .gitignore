@@ -1,0 +1,5 @@
+node_modules/
+ref/
+games/*/shots/
+games/*/.report.json
+.loop/
