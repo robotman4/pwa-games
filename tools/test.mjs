@@ -74,9 +74,10 @@ try {
     check(`level ${i + 1} beatable by autoplay`, hasBot && b.screen !== 'play', hasBot ? `screen=${b.screen} gameTime=${b.time.toFixed(1)} par=${b.par} hits=${b.hits}` : 'no autoplay() returned from build()');
     const lv = { botTime: +b.time.toFixed(1), botHits: b.hits,
       level: i + 1, startObjects: s0.objects, timeAdvanced: s1.time > s0.time, hitsDuringDrive: s1.hits,
-      resultScreen: s2.screen === 'result', fps: Math.round(s1.fps), newErrors: errors.slice(before),
+      resultScreen: s2.screen === 'result', calls: s1.calls, tris: s1.tris, fps: Math.round(s1.fps), newErrors: errors.slice(before),
     };
     report.levels.push(lv);
+    check(`level ${i + 1} draw calls < 400 (iPad)`, s1.calls < 400, `calls=${s1.calls} tris=${s1.tris}`);
     check(`level ${i + 1} plays`, lv.timeAdvanced && Number.isFinite(s1.time), JSON.stringify(s1));
     check(`level ${i + 1} win -> result`, lv.resultScreen, s2.screen);
     check(`level ${i + 1} no errors`, lv.newErrors.length === 0, lv.newErrors.join(' | '));

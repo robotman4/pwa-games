@@ -10,7 +10,7 @@
 - **Nobody ever dies or loses a level.** Obstacles call `api.hit()` (a bump: shake + sound + costs stars). The level always continues and can always be finished.
 - **No text in the game for the player.** Use icons/emoji, arrows, colors, sounds. Children can't read.
 - Keep `game.js` under ~800 lines. If it grows, split into `games/<game>/*.js` modules.
-- Must run at 60 fps on an iPad: < 300 meshes, reuse geometries/materials, use `InstancedMesh` for many identical objects.
+- Must run at 60 fps on an iPad: tests require < 400 draw calls (aim for < 250), reuse geometries/materials, use `InstancedMesh` for many identical objects.
 
 ## Files in a game folder (copy from `games/_template/`)
 `index.html` (set `<title>`), `manifest.webmanifest` (set name), `sw.js` (leave as is), `game.json` (title, icon emoji, blurb), `game.js`.

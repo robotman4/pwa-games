@@ -243,7 +243,7 @@ export function startGame(cfg) {
   // test hooks for tools/test.mjs
   window.__game = {
     levels: levels.length, load: loadLevel, win: () => api.win(), menu: showMenu,
-    state: () => ({ screen, level: levelIndex, time, hits, fps, objects: scene.children.length, par: levels[levelIndex].par }),
+    state: () => ({ screen, level: levelIndex, time, hits, fps, objects: scene.children.length, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, par: levels[levelIndex].par }),
     autoplay(on) { bot = on && game.autoplay ? () => game.autoplay() : null; return !!bot; },
   };
 
