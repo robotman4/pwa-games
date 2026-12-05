@@ -1,5 +1,5 @@
 # cloud-stacker — status
-phase: develop
+phase: published (polish)
 iteration: 3
 ## Done checklist
 - [x] Test PASS, no console errors
