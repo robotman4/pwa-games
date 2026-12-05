@@ -44,7 +44,7 @@ startGame({
 `scene.background` can be set per level (default sky blue).
 On the menu screen, level 1 is built as an animated backdrop: `update(dt, input)` runs with neutral input, so the camera must be placed by `update` (e.g. `api.follow`).
 
-Stars are automatic: 3 = no hits OR time ≤ par, 2 = ≤ 3 hits OR time ≤ 2×par, 1 = finished.
+Stars are automatic unless the game calls `api.setStars(n)` (1–3, its own rating, shown live and used at the end): 3 = no hits OR time ≤ par, 2 = ≤ 3 hits OR time ≤ 2×par, 1 = finished.
 
 ## Game design rules
 - Levels are **data** in the `levels` array. They get harder step by step: more targets, more obstacles, longer distances, moving things. Level 1 should be finishable by a 4-year-old in under a minute.

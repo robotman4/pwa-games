@@ -127,7 +127,7 @@ export function startGame(cfg) {
   const result = el('div', 'screen hidden');
   if (canFullscreen) el('button', 'btn small fs', document.body, '⛶').onclick = toggleFullscreen;
 
-  let screen = 'menu', levelIndex = 0, game = null, time = 0, hits = 0, grace = 0, shake = 0, won = false;
+  let starsOverride = null, screen = 'menu', levelIndex = 0, game = null, time = 0, hits = 0, grace = 0, shake = 0, won = false;
   const particles = [];
 
   const api = {
@@ -151,6 +151,8 @@ export function startGame(cfg) {
     onTap(fn) { tapHandlers.push(fn); },
     // Raw WebAudio context for custom music (null until the first user tap/key).
     get audio() { return ac || null; },
+    // Games with their own rating (e.g. sparkles collected) set 1–3 here; replaces the time/hits rule.
+    setStars(n) { starsOverride = Math.max(1, Math.min(3, Math.round(n))); },
     // Icons/emoji shown in the top bar, e.g. api.setHud('🔥🔥🔥'). Cheap to call every frame.
     setHud(html) { if (hudExtra._h !== html) hudExtra.innerHTML = hudExtra._h = html; },
     // Smooth third-person camera. Call every frame from update().
@@ -173,7 +175,7 @@ export function startGame(cfg) {
   }
 
   function loadLevel(i) {
-    api.setHud(''); tapHandlers.length = 0; levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
+    api.setHud(''); starsOverride = null; tapHandlers.length = 0; levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
     clearScene();
     camera.position.set(0, 10, 12); camera.lookAt(0, 0, 0);
     game = build(api, levels[i], i) || {};
@@ -202,7 +204,7 @@ export function startGame(cfg) {
 
   function showResult() {
     screen = 'result';
-    const n = starsFor(time, hits, levels[levelIndex].par);
+    const n = starsOverride ?? starsFor(time, hits, levels[levelIndex].par);
     save.stars[levelIndex] = Math.max(save.stars[levelIndex] || 0, n); persist();
     hud.classList.add('hidden'); actBtn?.classList.add('hidden');
     result.classList.remove('hidden');
@@ -226,7 +228,7 @@ export function startGame(cfg) {
       if (!won) time += dt;
       grace = Math.max(0, grace - dt);
       game.update?.(dt, input);
-      hudStars.innerHTML = starRow(starsFor(time, hits, levels[levelIndex].par));
+      hudStars.innerHTML = starRow(starsOverride ?? starsFor(time, hits, levels[levelIndex].par));
     } else if (screen === 'menu') game.update?.(dt, IDLE); // animated backdrop (hit/win are ignored outside play)
 
     for (let i = particles.length - 1; i >= 0; i--) {

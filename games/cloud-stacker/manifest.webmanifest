@@ -1,0 +1,12 @@
+{
+  "name": "Cloud Stacker",
+  "short_name": "Cloud Stacker",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#9fd8ff",
+  "theme_color": "#9fd8ff",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
+}
