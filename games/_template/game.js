@@ -24,6 +24,10 @@ startGame({
         api.follow(ball);
         if (ball.position.distanceTo(ring.position) < 1.6) { api.burst(ring.position); api.win(); }
       },
+      autoplay() { // steer straight at the goal (input.y = forward = -Z)
+        const dx = ring.position.x - ball.position.x, dz = ring.position.z - ball.position.z, l = Math.hypot(dx, dz) || 1;
+        return { x: dx / l, y: -dz / l, action: false };
+      },
     };
   },
 });

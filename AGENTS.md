@@ -24,7 +24,11 @@ startGame({
   levels: [ { par: 30, /* your level data */ }, ... ],   // par = seconds for a fast run
   build(api, level, index) {
     // create the level in api.scene. Called fresh for every level (scene is new and empty, with lights).
-    return { update(dt, input) { /* every frame */ } };
+    return {
+      update(dt, input) { /* every frame */ },
+      autoplay() { /* REQUIRED: a simple bot. Return { x, y, action } that steers toward the next goal.
+                      Tests run it on every level and fail if it can't win within 2.5 × par. */ },
+    };
   },
 });
 ```

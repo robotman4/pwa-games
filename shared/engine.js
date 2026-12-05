@@ -41,7 +41,9 @@ const keys = new Set();
 addEventListener('keydown', e => { keys.add(e.code); unlockAudio(); });
 addEventListener('keyup', e => keys.delete(e.code));
 let stick = null, actionTouch = false, actionWas = false;
+let bot = null; // set by tests: a function returning {x, y, action}
 function readInput() {
+  if (bot) { const b = bot() || {}; Object.assign(input, { x: b.x || 0, y: b.y || 0, action: !!b.action, actionPressed: !!b.action && !actionWas }); actionWas = !!b.action; return; }
   let x = 0, y = 0;
   if (keys.has('ArrowLeft') || keys.has('KeyA')) x -= 1;
   if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
@@ -228,7 +230,8 @@ export function startGame(cfg) {
   // test hooks for tools/test.mjs
   window.__game = {
     levels: levels.length, load: loadLevel, win: () => api.win(), menu: showMenu,
-    state: () => ({ screen, level: levelIndex, time, hits, fps, objects: scene.children.length }),
+    state: () => ({ screen, level: levelIndex, time, hits, fps, objects: scene.children.length, par: levels[levelIndex].par }),
+    autoplay(on) { bot = on && game.autoplay ? () => game.autoplay() : null; return !!bot; },
   };
 
   clearScene(); game = build(api, levels[0], 0) || {}; // menu backdrop

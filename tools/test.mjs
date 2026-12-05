@@ -63,7 +63,16 @@ try {
     await wait(1800);
     const s2 = await page.evaluate(() => window.__game.state());
     if (i === n - 1 || i === 0) await page.screenshot({ path: join(shots, `result-${i + 1}.png`) });
-    const lv = {
+    // bot run: the game's own autoplay() must finish the level naturally
+    await page.evaluate(i => window.__game.load(i), i); await wait(200);
+    const hasBot = await page.evaluate(() => window.__game.autoplay(true));
+    let b = { screen: 'play', time: 0, par: 1 };
+    const t0 = Date.now();
+    while (hasBot && b.screen === 'play' && b.time < b.par * 2.5 && Date.now() - t0 < 90000) { await wait(500); b = await page.evaluate(() => window.__game.state()); }
+    await page.evaluate(() => window.__game.autoplay(false));
+    if (i === 2) await page.screenshot({ path: join(shots, 'bot-level-3.png') });
+    check(`level ${i + 1} beatable by autoplay`, hasBot && b.screen !== 'play', hasBot ? `screen=${b.screen} gameTime=${b.time.toFixed(1)} par=${b.par} hits=${b.hits}` : 'no autoplay() returned from build()');
+    const lv = { botTime: +b.time.toFixed(1), botHits: b.hits,
       level: i + 1, startObjects: s0.objects, timeAdvanced: s1.time > s0.time, hitsDuringDrive: s1.hits,
       resultScreen: s2.screen === 'result', fps: Math.round(s1.fps), newErrors: errors.slice(before),
     };
