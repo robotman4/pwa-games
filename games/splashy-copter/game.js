@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { makeCopter } from './copter.js';
 import { buildTown } from './town.js';
 import { buildHouseDetails } from './houses.js';
+import { makeBuildingGhosts } from './ghosts.js';
+import { makeCars, makeBirds } from './streets.js';
 
 // Splashy Copter: fly a cute round red helicopter over a toy city and put out rooftop fires.
 // Grid: 5x5 blocks, pitch 8 (5-wide buildings, 3-wide roads). Copter flies at y = 8.
@@ -59,7 +61,6 @@ startGame({
       else if (o.isHemisphereLight) { o.intensity = 1.15; o.groundColor.set(0x9fb97e); }
     });
     const town = buildTown(THREE, scene, level, { N, PITCH, HALF });   // streets, plaza, river, trees, fire truck
-    window.__scene = scene; window.__api = api; // TEMP DEBUG
 
     // ---------- buildings: pastel European town houses with terracotta roofs ----------
     const bodyGeo = new RoundedBoxGeometry(1, 1, 1, 2, .05);
@@ -75,12 +76,13 @@ startGame({
     const wins = [], fboxes = [], awns = [], doors = [], tanks = [], ants = [];
     const ob = new THREE.Object3D(), tmpC = new THREE.Color();
     const faceRY = face => [0, Math.PI, Math.PI / 2, -Math.PI / 2][face];
+    let instIdx = 0;                         // instance counter (lake cells skip one)
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
       if (lakeCells.some(([lc, lr]) => lc === c && lr === r)) { buildings.push(null); continue; }
       const [x, z] = cellPos(c, r);
       const h = rand(3, 6.8), roofH = rand(1.1, 1.8), rsy = roofH / 1.125;
       buildings.push({
-        x, z, h, roofH, idx: buildings.length, col: pick(HOUSE_COLS), roofCol: pick(ROOF_COLS),
+        x, z, h, roofH, idx: instIdx++, col: pick(HOUSE_COLS), roofCol: pick(ROOF_COLS),
         ry: h - .12 + .375 * rsy, rsx: 4.6, rsy, rsz: 5.9, bounce: 0,
       });
       // rows of windows on all 4 sides, some with flower boxes
@@ -119,10 +121,14 @@ startGame({
       ob.rotation.set(0, 0, 0);
       ob.position.set(b.x, b.h / 2, b.z); ob.scale.set(5, b.h, 5); ob.updateMatrix();
       bodyIM.setMatrixAt(b.idx, ob.matrix); bodyIM.setColorAt(b.idx, tmpC.setHex(b.col));
+      b.bodyM = ob.matrix.clone();
       ob.position.set(b.x, b.ry, b.z); ob.scale.set(b.rsx, b.rsy, b.rsz); ob.updateMatrix();
       roofIM.setMatrixAt(b.idx, ob.matrix); roofIM.setColorAt(b.idx, tmpC.setHex(b.roofCol));
+      b.roofM = ob.matrix.clone();
     }
     scene.add(bodyIM, roofIM);
+    // buildings between the camera and the copter turn see-through (see ghosts.js)
+    const updateGhosting = makeBuildingGhosts(THREE, { scene, bodyGeo, roofGeo, bCount, buildings, S });
     buildHouseDetails(THREE, scene, level, { wins, fboxes, awns, doors, tanks, ants });
 
 
@@ -186,47 +192,51 @@ startGame({
       scene.add(plankIM, postIM);
     }
 
-    // ---------- fires: instanced cones + smoke, big, glowing, dramatic ----------
-    const coneGeo = new THREE.ConeGeometry(.6, 2, 8);          // unit cone: scale s → height 2s, base at y 0
-    const flameAMat = S(0xffffff, { emissive: 0xcc3300 });
-    const flameBMat = S(0xffdd33, { emissive: 0xffaa00 });
-    const flameA = new THREE.InstancedMesh(coneGeo, flameAMat, level.fires.length * 4);
-    const flameB = new THREE.InstancedMesh(coneGeo, flameBMat, level.fires.length * 2);
+    // ---------- fires: rounded teardrop flames + soft grey smoke, big, glowing, cute ----------
+    // only fires on cells that really have a building (never on a lake or off the grid)
+    const fireCells = level.fires.filter(([c, r]) => r >= 0 && r < N && c >= 0 && c < N && buildings[r * N + c]);
+    const NF = fireCells.length;
+    // teardrop profile: round belly, pinched tip — a rounded cartoon flame
+    const flamePts = [[.02, 0], [.3, .02], [.44, .2], [.4, .45], [.26, .72], [.11, .95], [.02, 1.12]]
+      .map(([x, y]) => new THREE.Vector2(x, y));
+    const flameGeo = new THREE.LatheGeometry(flamePts, 10);    // unit teardrop: base at y 0, height 1.12
+    // unlit + toneMapped off: the flames stay vivid cartoon orange/yellow in the bright light
+    const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, toneMapped: false });
+    const flameInnerMat = new THREE.MeshBasicMaterial({ color: 0xffd23a, toneMapped: false });
+    const flameOuter = new THREE.InstancedMesh(flameGeo, flameOuterMat, NF * 3);
+    const flameInner = new THREE.InstancedMesh(flameGeo, flameInnerMat, NF * 2);
+    const SMOKE_PER = 4;
     const smokeGeo = new THREE.SphereGeometry(.5, 10, 8);
-    const smokeMat = S(0xffffff, { transparent: true, opacity: .62 });
-    const smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, level.fires.length * 3);
-    for (const im of [flameA, flameB, smoke]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; }
-    scene.add(flameA, flameB, smoke);
+    const smokeMat = S(0x8f8f8f, { transparent: true, opacity: .45 });
+    const smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, NF * SMOKE_PER);
+    for (const im of [flameOuter, flameInner, smoke]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; }
+    scene.add(flameOuter, flameInner, smoke);
     const dummy = new THREE.Object3D(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0), m4 = new THREE.Matrix4();
-    const fires = level.fires.map(([c, r], i) => {
+    const fires = fireCells.map(([c, r], i) => {
       const b = buildings[r * N + c];
-      // 3 big cones in a ring + 1 mid (flameA), 2 small (flameB)
+      // 3 orange teardrops in a ring + 2 smaller yellow ones inside
       const slots = [];
       for (let k = 0; k < 3; k++) {
         const a = k / 3 * Math.PI * 2 + .4;
-        slots.push({ mesh: flameA, idx: i * 4 + k, x: Math.cos(a) * .75, z: Math.sin(a) * .75, base: 1.1, seed: rand(0, 10) });
-        flameA.setColorAt(i * 4 + k, new THREE.Color(k % 2 ? 0xff7b00 : 0xff2200));
+        slots.push({ mesh: flameOuter, idx: i * 3 + k, x: Math.cos(a) * .6, z: Math.sin(a) * .6, base: 1.6, seed: rand(0, 10) });
       }
-      slots.push({ mesh: flameA, idx: i * 4 + 3, x: rand(-.4, .4), z: rand(-.4, .4), base: .85, seed: rand(0, 10) });
-      flameA.setColorAt(i * 4 + 3, new THREE.Color(0xff5500));
       for (let k = 0; k < 2; k++)
-        slots.push({ mesh: flameB, idx: i * 2 + k, x: rand(-.5, .5), z: rand(-.5, .5), base: .55, seed: rand(0, 10) });
+        slots.push({ mesh: flameInner, idx: i * 2 + k, x: rand(-.35, .35), z: rand(-.35, .35), base: 1, seed: rand(0, 10) });
       return {
         x: b.x, z: b.z, b, slots, health: 1, out: false, t: rand(0, 10), age: 0, grow: 1,
-        puffIdx: [i * 3, i * 3 + 1, i * 3 + 2], fade: 0,
+        puffIdx: [i * SMOKE_PER, i * SMOKE_PER + 1, i * SMOKE_PER + 2, i * SMOKE_PER + 3], fade: 0,
       };
     });
     // smoke starts grey
     const greyC = new THREE.Color(0x888888), whiteC = new THREE.Color(0xffffff);
-    for (let i = 0; i < level.fires.length * 3; i++) smoke.setColorAt(i, greyC);
-    flameA.instanceColor.needsUpdate = smoke.instanceColor.needsUpdate = true;
-    if (flameB.instanceColor) flameB.instanceColor.needsUpdate = true;
+    for (let i = 0; i < NF * SMOKE_PER; i++) smoke.setColorAt(i, greyC);
+    smoke.instanceColor.needsUpdate = true;
 
     // ---------- residents: tiny round people that pop up on cooled-off roofs ----------
     const resGeo = new THREE.SphereGeometry(.32, 10, 8);
     const handGeo = new THREE.SphereGeometry(.1, 6, 5);
-    const resMesh = new THREE.InstancedMesh(resGeo, S(0xffffff), level.fires.length * 2);
-    const handMesh = new THREE.InstancedMesh(handGeo, S(0xffffff), level.fires.length * 4);
+    const resMesh = new THREE.InstancedMesh(resGeo, S(0xffffff), NF * 2);
+    const handMesh = new THREE.InstancedMesh(handGeo, S(0xffffff), NF * 4);
     for (const im of [resMesh, handMesh]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false;
@@ -236,7 +246,7 @@ startGame({
     const RES_COLS = [0xff8a80, 0x82b3ff, 0xfff176, 0xa5d6a7, 0xffb3ba, 0xd9c9ff, 0xffcc80];
     const residents = [];
     const spawnResidents = f => {
-      for (let k = 0; k < 2 && residents.length < level.fires.length * 2; k++) {
+      for (let k = 0; k < 2 && residents.length < NF * 2; k++) {
         const i = residents.length;
         const r = {
           x: f.x + rand(-1.6, 1.6), z: f.z + rand(-1.6, 1.6), y0: f.b.h + f.b.roofH * .6 + .3,
@@ -297,28 +307,9 @@ startGame({
     rainbow.position.set(0, .5, 0);
     let rainbowT = 0;
 
-    // ---------- toy cars cruising the streets ----------
-    const cars = [];
-    const carBodyGeo = new THREE.BoxGeometry(1.3, .45, .7);
-    const wheelGeo = new THREE.CylinderGeometry(.16, .16, .12, 10);
-    const wheelMat = S(0x333333);
-    const CAR_COLS = [0xff8a80, 0x82b3ff, 0xfff176, 0xa5d6a7, 0xffcc80];
-    for (let i = 0; i < 5; i++) {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(carBodyGeo, S(CAR_COLS[i])); body.castShadow = true; body.position.y = .35;
-      g.add(body);
-      for (const [wx, wz] of [[-.4, .38], [.4, .38], [-.4, -.38], [.4, -.38]]) {
-        const w = new THREE.Mesh(wheelGeo, wheelMat);
-        w.rotation.x = Math.PI / 2; w.position.set(wx, .16, wz); g.add(w);
-      }
-      const vert = i % 2 === 0;
-      const line = (Math.floor(rand(0, N + 1)) - N / 2) * PITCH + rand(-.6, .6);
-      const dir = Math.random() < .5 ? 1 : -1;
-      g.position.set(vert ? line : rand(-HALF, HALF), 0, vert ? rand(-HALF, HALF) : line);
-      if (!vert) g.rotation.y = Math.PI / 2;
-      scene.add(g);
-      cars.push({ g, vert, dir, sp: rand(1.5, 2.5) });
-    }
+    // ---------- toy cars cruising the streets, birds circling (see streets.js) ----------
+    const updateCars = makeCars(THREE, scene, { N, PITCH, HALF, rand, S });
+    const updateBirds = makeBirds(THREE, scene, level.birds || 0, { rand, S, FLY_H });
 
     // ---------- crane (level 7): tall yellow tower with a slowly swinging arm ----------
     let crane = null;
@@ -428,19 +419,6 @@ startGame({
       p.m.scale.setScalar(1);
       p.m.material.opacity = .7;
     };
-
-    // ---------- birds ----------
-    const birdGeo = new THREE.SphereGeometry(.45, 10, 8);
-    const wingGeo = new THREE.BoxGeometry(1.1, .08, .5);
-    const birds = [];
-    for (let i = 0; i < level.birds; i++) {
-      const g = new THREE.Group();
-      const b = new THREE.Mesh(birdGeo, S(0xffffff)); b.castShadow = true; g.add(b);
-      const wl = new THREE.Mesh(wingGeo, S(0xffffff)); wl.position.x = -.75;
-      const wr = new THREE.Mesh(wingGeo, S(0xffffff)); wr.position.x = .75;
-      g.add(wl, wr); scene.add(g);
-      birds.push({ g, wl, wr, a: (i / Math.max(1, level.birds)) * Math.PI * 2, r: rand(8, 14), sp: rand(.25, .45) * (i % 2 ? 1 : -1), cx: rand(-6, 6), cz: rand(-6, 6) });
-    }
 
     // ---------- state ----------
     const vel = new THREE.Vector3();
@@ -595,7 +573,7 @@ startGame({
             // white smoke floats away, shrinking
             f.fade += dt;
             const s = Math.max(0, 1.4 * (1 - f.fade / 2.2));
-            for (let k = 0; k < 3; k++) {
+            for (let k = 0; k < SMOKE_PER; k++) {
               const i = f.puffIdx[k];
               smoke.getMatrixAt(i, m4);
               const p = new THREE.Vector3().setFromMatrixPosition(m4);
@@ -610,20 +588,21 @@ startGame({
           f.age += dt;
           // level 6: fires left burning grow a little bigger after 20 s (never spread)
           f.grow = level.grow ? 1 + Math.min(.6, Math.max(0, f.age - 20) * .025) : 1;
-          // flicker + growth, via instance matrices
+          // flicker + growth, via instance matrices (teardrops stretch and sway)
           for (const s of f.slots) {
-            const sc = Math.max(.06, f.health) * s.base * f.grow * (1 + Math.sin(f.t * 12 + s.seed) * .16);
-            dummy.position.set(f.x + s.x, f.b.h + f.b.roofH * .5 + sc, f.z + s.z);
-            dummy.rotation.set(0, 0, Math.sin(f.t * 9 + s.seed) * .15);
-            dummy.scale.set(sc, sc, sc);
+            const sc = Math.max(.06, f.health) * s.base * f.grow * (1 + Math.sin(f.t * 12 + s.seed) * .14);
+            const sy = sc * (1 + Math.sin(f.t * 17 + s.seed * 2) * .2);
+            dummy.position.set(f.x + s.x, f.b.h + f.b.roofH * .5, f.z + s.z);
+            dummy.rotation.set(0, 0, Math.sin(f.t * 9 + s.seed) * .12);
+            dummy.scale.set(sc, sy, sc);
             dummy.updateMatrix();
             s.mesh.setMatrixAt(s.idx, dummy.matrix);
           }
-          // smoke: 3 puffs rising, growing, shrinking away, in a loop
-          for (let k = 0; k < 3; k++) {
-            const ph = (f.t * .45 + k / 3) % 1;
-            const sc = (.6 + ph * 1.5) * (ph < .75 ? 1 : (1 - ph) * 4);
-            dummy.position.set(f.x + Math.sin(f.t * 1.5 + k * 3) * .3, f.b.h + f.b.roofH * .5 + 2.2 + ph * 2.6, f.z + Math.cos(f.t * 1.2 + k * 2) * .3);
+          // smoke: soft grey puffs rising, growing, shrinking away, in a loop
+          for (let k = 0; k < SMOKE_PER; k++) {
+            const ph = (f.t * .4 + k / SMOKE_PER) % 1;
+            const sc = (.55 + ph * 1.5) * (ph < .75 ? 1 : (1 - ph) * 4);
+            dummy.position.set(f.x + Math.sin(f.t * 1.5 + k * 2.4) * .35, f.b.h + f.b.roofH * .5 + 2.1 + ph * 2.6, f.z + Math.cos(f.t * 1.2 + k * 1.7) * .35);
             dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(sc * f.grow);
             dummy.updateMatrix();
             smoke.setMatrixAt(f.puffIdx[k], dummy.matrix);
@@ -636,7 +615,7 @@ startGame({
               api.burst(new THREE.Vector3(f.x, f.b.h + f.b.roofH + .9, f.z), [0x66ccff, 0xffffff], 26);
               api.sfx('splash');
               pilot.cheer();                                   // the pilot cheers!
-              for (let k = 0; k < 3; k++) smoke.setColorAt(f.puffIdx[k], whiteC);
+              for (let k = 0; k < SMOKE_PER; k++) smoke.setColorAt(f.puffIdx[k], whiteC);
               smoke.instanceColor.needsUpdate = true;
               for (const s of f.slots) s.mesh.setMatrixAt(s.idx, zeroM);
               f.b.bounce = 1;
@@ -645,7 +624,7 @@ startGame({
             }
           }
         }
-        flameA.instanceMatrix.needsUpdate = flameB.instanceMatrix.needsUpdate = smoke.instanceMatrix.needsUpdate = true;
+        flameOuter.instanceMatrix.needsUpdate = flameInner.instanceMatrix.needsUpdate = smoke.instanceMatrix.needsUpdate = true;
 
         // residents bob + wave their little hands
         if (residents.length) {
@@ -706,25 +685,16 @@ startGame({
             const w = 1 + (1 - s) * .5;
             ob.rotation.set(0, 0, 0);
             ob.position.set(b.x, b.h * s / 2, b.z); ob.scale.set(5 * w, b.h * s, 5 * w); ob.updateMatrix();
-            bodyIM.setMatrixAt(b.idx, ob.matrix);
+            bodyIM.setMatrixAt(b.idx, ob.matrix); b.bodyM.copy(ob.matrix);
             ob.position.set(b.x, b.ry * s, b.z); ob.scale.set(b.rsx, b.rsy * s, b.rsz); ob.updateMatrix();
-            roofIM.setMatrixAt(b.idx, ob.matrix);
+            roofIM.setMatrixAt(b.idx, ob.matrix); b.roofM.copy(ob.matrix);
             bounceDirty = true;
           }
         }
         if (bounceDirty) bodyIM.instanceMatrix.needsUpdate = roofIM.instanceMatrix.needsUpdate = true;
 
         // --- birds ---
-        for (const b of birds) {
-          b.a += b.sp * dt;
-          b.g.position.set(b.cx + Math.cos(b.a) * b.r, FLY_H, b.cz + Math.sin(b.a) * b.r);
-          b.g.rotation.y = -b.a - Math.PI / 2 * Math.sign(b.sp);
-          const flap = Math.sin(api.time * 10 + b.a) * .6;
-          b.wl.rotation.z = flap; b.wr.rotation.z = -flap;
-          if (b.g.position.distanceTo(copter.position) < 1.8 && api.hit()) {
-            api.burst(copter.position, [0xffffff, 0xffcccc]);
-          }
-        }
+        updateBirds(dt, api.time, copter.position, () => api.hit(), p => api.burst(p, [0xffffff, 0xffcccc]));
 
         // --- crane: slow swing, bump if you touch the arm ---
         if (crane) {
@@ -757,12 +727,7 @@ startGame({
         }
 
         // toy cars cruise along the roads (decoration only)
-        for (const car of cars) {
-          const ax = car.vert ? 'z' : 'x';
-          car.g.position[ax] += car.dir * car.sp * dt;
-          if (car.g.position[ax] > HALF + 4) car.g.position[ax] = -HALF - 4;
-          if (car.g.position[ax] < -HALF - 4) car.g.position[ax] = HALF + 4;
-        }
+        updateCars(dt);
 
         // --- level 10 finale: fireworks in the sky for 2 s, then win ---
         if (celebrate > 0) {
@@ -775,8 +740,9 @@ startGame({
           if (celebrate <= 0) api.win();
         }
 
-        api.follow(copter, new THREE.Vector3(0, 13, 12));
-        if (!lit.length && !won) {
+        updateGhosting(copter.position, api.camera, bodyIM, roofIM);
+        api.follow(copter, new THREE.Vector3(0, 20, 13), .06);
+        if (!lit.length && fires.length && !won) {
           won = true;
           if (levelIndex === levels.length - 1) { celebrate = 2; fwT = 0; }
           else setTimeout(() => api.win(), 400);
