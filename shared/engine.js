@@ -126,6 +126,7 @@ export function startGame(cfg) {
   el('button', 'btn small', hud, '🏠').onclick = () => showMenu();
   const hudStars = el('div', 'hud-stars', hud);
   const hudExtra = el('div', 'hud-extra', hud);
+  const ui = el('div', 'game-ui hidden'); // games put their own DOM controls here; visible only while playing
   const menu = el('div', 'screen');
   const result = el('div', 'screen hidden');
   if (canFullscreen) el('button', 'btn small fs', document.body, '⛶').onclick = toggleFullscreen;
@@ -136,6 +137,8 @@ export function startGame(cfg) {
   const api = {
     THREE, camera, renderer, sfx, melody, input,
     get scene() { return scene; },
+    ui, // container for game DOM (trays, buttons): shown only during play, emptied on every level load
+    get playing() { return screen === 'play'; },
     get time() { return time; },
     get hits() { return hits; },
     // Register a bump. Never kills. Returns false during the 1s grace period.
@@ -202,12 +205,12 @@ export function startGame(cfg) {
   }
 
   function loadLevel(i) {
-    api.setHud(''); starsOverride = null; tapHandlers.length = 0; levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
+    api.setHud(''); ui.innerHTML = ''; starsOverride = null; tapHandlers.length = 0; levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
     clearScene();
     camera.position.set(0, 10, 12); camera.lookAt(0, 0, 0);
     game = build(api, levels[i], i) || {};
     screen = 'play';
-    menu.classList.add('hidden'); result.classList.add('hidden'); hud.classList.remove('hidden');
+    menu.classList.add('hidden'); result.classList.add('hidden'); hud.classList.remove('hidden'); ui.classList.remove('hidden');
     actBtn?.classList.remove('hidden');
   }
 
@@ -216,7 +219,7 @@ export function startGame(cfg) {
   function showMenu() {
     if (updateReady) return location.reload();
     screen = 'menu';
-    hud.classList.add('hidden'); result.classList.add('hidden'); actBtn?.classList.add('hidden');
+    hud.classList.add('hidden'); ui.classList.add('hidden'); result.classList.add('hidden'); actBtn?.classList.add('hidden');
     menu.classList.remove('hidden');
     const total = save.stars.reduce((a, b) => a + (b || 0), 0);
     menu.innerHTML = `<h1>${icon} ${title}</h1><div class="total">★ ${total} / ${levels.length * 3}</div><div class="grid"></div>
@@ -233,7 +236,7 @@ export function startGame(cfg) {
     screen = 'result';
     const n = starsOverride ?? starsFor(time, hits, levels[levelIndex].par);
     save.stars[levelIndex] = Math.max(save.stars[levelIndex] || 0, n); persist();
-    hud.classList.add('hidden'); actBtn?.classList.add('hidden');
+    hud.classList.add('hidden'); ui.classList.add('hidden'); actBtn?.classList.add('hidden');
     result.classList.remove('hidden');
     const hasNext = levelIndex + 1 < levels.length;
     result.innerHTML = `<div class="big-stars">${starRow(n)}</div><div class="row">

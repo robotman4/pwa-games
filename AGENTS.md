@@ -39,6 +39,7 @@ startGame({
 `api.setHud(html)` (emoji counters in the top bar, e.g. `"🔥🔥💧"`), `api.hit()` (bump; has a 1 s grace period, returns false while in grace), `api.win()` (level complete → stars screen),
 `api.burst(vec3, color|[colors], count)` (confetti particles — use for every happy moment),
 `api.follow(object3d, offsetVec3?, lerp?)` (smooth chase camera, call every frame),
+`api.ui` (a DOM container for your own controls like piece trays — shown only during play, emptied on each level load; never append game DOM to document.body), `api.playing` (true during play),
 `api.onTap((raycaster, event) => …)` (taps on the 3D view during play; raycast against your meshes),
 `api.audio` (the AudioContext, null until first tap — for custom music; stop your music nodes when the level is rebuilt),
 `api.sfx(name)` with names `tap pop hit pick star whoosh boing splash`, `api.melody([freqHz...])`.
