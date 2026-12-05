@@ -20,11 +20,13 @@ A game is `done` when the STATUS checklist is all ticked and 2 consecutive revie
 Then set `hidden: false` in game.json (it's already on the index if hidden is absent) and notify the user.
 
 ## Limits
+- The LLM endpoint handles 3 parallel requests: run up to 3 games at once (one coder.sh per game, never two on the same game). Commit only that game's folder.
 - Max 40 iterations per game per run. Shared code (`shared/`, `tools/`) is changed only by Claude.
 - Notify the user only when: a game is published/done, or something blocks (git push fails, LLM endpoint down > 30 min).
 
 ## IDEAS (next games, in order)
-1. splashy-copter — fire helicopter (in progress)
+1. splashy-copter — fire helicopter
+1b. cloud-stacker — zen block building, figure climbs (user idea)
 2. moo-moo-delivery — tractor/milk truck delivering orders to farms over bumpy, twisty roads
 3. yarn-pounce — a cat chasing and tangling yarn balls around a cozy house
 4. (Claude invents more: e.g. a bubble submarine collecting fish friends, a snowplow clearing paths for animals)

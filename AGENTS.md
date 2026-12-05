@@ -21,6 +21,7 @@
 startGame({
   id: 'slug', title: 'Name', icon: '🚁',
   action: '💧',        // emoji for the big touch action button, or null if none
+  joystick: true,      // false = no touch joystick (tap-only games, use api.onTap)
   levels: [ { par: 30, /* your level data */ }, ... ],   // par = seconds for a fast run
   build(api, level, index) {
     // create the level in api.scene. Called fresh for every level (scene is new and empty, with lights).
@@ -37,6 +38,8 @@ startGame({
 `api.setHud(html)` (emoji counters in the top bar, e.g. `"🔥🔥💧"`), `api.hit()` (bump; has a 1 s grace period, returns false while in grace), `api.win()` (level complete → stars screen),
 `api.burst(vec3, color|[colors], count)` (confetti particles — use for every happy moment),
 `api.follow(object3d, offsetVec3?, lerp?)` (smooth chase camera, call every frame),
+`api.onTap((raycaster, event) => …)` (taps on the 3D view during play; raycast against your meshes),
+`api.audio` (the AudioContext, null until first tap — for custom music; stop your music nodes when the level is rebuilt),
 `api.sfx(name)` with names `tap pop hit pick star whoosh boing splash`, `api.melody([freqHz...])`.
 `scene.background` can be set per level (default sky blue).
 On the menu screen, level 1 is built as an animated backdrop: `update(dt, input)` runs with neutral input, so the camera must be placed by `update` (e.g. `api.follow`).

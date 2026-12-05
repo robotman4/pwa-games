@@ -75,7 +75,8 @@ const toggleFullscreen = () => {
 
 // ---------- main ----------
 export function startGame(cfg) {
-  const { id, title, icon = '⭐', action = null, levels, build } = cfg;
+  const { id, title, icon = '⭐', action = null, joystick = true, levels, build } = cfg;
+  const tapHandlers = [];
   const saveKey = 'pwa-games:' + id;
   const save = JSON.parse(localStorage.getItem(saveKey) || '{"stars":[]}');
   const persist = () => localStorage.setItem(saveKey, JSON.stringify(save));
@@ -98,7 +99,13 @@ export function startGame(cfg) {
   }
   let stickId = null, ox = 0, oy = 0;
   renderer.domElement.addEventListener('pointerdown', e => {
-    unlockAudio(); if (screen !== 'play' || stickId !== null) return;
+    unlockAudio(); if (screen !== 'play') return;
+    if (tapHandlers.length) {
+      const ndc = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
+      tapHandlers.forEach(fn => fn(ray, e));
+    }
+    if (!joystick || stickId !== null) return;
     stickId = e.pointerId; ox = e.clientX; oy = e.clientY; stick = { x: 0, y: 0 };
     knobBase.style.left = ox + 'px'; knobBase.style.top = oy + 'px'; knobBase.classList.remove('hidden');
   });
@@ -140,6 +147,10 @@ export function startGame(cfg) {
         m.userData.life = 1; scene.add(m); particles.push(m);
       }
     },
+    // Tap/click on the 3D view during play: fn(raycaster, event). Use with joystick:false for tap-only games.
+    onTap(fn) { tapHandlers.push(fn); },
+    // Raw WebAudio context for custom music (null until the first user tap/key).
+    get audio() { return ac || null; },
     // Icons/emoji shown in the top bar, e.g. api.setHud('🔥🔥🔥'). Cheap to call every frame.
     setHud(html) { if (hudExtra._h !== html) hudExtra.innerHTML = hudExtra._h = html; },
     // Smooth third-person camera. Call every frame from update().
@@ -162,7 +173,7 @@ export function startGame(cfg) {
   }
 
   function loadLevel(i) {
-    api.setHud(''); levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
+    api.setHud(''); tapHandlers.length = 0; levelIndex = i; time = 0; hits = 0; grace = 0; won = false;
     clearScene();
     camera.position.set(0, 10, 12); camera.lookAt(0, 0, 0);
     game = build(api, levels[i], i) || {};
