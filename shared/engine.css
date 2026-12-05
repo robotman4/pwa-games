@@ -11,7 +11,7 @@ canvas { display: block; position: fixed; inset: 0; touch-action: none; }
 .btn.go { background: #3ccf6e; box-shadow: 0 .4rem 0 #1f8f45; }
 .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem;
   padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  background: rgba(30, 60, 120, .35); overflow-y: auto; touch-action: pan-y; }
+  background: radial-gradient(circle, rgba(255,255,255,.15), rgba(40,80,160,.3)); overflow-y: auto; touch-action: pan-y; }
 .screen h1 { margin: 0; font-size: clamp(2rem, 6vw, 4rem); text-shadow: 0 .3rem 0 rgba(0,0,0,.25); text-align: center; }
 .total { font-size: 1.8rem; color: #ffe066; text-shadow: 0 .2rem 0 rgba(0,0,0,.3); }
 .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; width: min(92vw, 48rem); }
