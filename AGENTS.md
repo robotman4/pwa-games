@@ -35,6 +35,7 @@ startGame({
 `api.follow(object3d, offsetVec3?, lerp?)` (smooth chase camera, call every frame),
 `api.sfx(name)` with names `tap pop hit pick star whoosh boing splash`, `api.melody([freqHz...])`.
 `scene.background` can be set per level (default sky blue).
+On the menu screen, level 1 is built as an animated backdrop: `update(dt, input)` runs with neutral input, so the camera must be placed by `update` (e.g. `api.follow`).
 
 Stars are automatic: 3 = no hits OR time ≤ par, 2 = ≤ 3 hits OR time ≤ 2×par, 1 = finished.
 

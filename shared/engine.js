@@ -36,6 +36,7 @@ export function starsFor(time, hits, par) {
 
 // ---------- input ----------
 const input = { x: 0, y: 0, action: false, actionPressed: false };
+const IDLE = Object.freeze({ x: 0, y: 0, action: false, actionPressed: false });
 const keys = new Set();
 addEventListener('keydown', e => { keys.add(e.code); unlockAudio(); });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -213,7 +214,8 @@ export function startGame(cfg) {
       grace = Math.max(0, grace - dt);
       game.update?.(dt, input);
       hudStars.innerHTML = starRow(starsFor(time, hits, levels[levelIndex].par));
-    }
+    } else if (screen === 'menu') game.update?.(dt, IDLE); // animated backdrop (hit/win are ignored outside play)
+
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i]; p.userData.life -= dt; p.userData.v.y -= 12 * dt;
       p.position.addScaledVector(p.userData.v, dt); p.rotation.x += dt * 5; p.scale.setScalar(Math.max(p.userData.life, .01));
