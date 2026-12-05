@@ -1,751 +1,629 @@
 import { startGame, THREE } from '../../shared/engine.js';
+import { makeChibi } from '../../shared/toys.js';
+import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 
-// ---------- config ----------
-const BH = 0.6;              // block height
-const R = 3;                 // buildable cell radius (baseplate radius ~4)
-const cellOk = (x, z) => Math.abs(x) <= R && Math.abs(z) <= R && x * x + z * z <= 10;
+// ================= Step Builder =================
+// Side view: a cute builder kid on a floating island. You drop toy-brick pieces
+// (Tetris-style, straight down) to build a staircase; the kid climbs it by itself
+// (max 1 row up per column, can't cross gaps). Fewer pieces = more stars.
 
-const CANDY = [0xff6b9a, 0x4fc3f7, 0xffd54f, 0x81c784, 0xba68c8, 0xff8a65];
-const PENTA = [261.63, 293.66, 329.63, 392.0, 440.0];   // C major pentatonic
-const RAINBOW = [0xff4466, 0xffcc00, 0x44ddff, 0x66ff66, 0xcc99ff, 0xff8833];
-const GOLDS = [0xffd23f, 0xffe98a, 0xfff7c0];
+const COLS = 10;                 // columns 0..9
+const H = 0.6;                   // brick height
+const colX = c => c - (COLS - 1) / 2;   // column -> world x
+const rowY = r => (r + .5) * H;         // row -> world y of cell center
+const PASTELS = [0xffd6e7, 0xfff3c4, 0xd4f0ff, 0xe2ffd9, 0xe9dcff];
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0]; // C major pentatonic
 
-// sparkle stars: [x, layer, z] — cells 1–2 off the straight column, never further
+const CANDY = { red: 0xff5a5f, blue: 0x4f8df5, yellow: 0xffc93c, green: 0x5cc85c, orange: 0xff9a3c, purple: 0x9b6bff, cream: 0xf7ead0 };
+const BRICK_COLORS = [CANDY.red, CANDY.blue, CANDY.yellow, CANDY.green, CANDY.orange, CANDY.purple, CANDY.cream];
+
+// piece shapes: cells [dx, dy], anchored at min corner
+const SHAPES = {
+  I2: [[0, 0], [1, 0]],
+  I3: [[0, 0], [1, 0], [2, 0]],
+  O: [[0, 0], [1, 0], [0, 1], [1, 1]],
+  L: [[0, 0], [0, 1], [0, 2], [1, 0]],
+  T: [[0, 0], [1, 0], [2, 0], [1, 1]],
+  step: [[0, 0], [1, 0], [2, 0], [2, 1]],
+};
+const SHAPE_COLOR = { I2: CANDY.yellow, I3: CANDY.blue, O: CANDY.green, L: CANDY.orange, T: CANDY.purple, step: CANDY.red };
+
+const norm = cells => {
+  const mx = Math.min(...cells.map(c => c[0])), my = Math.min(...cells.map(c => c[1]));
+  return cells.map(([x, y]) => [x - mx, y - my]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+};
+const ROTS = {}; // shape name -> unique 90° rotations
+for (const k in SHAPES) {
+  const list = []; let c = SHAPES[k];
+  for (let i = 0; i < 4; i++) {
+    const n = norm(c);
+    if (!list.some(l => l.join() === n.join())) list.push(n);
+    c = c.map(([x, y]) => [y, -x]);
+  }
+  ROTS[k] = list;
+}
+const shapeW = cells => Math.max(...cells.map(c => c[0])) + 1;
+
+// ---------------- levels ----------------
+// goal island top stand row = 1 + goalUp; start island grass cells at row 0.
+// par = pieces * 6 seconds. bag = tray refill pool.
 const levels = [
-  { par: 40, goal: 5, gx: 0, gz: 0, sky: 0xffd6e7, sparkles: [[2, 2, 0], [-2, 3, 0], [1, 4, 1]] },        // dawn pink
-  { par: 55, goal: 7, gx: 0, gz: 0, sky: 0xbfe6ff, sparkles: [[2, 3, 1], [-1, 4, 0], [0, 6, -2]] },       // sky blue
-  { par: 70, goal: 9, gx: 1, gz: 0, sky: 0xffe1b8, sparkles: [[3, 3, -1], [-1, 5, 1], [1, 7, -2]] },      // sunset peach, goal to the side
-  { par: 85, goal: 11, gx: 0, gz: 0, sky: 0xdcd0ff, balloon: true, sparkles: [[2, 4, 0], [-2, 5, -1], [1, 8, 2]] }, // lilac dusk + balloon
-  { par: 100, goal: 14, gx: 0, gz: 0, sky: 0x1d2b5c, night: true, sparkles: [[2, 5, 1], [-1, 6, 0], [0, 9, -2]] },  // calm night, smiling moon
-  { par: 120, goal: 16, gx: 0, gz: 0, sky: 0xff9a5c, balloon: 'near', sparkles: [[2, 6, -1], [-2, 7, 1], [1, 10, 2]] }, // sunset, balloon passes close
-  { par: 135, goal: 18, gx: 0, gz: 0, sky: 0x9fe9e0, rainbow: true, sparkles: [[2, 7, 1], [-2, 8, 0], [1, 11, -2]] }, // rainbow arch beside the tower
-  { par: 150, goal: 20, gx: 0, gz: 0, sky: 0xc8f0d8, nest: true, sparkles: [[2, 8, 0], [-1, 9, -2], [1, 12, 2]] },    // bird nest goal + 3 chicks
-  { par: 165, goal: 22, gx: 0, gz: 0, sky: 0xd4e4f0, snow: true, sparkles: [[2, 8, -1], [-2, 10, 1], [0, 13, -2]] },  // snowy, white blocks
-  { par: 190, goal: 25, gx: 0, gz: 0, sky: 0x0d1235, space: true, sparkles: [[2, 9, 1], [-2, 11, 0], [1, 14, -2]] },  // space, rocket goal
+  { goalUp: 3, par: 18, start: [2, 6], kid: 6, goal: [0, 1], bag: ['I2', 'step', 'step', 'I2', 'I2', 'step'] },
+  { goalUp: 5, par: 30, start: [4, 8], kid: 8, goal: [2, 3], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3'] },
+  { goalUp: 6, par: 36, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'step'], gap: [3, 4] },
+  { goalUp: 7, par: 48, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'step', 'L', 'I2', 'step', 'L', 'I3', 'I2', 'step'], butterfly: true },
+  { goalUp: 8, par: 48, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'step', 'T', 'I2', 'step', 'T', 'I3', 'I2', 'step'], driftCloud: true },
+  { goalUp: 9, par: 54, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'O', 'step', 'I2', 'O', 'step', 'I3', 'I2', 'step', 'O'], vines: true },
+  { goalUp: 10, par: 60, start: [3, 7], kid: 3, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'step', 'I3', 'I2', 'step', 'I3', 'I2', 'step'], mirror: true },
+  { goalUp: 11, par: 66, start: [4, 8], kid: 8, goal: [0, 1], bag: ['I2', 'I3', 'step', 'L', 'T', 'I2', 'step', 'L', 'I3', 'T', 'I2', 'step'], windmill: true },
+  { goalUp: 12, par: 78, start: [4, 8], kid: 8, goal: [0, 1], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true },
+  { goalUp: 14, par: 90, start: [3, 7], kid: 3, goal: [8, 9], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'L', 'I3'], castle: true },
 ];
 
-// ---------- shared geometry / materials ----------
-const boxGeo = new THREE.BoxGeometry(0.96, BH, 0.96);
-const studGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 12);
-const sphGeo = new THREE.SphereGeometry(1, 12, 10);
-const sparkleCone = new THREE.ConeGeometry(0.26, 0.5, 4);
-const matCache = new Map();
-const mat = (hex) => {
-  if (!matCache.has(hex)) matCache.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.35, metalness: 0 }));
-  return matCache.get(hex);
-};
+// ---------------- shared geometry & materials ----------------
+const sphGeo = new THREE.SphereGeometry(1, 14, 10);
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const brickGeo = new RoundedBoxGeometry(.98, .58, .98, 3, .08);
+const studGeo = new THREE.CylinderGeometry(.27, .27, .14, 14);
+const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .35, metalness: 0, ...extra });
+const brickMat = mat(0xffffff);                       // instanced bricks use instanceColor
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .35, roughness: .9 });
+const rockMat = mat(0xa9744f, { roughness: .8 });
+const grassMat = mat(0x6fce4f, { roughness: .7 });
+const leafMat = mat(0x4db84d, { roughness: .6 });
+const trunkMat = mat(0x8a5a2b, { roughness: .8 });
 
-function makeBlock(color, ghost = false) {
-  const g = new THREE.Group();
-  const m = ghost
-    ? new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.2, depthWrite: false })
-    : mat(color);
-  const box = new THREE.Mesh(boxGeo, m); box.castShadow = !ghost; g.add(box);
-  for (const [sx, sz] of [[-0.25, -0.25], [0.25, 0.25]]) {
-    const s = new THREE.Mesh(studGeo, m); s.position.set(sx, BH / 2 + 0.08, sz); g.add(s);
+// instanced scenery (keeps draw calls tiny)
+class Instances {
+  constructor(geo, material, max, { shadow = false } = {}) {
+    this.mesh = new THREE.InstancedMesh(geo, material, max);
+    this.mesh.count = 0; this.mesh.castShadow = shadow; this.mesh.frustumCulled = false;
+    this.max = max; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion();
+    this.e = new THREE.Euler(); this.p = new THREE.Vector3(); this.s = new THREE.Vector3();
   }
-  if (ghost) {
-    // soft pulsing outline so the landing spot is crystal clear
-    const em = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 });
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), em);
-    e.scale.setScalar(1.1);
-    g.add(e);
-    g.userData.edge = em;
+  add(x, y, z, sx, sy = sx, sz = sx, ry = 0, color = null) {
+    if (this.mesh.count >= this.max) return this.mesh.count;
+    const i = this.mesh.count++;
+    this.e.set(0, ry, 0); this.q.setFromEuler(this.e);
+    this.p.set(x, y, z); this.s.set(sx, sy, sz);
+    this.m.compose(this.p, this.q, this.s);
+    this.mesh.setMatrixAt(i, this.m);
+    if (color !== null) this.mesh.setColorAt(i, new THREE.Color(color));
+    return i;
   }
-  return g;
+  done(parent) { this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; parent.add(this.mesh); return this.mesh; }
 }
 
-// every 7th block is a little special: flower / window / tiny tree
-function addSpecialDecor(g, kind) {
-  if (kind === 0) {                                  // flower block
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 6), mat(0x4caf50));
-    stem.position.y = BH / 2 + 0.15; g.add(stem);
-    const pm = mat(0xff6b9a);
-    for (let i = 0; i < 5; i++) {
-      const p = new THREE.Mesh(sphGeo, pm); p.scale.setScalar(0.07);
-      const a = i * Math.PI * 2 / 5;
-      p.position.set(Math.cos(a) * 0.1, BH / 2 + 0.32, Math.sin(a) * 0.1); g.add(p);
+// little tree: trunk + puffy sphere cluster
+function tree(inst, x, y, z, s = 1) {
+  inst.trunk.add(x, y + .3 * s, z, .09 * s, .6 * s, .09 * s);
+  const puffs = [[0, .75, 0, .34], [.22, .6, .1, .24], [-.2, .62, -.08, .22], [0, .95, .05, .22], [.1, .7, -.2, .2]];
+  for (const [px, py, pz, r] of puffs) inst.leaf.add(x + px * s, y + py * s, z + pz * s, r * s);
+}
+
+// fluffy cloud puff cluster
+function cloudPuffs(inst, x, y, z, s) {
+  const puffs = [[0, 0, 0, 1], [.9, -.1, .2, .72], [-.9, -.12, -.1, .68], [.4, .35, -.3, .55], [-.45, .3, .3, .5], [1.5, -.25, 0, .45], [-1.5, -.2, .1, .42]];
+  for (const [px, py, pz, r] of puffs) inst.add(x + px * s, y + py * s, z + pz * s, r * s);
+}
+
+// rocky sphere underside for islands
+function rocksUnder(inst, x1, x2, yTop, depth = 1) {
+  const w = x2 - x1;
+  for (const [fw, dy, fr] of [[.85, .8, .9], [.55, 1.3, .75], [.3, 1.8, .55], [.12, 2.2, .4]]) {
+    const n = Math.max(2, Math.round(w * fw * 2));
+    for (let i = 0; i < n; i++) {
+      inst.rock.add(x1 + .3 + (n === 1 ? .5 : i / (n - 1)) * (w - .6), yTop - dy * depth - Math.random() * .25, (Math.random() - .5) * .7, fr * (.7 + Math.random() * .5) * depth);
     }
-    const c = new THREE.Mesh(sphGeo, mat(0xffd54f)); c.scale.setScalar(0.08);
-    c.position.y = BH / 2 + 0.32; g.add(c);
-  } else if (kind === 1) {                           // window block
-    const w = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x9ad8ff, emissive: 0x4fc3f7, emissiveIntensity: 0.4, roughness: 0.2 }));
-    w.position.set(0, 0.02, 0.49); g.add(w);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.12), mat(0xffffff));
-    sill.position.set(0, -0.22, 0.49); g.add(sill);
-  } else {                                           // tiny tree block
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.18, 6), mat(0x8a5a2b));
-    trunk.position.y = BH / 2 + 0.09; g.add(trunk);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.42, 8), mat(0x2e9e4f));
-    cone.position.y = BH / 2 + 0.38; g.add(cone);
   }
 }
 
-const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35 });
-function makeCloud(scale = 1) {
-  const g = new THREE.Group();
-  const m = cloudMat;
-  const puffs = [[0, 0, 0, 1], [0.9, -0.1, 0.2, 0.75], [-0.9, -0.15, -0.1, 0.7], [0.4, 0.35, -0.3, 0.6], [-0.4, 0.3, 0.35, 0.55]];
-  for (const [x, y, z, s] of puffs) {
-    const p = new THREE.Mesh(sphGeo, m);
-    p.position.set(x, y, z); p.scale.setScalar(s); g.add(p);
+// ================= main build =================
+function build(api, level, index) {
+  const { scene } = api;
+  scene.background = new THREE.Color(level.sunset ? 0xffb06e : 0x8fcfff);
+
+  // ---- grid state ----
+  const top = new Array(COLS).fill(-1);          // highest occupied row per column
+  const goalStand = 1 + level.goalUp;
+  const goalCols = [level.goal[0], level.goal[1]];
+  const dir = goalCols[0] > level.kid ? 1 : -1;  // build direction
+  let used = 0;
+
+  // terrain: start island (grass cells at row 0) + goal island
+  for (let c = level.start[0]; c <= level.start[1]; c++) top[c] = 0;
+  for (let c = goalCols[0]; c <= goalCols[1]; c++) top[c] = goalStand - 1;
+  const standOf = c => top[c] + 1;               // feet row; empty column = 0 (soft floor)
+
+  // ---- instanced scenery ----
+  const inst = {
+    cloud: new Instances(sphGeo, cloudMat, 240),
+    rock: new Instances(sphGeo, rockMat, 200),
+    grass: new Instances(boxGeo, grassMat, 20),
+    leaf: new Instances(sphGeo, leafMat, 150),
+    trunk: new Instances(new THREE.CylinderGeometry(1, 1.2, 1, 8), trunkMat, 30),
+    house: new Instances(boxGeo, mat(0xffffff, { roughness: .6 }), 8),
+    roof: new Instances(new THREE.ConeGeometry(1, 1, 4), mat(0xffffff, { roughness: .6 }), 8),
+    vine: new Instances(sphGeo, leafMat, 80),   // grows later (level.vines)
+  };
+  // big soft cloud sea below + puffs around
+  for (let i = 0; i < 13; i++) cloudPuffs(inst.cloud, -17 + i * 2.8 + Math.random(), -3.5 - Math.random() * 2, -4 - Math.random() * 8, 1.4 + Math.random() * 1.4);
+  for (let i = 0; i < 8; i++) cloudPuffs(inst.cloud, -14 + Math.random() * 28, 2 + Math.random() * 14, -10 - Math.random() * 10, .8 + Math.random() * 1.2);
+  // distant islands for depth
+  const farIsland = (c1, c2, r, opts) => {
+    const x1 = colX(c1) - .5, x2 = colX(c2) + .5, w = x2 - x1;
+    inst.grass.add((x1 + x2) / 2, rowY(r - 1), -6, w, H * .9, 1.6);
+    for (const [fw, dy, fr] of [[.8, .5, .9], [.5, 1, .7], [.25, 1.4, .5]]) {
+      const n = Math.max(2, Math.round(w * fw * 2));
+      for (let i = 0; i < n; i++) inst.rock.add(x1 + .3 + i / (n - 1) * (w - .6), rowY(r - 1) - dy, -6 + (Math.random() - .5) * .6, fr * (.7 + Math.random() * .5));
+    }
+    for (let i = 0; i < (opts.trees || 1); i++) tree(inst, x1 + w * (i + .5) / (opts.trees || 1), rowY(r) - .5, -6.2, .8 + Math.random() * .4);
+    if (opts.house) {
+      inst.house.add(x1 + w * .7, rowY(r) + .1, -6, .7, .6, .7, .3, 0xf7ead0);
+      inst.roof.add(x1 + w * .7, rowY(r) + .55, -6, .95, .8, .95, Math.PI / 4, 0xe2574c);
+    }
+  };
+  farIsland(-9, -7, 1, { trees: 2, house: true });
+  farIsland(9, 11, 4, { trees: 1 });
+  farIsland(-6, -5, 8, { trees: 1 });
+  farIsland(12, 13, 10, { trees: 2 });
+  // warm sun glow
+  const sunBall = new THREE.Mesh(sphGeo, new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
+  sunBall.position.set(-14, 16, -30); sunBall.scale.setScalar(2.2); scene.add(sunBall);
+
+  // ---- start island (main) ----
+  {
+    const x1 = colX(level.start[0]) - .5, x2 = colX(level.start[1]) + .5, w = x2 - x1;
+    inst.grass.add((x1 + x2) / 2, rowY(0), 0, w, H, 1.5);
+    rocksUnder(inst, x1, x2, 0);
+    tree(inst, x1 + w * .1, rowY(0) + .3, -.45, .9);
+    tree(inst, x2 - w * .12, rowY(0) + .3, -.5, .7);
   }
-  g.scale.setScalar(scale);
-  return g;
-}
+  // ---- goal island + flag + bouncing arrow ----
+  const gx1 = colX(goalCols[0]) - .5, gx2 = colX(goalCols[1]) + .5, gcx = (gx1 + gx2) / 2;
+  inst.grass.add(gcx, rowY(goalStand - 1), 0, gx2 - gx1, H, 1.5);
+  rocksUnder(inst, gx1, gx2, rowY(goalStand - 1), .8);
+  const flag = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 1.7, 8), mat(0xf0f0f0));
+  pole.position.y = .85; flag.add(pole);
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(.8, .45, .06), mat(0xff4d5a, { roughness: .5 }));
+  cloth.position.set(.42, 1.45, 0); flag.add(cloth);
+  const knob = new THREE.Mesh(sphGeo, mat(0xffc93c)); knob.scale.setScalar(.09); knob.position.y = 1.75; flag.add(knob);
+  flag.position.set(colX(dir > 0 ? goalCols[0] : goalCols[1]) + (dir > 0 ? .3 : -.3), rowY(goalStand - 1) + H / 2, 0);
+  scene.add(flag);
+  const arrow = new THREE.Group();
+  const aM = mat(0xffc93c, { emissive: 0xffc93c, emissiveIntensity: .5 });
+  const aCone = new THREE.Mesh(new THREE.ConeGeometry(.28, .5, 12), aM); aCone.rotation.x = Math.PI; arrow.add(aCone);
+  const aStem = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .5, 8), aM); aStem.position.y = .45; arrow.add(aStem);
+  arrow.position.set(gcx, rowY(goalStand) + 1.6, 0); scene.add(arrow);
 
-function makeFigure() {
-  const g = new THREE.Group();
-  const legGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.5, 10);
-  legGeo.translate(0, -0.25, 0);                      // pivot at the hip so it can swing
-  const legs = new THREE.Mesh(legGeo, mat(0x5a7bd8));
-  legs.position.y = 0.5; g.add(legs);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.34), mat(0xff7f66));
-  body.position.y = 0.75; body.castShadow = true; g.add(body);
-  const head = new THREE.Mesh(sphGeo, mat(0xffd9b3));
-  head.scale.setScalar(0.26); head.position.y = 1.22; head.castShadow = true; g.add(head);
-  const eyeGeo = new THREE.SphereGeometry(0.035, 8, 8);
-  for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(eyeGeo, mat(0x333344)); e.position.set(0.09 * s, 1.27, 0.23); g.add(e);
+  for (const k of ['cloud', 'rock', 'grass', 'leaf', 'trunk', 'house', 'roof', 'vine']) inst[k].done(scene);
+
+  // ---- the builder kid ----
+  const kid = makeChibi({ hat: 0xffc93c, pants: 0x4f8df5, shirt: 0xff8a5c });
+  scene.add(kid.object);
+  const K = { col: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0 };
+  kid.object.position.set(K.x, K.row * H, .35);
+  kid.object.rotation.y = dir > 0 ? .35 : -.35;
+
+  // ---- bricks: one InstancedMesh + studs ----
+  const MAXB = 160;
+  const brickMesh = new THREE.InstancedMesh(brickGeo, brickMat, MAXB);
+  brickMesh.count = 0; brickMesh.castShadow = true; brickMesh.frustumCulled = false; scene.add(brickMesh);
+  const studMesh = new THREE.InstancedMesh(studGeo, brickMat, MAXB * 3);
+  studMesh.count = 0; studMesh.frustumCulled = false; scene.add(studMesh);
+  const bricks = [];   // {c, r, color, drop, squash}
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  function refreshBricks() {
+    for (let i = 0; i < bricks.length; i++) {
+      const b = bricks[i], sq = b.squash;
+      _p.set(colX(b.c), rowY(b.r) + b.drop, 0);
+      _s.set(1 + sq * .22, 1 - sq * .3, 1 + sq * .22);
+      _m.compose(_p, _q.identity(), _s);
+      brickMesh.setMatrixAt(i, _m);
+      brickMesh.setColorAt(i, _c.set(b.color));
+      studMesh.setColorAt(i, _c.set(b.color));
+      _p.y += .36; _s.set(1, 1, 1);
+      studMesh.setMatrixAt(i, _m.compose(_p, _q.identity(), _s));
+    }
+    brickMesh.count = bricks.length; studMesh.count = bricks.length;
+    brickMesh.instanceMatrix.needsUpdate = true; if (brickMesh.instanceColor) brickMesh.instanceColor.needsUpdate = true;
+    studMesh.instanceMatrix.needsUpdate = true; if (studMesh.instanceColor) studMesh.instanceColor.needsUpdate = true;
   }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.02, 6, 12, Math.PI), mat(0xcc5544));
-  smile.position.set(0, 1.16, 0.23); smile.rotation.z = Math.PI; g.add(smile);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 14), mat(0xffd23f));
-  brim.position.y = 1.38; g.add(brim);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xffd23f));
-  dome.position.y = 1.39; g.add(dome);
-  // arms: pivot at the shoulder (top of the cylinder) so they can wave / star-jump
-  const armGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.42, 8);
-  armGeo.translate(0, -0.21, 0);
-  const arms = [];
-  for (const s of [-1, 1]) {
-    const a = new THREE.Mesh(armGeo, mat(0xff7f66));
-    a.position.set(0.3 * s, 0.95, 0);
-    a.rotation.z = s * 0.18;
-    g.add(a); arms.push(a);
+
+  // ---- ghost piece (translucent, glowing) ----
+  const ghostMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: .45, emissive: 0xffffff, emissiveIntensity: .4, roughness: .2, depthWrite: false });
+  const ghostBadMat = new THREE.MeshStandardMaterial({ color: 0xff5a5f, transparent: true, opacity: .4, emissive: 0xff2233, emissiveIntensity: .4, roughness: .2, depthWrite: false });
+  const ghostGroup = new THREE.Group(); scene.add(ghostGroup);
+  const ghostCells = [];
+  for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(brickGeo, ghostMat); ghostGroup.add(m); ghostCells.push(m); }
+  const ghost = { col: 3, rot: 0, slot: 0, ok: false, row: 0 };
+
+  // ---- tray (DOM): tap = select, tap again = rotate ----
+  const tray = document.createElement('div');
+  tray.style.cssText = 'position:fixed;left:50%;bottom:max(.8rem,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:.7rem;padding:.6rem .8rem;background:rgba(255,255,255,.78);border-radius:1.3rem;z-index:2;box-shadow:0 .3rem 1rem rgba(40,80,160,.25);';
+  document.body.appendChild(tray);
+  let bag = [], traySlots = [null, null, null, null];
+  function drawTray() {
+    tray.innerHTML = '';
+    traySlots.forEach((name, i) => {
+      const btn = document.createElement('button');
+      const sel = i === ghost.slot;
+      btn.style.cssText = `border:0;border-radius:.9rem;cursor:pointer;padding:.5rem .55rem;background:${sel ? '#fff' : 'rgba(230,240,255,.6)'};box-shadow:${sel ? '0 0 0 .2rem #ffc93c,0 0 1rem #ffc93c' : '0 .12rem 0 rgba(0,0,0,.12)'};transform:scale(${sel ? 1.12 : 1});transition:transform .15s;touch-action:manipulation;`;
+      if (name) {
+        const cells = SHAPES[name], w = shapeW(cells), h = Math.max(...cells.map(c => c[1])) + 1;
+        const grid = document.createElement('div');
+        grid.style.cssText = `position:relative;width:${w * .95}rem;height:${h * .95 + .2}rem;`;
+        const colHex = '#' + SHAPE_COLOR[name].toString(16).padStart(6, '0');
+        for (const [x, y] of cells) {
+          const d = document.createElement('div');
+          d.style.cssText = `position:absolute;left:${x * .95}rem;bottom:${y * .95}rem;width:.88rem;height:.88rem;background:${colHex};border-radius:.2rem;box-shadow:inset 0 -.16rem 0 rgba(0,0,0,.15);`;
+          const st = document.createElement('div');
+          st.style.cssText = `position:absolute;left:.24rem;top:-.16rem;width:.4rem;height:.2rem;border-radius:.08rem;background:${colHex};`;
+          d.appendChild(st); grid.appendChild(d);
+        }
+        btn.appendChild(grid);
+      }
+      btn.onclick = () => {
+        if (!traySlots[i]) return;
+        if (i === ghost.slot) { ghost.rot = (ghost.rot + 1) % ROTS[traySlots[i]].length; api.sfx('pop'); }
+        else { ghost.slot = i; ghost.rot = 0; api.sfx('pick'); }
+        drawTray(); refreshGhost();
+      };
+      tray.appendChild(btn);
+    });
   }
-  g.userData = { arms, head, leg: legs };
-  return g;
-}
-
-// easter egg: a butterfly that visits the tower
-function makeButterfly() {
-  const g = new THREE.Group();
-  const hue = [0xff6b9a, 0x4fc3f7, 0xba68c8, 0xffd54f][Math.floor(Math.random() * 4)];
-  const wm = new THREE.MeshStandardMaterial({ color: hue, emissive: hue, emissiveIntensity: 0.3, side: THREE.DoubleSide });
-  const wingGeo = new THREE.PlaneGeometry(0.26, 0.34);
-  wingGeo.translate(0.13, 0, 0);                      // pivot at the body
-  const pL = new THREE.Group(); pL.add(new THREE.Mesh(wingGeo, wm));
-  const pR = new THREE.Group();
-  const wr = new THREE.Mesh(wingGeo, wm); wr.scale.x = -1; pR.add(wr);
-  g.add(pL, pR);
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 6), mat(0x554466));
-  body.rotation.x = Math.PI / 2; g.add(body);
-  g.userData = { pL, pR };
-  return g;
-}
-
-function makeBird() {
-  const g = new THREE.Group();
-  const m = mat(0x6688bb);
-  const body = new THREE.Mesh(sphGeo, m); body.scale.set(0.16, 0.13, 0.22); g.add(body);
-  for (const s of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.4, 6), m);
-    w.rotation.z = s * Math.PI / 2; w.position.x = 0.22 * s; g.add(w);
+  function refillBag() {
+    while (traySlots.some(s => !s)) {
+      if (!bag.length) bag = level.bag.slice();
+      traySlots[traySlots.indexOf(null)] = bag.pop();
+    }
+    if (!traySlots[ghost.slot]) { const f = traySlots.findIndex(Boolean); ghost.slot = f < 0 ? 0 : f; ghost.rot = 0; }
   }
-  return g;
-}
+  refillBag(); drawTray();
 
-function makeGift() {
-  const g = new THREE.Group();
-  const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.5), mat(0xff6b8a)); b.castShadow = true; g.add(b);
-  const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.42, 0.12), mat(0xffd23f)); g.add(r1);
-  const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.54), mat(0xffd23f)); g.add(r2);
-  return g;
-}
-
-// golden sparkle star: two flattened cones + a soft glowing core
-function makeSparkleStar() {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffb300, emissiveIntensity: 0.7, roughness: 0.3 });
-  const up = new THREE.Mesh(sparkleCone, m); up.position.y = 0.24; g.add(up);
-  const dn = new THREE.Mesh(sparkleCone, m); dn.rotation.x = Math.PI; dn.position.y = -0.24; g.add(dn);
-  const core = new THREE.Mesh(sphGeo, new THREE.MeshStandardMaterial({ color: 0xfff7c0, emissive: 0xffe98a, emissiveIntensity: 1, transparent: true, opacity: 0.75 }));
-  core.scale.setScalar(0.18); g.add(core);
-  g.scale.z = 0.55;
-  g.userData.mat = m;
-  return g;
-}
-
-function makeMoon() {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0xfff9cf, emissive: 0xffe98a, emissiveIntensity: 0.9, roughness: 0.6 });
-  const ball = new THREE.Mesh(sphGeo, m); ball.scale.setScalar(1.7); g.add(ball);
-  const eyes = [];
-  for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(sphGeo, mat(0x665522)); e.scale.setScalar(0.16); e.position.set(0.55 * s, 0.4, 1.55); g.add(e); eyes.push(e);
+  // ---- placement rules ----
+  const cellsOf = (name, rot, anchor) => ROTS[name][rot % ROTS[name].length].map(([x, y]) => [anchor + x, y]);
+  function landingRow(cells) {
+    let r = -1;
+    for (const [c, y] of cells) { if (c < 0 || c >= COLS) return -1; r = Math.max(r, top[c] + 1 - y); }
+    return r < 0 ? -1 : r;
   }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.1, 6, 14, Math.PI), mat(0xcc9933));
-  smile.position.set(0, -0.25, 1.6); smile.rotation.z = Math.PI; g.add(smile);
-  g.userData.mat = m; g.userData.eyes = eyes;
-  return g;
-}
+  function validPlacement(name, rot, anchor, kidCol = K.col, kidTarget = K.target) {
+    const cells = cellsOf(name, rot, anchor);
+    if (!cells.length || cells.some(([c]) => c < 0 || c >= COLS)) return null;
+    const row = landingRow(cells);
+    if (row < 0) return null;
+    for (const [c, y] of cells) {
+      if ((c === kidCol || c === kidTarget) && y + row >= K.row - 1 && y + row <= K.row + 2) return null; // never overlap the kid
+    }
+    return { row, cells: cells.map(([c, y]) => [c, y + row]) };
+  }
 
-function makeNest() {
-  const g = new THREE.Group();
-  const nest = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.3, 10, 20), mat(0x8a5a2b));
-  nest.rotation.x = Math.PI / 2; g.add(nest);
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.15, 16), mat(0x6b4420));
-  floor.position.y = -0.1; g.add(floor);
-  const chicks = [];
-  const chickGeoBody = new THREE.SphereGeometry(0.26, 10, 8);
-  const beakGeo = new THREE.ConeGeometry(0.07, 0.16, 6);
-  for (let i = 0; i < 3; i++) {
-    const c = new THREE.Group();
-    const b = new THREE.Mesh(chickGeoBody, mat(0xffe066)); b.position.y = 0.2; c.add(b);
-    const beak = new THREE.Mesh(beakGeo, mat(0xff8833)); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.2, 0.28); c.add(beak);
+  function refreshGhost() {
+    const name = traySlots[ghost.slot];
+    if (!name) { ghostGroup.visible = false; ghost.ok = false; return; }
+    ghostGroup.visible = true;
+    const cells = ROTS[name][ghost.rot % ROTS[name].length];
+    const vp = validPlacement(name, ghost.rot, ghost.col);
+    ghost.ok = !!vp;
+    ghost.row = vp ? vp.row : Math.max(0, ...cells.map(([x, y]) => top[ghost.col + x] + 1 - y));
+    ghostCells.forEach((m, i) => {
+      if (i < cells.length) {
+        m.visible = true; m.material = ghost.ok ? ghostMat : ghostBadMat;
+        m.position.set(colX(ghost.col + cells[i][0]), rowY(ghost.row + cells[i][1]), 0);
+      } else m.visible = false;
+    });
+  }
+
+  // ---- vines (level 6): pretty leaves on placed bricks ----
+  let vineCount = 0;
+  function growVines(cells) {
+    if (vineCount >= 70) return;
+    for (const [c, r] of cells) {
+      if (Math.random() < .45) continue;
+      const n = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) inst.vine.add(colX(c) + (Math.random() - .5) * .8, rowY(r) + Math.random() * .35, .52, .09 + Math.random() * .07);
+      vineCount += n;
+    }
+    inst.vine.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---- place a piece ----
+  let placing = 0;
+  function place() {
+    if (placing > 0 || won) return;
+    const name = traySlots[ghost.slot];
+    if (!name) return;
+    const vp = validPlacement(name, ghost.rot, ghost.col);
+    if (!vp) { api.sfx('boing'); kid.wobble(); return; }
+    placing = .3;
+    const color = BRICK_COLORS[Math.floor(Math.random() * BRICK_COLORS.length)];
+    for (const [c, r] of vp.cells) { if (bricks.length < MAXB) bricks.push({ c, r, color, drop: 2.4, squash: 0 }); }
+    for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
+    used++;
+    traySlots[ghost.slot] = null;
+    refillBag(); drawTray(); refreshGhost();
+    // juice: pentatonic note (higher the higher it lands), pastel burst
+    const note = PENTA[Math.floor(vp.row / 2) % PENTA.length] * (vp.row > 9 ? 2 : 1);
+    api.melody([note]);
+    api.burst(new THREE.Vector3(colX(ghost.col), rowY(vp.row) + .8, .6), PASTELS, 8);
+    if (level.vines) growVines(vp.cells);
+    updateStars();
+    planWalk();
+  }
+  function updateStars() {
+    const par = level.par / 6;
+    api.setStars(used <= par ? 3 : used <= par + 3 ? 2 : 1);
+  }
+  updateStars();
+
+  // ---- kid walking: BFS over columns, step up <= 1, down any ----
+  let won = false, winT = 0;
+  function reach(fromCol) {
+    const seen = new Map([[fromCol, { stand: standOf(fromCol), parent: -1 }]]);
+    const q = [fromCol];
+    while (q.length) {
+      const c = q.shift();
+      for (const d of [-1, 1]) {
+        const n = c + d;
+        if (n < 0 || n >= COLS || seen.has(n)) continue;
+        if (Math.abs(standOf(n) - seen.get(c).stand) <= 1) { seen.set(n, { stand: standOf(n), parent: c }); q.push(n); }
+      }
+    }
+    return seen;
+  }
+  function pathTo(seen, target) {
+    const path = []; let c = target;
+    while (c !== -1) { path.unshift(c); c = seen.get(c).parent; }
+    return path.slice(1);
+  }
+  const distToGoal = c => Math.min(Math.abs(c - goalCols[0]), Math.abs(c - goalCols[1]));
+  function planWalk() {
+    if (won) return;
+    const seen = reach(K.col);
+    let goalCol = -1;
+    for (const c of goalCols) if (seen.has(c) && seen.get(c).stand >= goalStand) { goalCol = c; break; }
+    if (goalCol >= 0) { K.path = pathTo(seen, goalCol); K.target = goalCol; return; }
+    // otherwise walk toward the goal as far as reachable
+    let best = K.col, bd = distToGoal(K.col);
+    for (const [c, v] of seen) { const d = distToGoal(c); if (d < bd || (d === bd && v.stand > standOf(best))) { bd = d; best = c; } }
+    if (best !== K.col) { K.path = pathTo(seen, best); K.target = best; }
+    else { K.path = []; K.target = K.col; K.idleT = 0; }
+  }
+  planWalk();
+
+  function kidStep(dt) {
+    let walking = 0;
+    if (K.path.length) {
+      const tx = colX(K.path[0]);
+      const dx = tx - K.x;
+      K.x += Math.sign(dx) * Math.min(Math.abs(dx), 2.6 * dt); walking = 1;
+      if (Math.abs(tx - K.x) < .02) {
+        K.x = tx; K.col = K.path.shift();
+        const r = standOf(K.col);
+        if (r !== K.row) { kid.hop(); K.row = r; }
+        if (K.row > K.best) { K.best = K.row; kid.cheer(); api.burst(new THREE.Vector3(K.x, K.row * H + 1.2, .4), [0xffd23f, 0xfff7c0], 10); api.sfx('star'); }
+        if (!K.path.length) planWalk();
+      }
+    }
+    kid.object.position.x += (K.x - kid.object.position.x) * Math.min(1, dt * 14);
+    kid.object.position.y += (K.row * H - kid.object.position.y) * Math.min(1, dt * 10);
+    kid.update(dt, walking * .8);
+    const face = walking ? Math.sign(colX(K.path[0]) - K.x) * 1.1 : (dir > 0 ? .4 : -.4);
+    kid.object.rotation.y += (face - kid.object.rotation.y) * Math.min(1, dt * 6);
+    if (ghostGroup.visible && !won) kid.lookAt(new THREE.Vector3(colX(ghost.col), rowY(ghost.row) + 1.2, 0));
+    else if (!K.path.length && !won) {
+      K.idleT += dt;
+      kid.lookAt(new THREE.Vector3(colX(THREE.MathUtils.clamp(K.col + dir, 0, 9)), (standOf(K.col + dir) + 2.5) * H, 0)); // look up at the wall
+      if (K.idleT > 5 && Math.random() < dt * .4) kid.wave();
+    } else kid.lookAt(null);
+  }
+
+  // ---- input: pointer ghost + tap to place; keyboard/joystick ----
+  const ray3 = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hitP = new THREE.Vector3();
+  const ndc2 = new THREE.Vector2();
+  function colFromPointer(cx, cy) {
+    ndc2.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1);
+    ray3.setFromCamera(ndc2, api.camera);
+    if (ray3.ray.intersectPlane(plane, hitP)) return Math.round(hitP.x + (COLS - 1) / 2);
+    return null;
+  }
+  const clampGhost = c => { const w = shapeW(ROTS[traySlots[ghost.slot]][ghost.rot]); ghost.col = THREE.MathUtils.clamp(c, 0, COLS - w); refreshGhost(); };
+  let downAt = null;
+  const cnv = api.renderer.domElement;
+  cnv.addEventListener('pointermove', e => {
+    if ((e.pointerType === 'mouse' || downAt) && traySlots[ghost.slot]) {
+      const c = colFromPointer(e.clientX, e.clientY);
+      if (c !== null) clampGhost(c);
+    }
+  });
+  cnv.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+  cnv.addEventListener('pointerup', e => {
+    if (!downAt) return;
+    const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+    downAt = null;
+    if (moved > 12 || !traySlots[ghost.slot]) return;   // joystick drag, not a tap
+    ndc2.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray3.setFromCamera(ndc2, api.camera);
+    if (ray3.intersectObject(kid.object, true).length) { kid.wave(); api.sfx('pop'); api.burst(new THREE.Vector3(K.x, K.row * H + 1.6, .4), PASTELS, 6); return; }
+    const c = colFromPointer(e.clientX, e.clientY);
+    if (c !== null) { clampGhost(c); place(); }
+  });
+  let keyDir = 0, keyT = 0;
+  function ghostInput(dt, input) {
+    if (!traySlots[ghost.slot]) return;
+    const d = Math.abs(input.x) > .4 ? Math.sign(input.x) : 0;
+    if (d !== keyDir) { keyDir = d; keyT = 0; if (d) clampGhost(ghost.col + d); }
+    else if (d) { keyT += dt; if (keyT > .22) { keyT = 0; clampGhost(ghost.col + d); } }
+    if (input.actionPressed) place();
+  }
+
+  // ---- level extras ----
+  let butterfly = null;
+  if (level.butterfly) {
+    butterfly = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(.05, .22, 4, 8), mat(0x5b4636));
+    body.rotation.z = Math.PI / 2; butterfly.add(body);
+    const wingGeo = new THREE.CircleGeometry(.22, 10);
+    const wm = mat(0xff9ad5, { side: THREE.DoubleSide, emissive: 0xff9ad5, emissiveIntensity: .2 });
+    const w1 = new THREE.Mesh(wingGeo, wm), w2 = new THREE.Mesh(wingGeo, wm);
+    w1.position.z = .07; w2.position.z = -.07;
+    butterfly.add(w1, w2); butterfly.userData = { w1, w2, t: 0, landed: false };
+    butterfly.position.set(-8, 6, 1); scene.add(butterfly);
+  }
+  let driftCloud = null;
+  if (level.driftCloud) {
+    driftCloud = new THREE.Group();
+    for (const [x, y, z, s] of [[0, 0, 0, .8], [.7, -.1, .1, .55], [-.7, -.05, 0, .5], [.3, .3, -.1, .45]]) {
+      const m = new THREE.Mesh(sphGeo, cloudMat); m.position.set(x, y, z); m.scale.setScalar(s); driftCloud.add(m);
+    }
+    driftCloud.position.set(0, rowY(4), -1.6); scene.add(driftCloud);
+  }
+  let windmill = null;
+  if (level.windmill) {
+    windmill = new THREE.Group();
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(.25, .45, 1.6, 10), mat(0xf7ead0)); tower.position.y = .8; windmill.add(tower);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(.4, .5, 10), mat(0xe2574c)); cap.position.y = 1.8; windmill.add(cap);
+    const blades = new THREE.Group(); blades.position.set(0, 1.55, .4);
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(boxGeo, mat(0xffffff)); b.scale.set(.14, .9, .05);
+      b.position.set(Math.sin(i * Math.PI / 2) * .45, Math.cos(i * Math.PI / 2) * .45, 0);
+      b.rotation.z = -i * Math.PI / 2; blades.add(b);
+    }
+    windmill.add(blades); windmill.userData = { blades };
+    windmill.position.set(colX(13), rowY(6), -4); scene.add(windmill);
+    inst.grass.add(colX(13), rowY(5.4), -4, 2.4, H, 1.6);
+    inst.rock.add(colX(13), rowY(5) - .6, -4, 1); inst.rock.add(colX(13) + .7, rowY(5) - 1.1, -4, .6);
+    inst.grass.mesh.instanceMatrix.needsUpdate = true; inst.rock.mesh.instanceMatrix.needsUpdate = true;
+  }
+  if (level.castle) {
+    const castle = new THREE.Group();
+    const wallM = mat(0xf7ead0, { roughness: .5 });
+    const keep = new THREE.Mesh(new RoundedBoxGeometry(1.1, .9, .9, 2, .06), wallM); keep.position.y = .45; castle.add(keep);
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(sphGeo, mat(0x333344)); e.scale.setScalar(0.04); e.position.set(0.09 * s, 0.28, 0.22); c.add(e);
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(.22, .26, 1.2, 10), wallM); t.position.set(s * .7, .6, 0); castle.add(t);
+      const rf = new THREE.Mesh(new THREE.ConeGeometry(.3, .5, 10), mat(0x9b6bff)); rf.position.set(s * .7, 1.4, 0); castle.add(rf);
     }
-    const a = i * Math.PI * 2 / 3 + 0.5;
-    c.position.set(Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45);
-    c.userData.a = a;
-    g.add(c); chicks.push(c);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(.55, .6, 4), mat(0xff5a5f)); roof.position.y = 1.2; roof.rotation.y = Math.PI / 4; castle.add(roof);
+    castle.position.set(gcx, rowY(goalStand - 1) + H / 2, 0); scene.add(castle);
+    flag.position.y += .9;
   }
-  g.userData.chicks = chicks;
-  return g;
-}
 
-function makeRocket() {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 1.3, 14), mat(0xf2f4ff)); body.castShadow = true; g.add(body);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.7, 14), mat(0xff5566)); nose.position.y = 1.0; g.add(nose);
-  const win = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.06, 8, 14), mat(0x4488cc)); win.position.set(0, 0.25, 0.42); g.add(win);
-  const glass = new THREE.Mesh(sphGeo, mat(0x9ad8ff)); glass.scale.setScalar(0.14); glass.position.set(0, 0.25, 0.4); g.add(glass);
-  for (let i = 0; i < 3; i++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.35), mat(0xff5566));
-    const a = i * Math.PI * 2 / 3;
-    fin.position.set(Math.cos(a) * 0.5, -0.55, Math.sin(a) * 0.5);
-    fin.rotation.y = -a; g.add(fin);
+  // ---- wind (level 8): gently nudges the ghost one column ----
+  let windT = 6;
+  function wind(dt) {
+    if (!level.windmill || won) return;
+    windT -= dt;
+    if (windT < 0) {
+      windT = 6 + Math.random() * 4;
+      ghost.col = THREE.MathUtils.clamp(ghost.col + (Math.random() < .5 ? 1 : -1), 0, COLS - 1);
+      refreshGhost(); api.sfx('whoosh');
+    }
   }
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.6, 10), new THREE.MeshStandardMaterial({ color: 0xffaa33, emissive: 0xff7722, emissiveIntensity: 1, transparent: true, opacity: 0.9 }));
-  flame.rotation.x = Math.PI; flame.position.y = -0.95; g.add(flame);
-  g.userData.flame = flame;
-  return g;
-}
 
-function makePlanet(hex, radius, ringHex) {
-  const g = new THREE.Group();
-  const p = new THREE.Mesh(sphGeo, mat(hex)); p.scale.setScalar(radius); g.add(p);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.7, radius * 0.14, 8, 28), mat(ringHex));
-  ring.rotation.x = Math.PI / 2.4; g.add(ring);
-  return g;
-}
+  // ---- autoplay: greedy search over piece × rotation × column ----
+  let botFrame = 0;
+  function botPlan() {
+    let best = null;
+    for (let slot = 0; slot < 4; slot++) {
+      const name = traySlots[slot]; if (!name) continue;
+      for (let rot = 0; rot < ROTS[name].length; rot++) {
+        const w = shapeW(ROTS[name][rot]);
+        for (let anchor = 0; anchor <= COLS - w; anchor++) {
+          const vp = validPlacement(name, rot, anchor);
+          if (!vp) continue;
+          const saved = top.slice();
+          for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
+          const seen = reach(K.col);
+          let reachGoal = false, maxStand = -1, minDist = 99;
+          for (const c of goalCols) if (seen.has(c) && seen.get(c).stand >= goalStand) reachGoal = true;
+          for (const [, v] of seen) if (v.stand > maxStand) maxStand = v.stand;
+          for (const [c, v] of seen) if (v.stand === maxStand) minDist = Math.min(minDist, distToGoal(c));
+          for (let c = 0; c < COLS; c++) top[c] = saved[c];
+          const score = reachGoal ? 1e6 + maxStand : maxStand * 10 - minDist;
+          if (!best || score > best.score) best = { score, slot, rot, anchor };
+        }
+      }
+    }
+    return best;
+  }
 
-// ---------- music (module scope so rebuilds can stop it) ----------
-let musicTimer = 0;
-function softNote(ac, f, vol, attack, release) {
-  const t = ac.currentTime;
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.type = 'sine'; o.frequency.value = f;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(vol, t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + attack + release);
-  o.connect(g).connect(ac.destination);
-  o.start(t); o.stop(t + attack + release + 0.05);
+  // ---- fireworks ----
+  let fwT = 0;
+  function fireworks(dt, n) {
+    fwT -= dt;
+    if (fwT < 0) {
+      fwT = .45;
+      for (let i = 0; i < n; i++) api.burst(new THREE.Vector3(gcx + (Math.random() - .5) * 7, rowY(goalStand) + 1 + Math.random() * 3, -1), [0xff5a5f, 0xffc93c, 0x4f8df5, 0x9b6bff, 0x5cc85c], 16);
+      api.sfx('pop');
+    }
+  }
+
+  refreshGhost();
+
+  return {
+    update(dt, input) {
+      const t = api.time;
+      placing = Math.max(0, placing - dt);
+      // brick drop / squash animation
+      let anim = false;
+      for (const b of bricks) {
+        if (b.drop > 0) { b.drop = Math.max(0, b.drop - dt * 10); b.squash = b.drop === 0 ? .8 : 0; anim = true; }
+        else if (b.squash > 0) { b.squash = Math.max(0, b.squash - dt * 4); anim = true; }
+      }
+      if (anim) refreshBricks();
+      ghostGroup.position.y = Math.sin(t * 3) * .07;
+      arrow.position.y = rowY(goalStand) + 1.6 + Math.sin(t * 4) * .15;
+      arrow.rotation.y = t * 2;
+      cloth.rotation.y = Math.sin(t * 3) * .25;
+      // kid
+      if (!won) {
+        kidStep(dt); ghostInput(dt, input);
+        if (goalCols.includes(K.col) && K.row >= goalStand) {
+          won = true; winT = 0; kid.cheer(); api.sfx('star');
+          api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xff5a5f, 0x4f8df5, 0x5cc85c], 24);
+          api.melody([659.25, 783.99, 1046.5]);
+        }
+      } else {
+        kid.update(dt, 0); winT += dt;
+        kid.object.position.y = K.row * H + Math.abs(Math.sin(winT * 6)) * .12;
+        fireworks(dt, level.castle ? 2 : 1);
+        if (winT > 1.1) api.win();
+      }
+      // extras
+      wind(dt);
+      if (driftCloud) driftCloud.position.x = Math.sin(t * .35) * 3;
+      if (windmill) windmill.userData.blades.rotation.z -= dt * 2;
+      if (butterfly) {
+        const u = butterfly.userData; u.t += dt;
+        u.w1.rotation.y = Math.sin(u.t * 18) * .7; u.w2.rotation.y = -Math.sin(u.t * 18) * .7;
+        if (!u.landed) {
+          const tgt = new THREE.Vector3(colX(THREE.MathUtils.clamp(K.col + dir, 0, 9)) + .4, K.row * H + 1.3, .8);
+          butterfly.position.lerp(tgt, dt * 1.5);
+          butterfly.position.y += Math.sin(u.t * 8) * .015;
+          if (butterfly.position.distanceTo(tgt) < .3) u.landed = true;
+        }
+      }
+      // camera + HUD + tray visibility
+      api.follow(kid.object, new THREE.Vector3(0, 2.0, 10.4), .06);
+      api.setHud('⛰️ ' + Math.max(0, K.row - 1) + ' / ' + level.goalUp + '   🧱 ' + used);
+      const playing = !window.__game || window.__game.state().screen === 'play';
+      tray.classList.toggle('hidden', !playing);
+    },
+    autoplay() {
+      if (won) return { x: 0, y: 0, action: false };
+      const plan = botPlan();
+      botFrame++;
+      if (!plan) return { x: 0, y: 0, action: false };
+      if (ghost.slot !== plan.slot || !traySlots[plan.slot]) { ghost.slot = plan.slot; ghost.rot = 0; drawTray(); }
+      ghost.rot = plan.rot;
+      if (ghost.col !== plan.anchor) { clampGhost(plan.anchor); return { x: 0, y: 0, action: false }; }
+      return { x: 0, y: 0, action: botFrame % 2 === 0 };
+    },
+  };
 }
 
 startGame({
-  id: 'cloud-stacker', title: 'Cloud Stacker', icon: '🧱', action: '🧱', joystick: true, levels,
-  build(api, level) {
-    clearInterval(musicTimer); musicTimer = 0;   // stop old music on rebuild
-    const { scene, THREE: T } = api;
-    scene.background = new T.Color(level.sky);
-    api.setStars(1);                             // sparkles decide the rating: min 1
-
-    // ----- baseplate -----
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.3, 0.5, 32), mat(0x5fd35f));
-    plate.position.y = -0.25; plate.receiveShadow = true; scene.add(plate);
-    const pStud = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 10);
-    for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) {
-      if (!cellOk(x, z) || (x === 0 && z === 0)) continue;
-      const s = new THREE.Mesh(pStud, mat(0x7fe37f)); s.position.set(x, 0.08, z); scene.add(s);
-    }
-
-    // ----- columns / ghost -----
-    const cols = new Map();               // "x,z" -> height
-    const colH = (x, z) => cols.get(x + ',' + z) || 0;
-    let ghost = { x: 0, z: 0 };
-    const palette = level.snow ? CANDY.concat([0xffffff, 0xeef4ff, 0xffffff]) : CANDY;
-    let nextColor = palette[Math.floor(Math.random() * palette.length)];
-    let ghostMesh = makeBlock(nextColor, true);
-    scene.add(ghostMesh);
-    const ghostY = () => colH(ghost.x, ghost.z) * BH + BH / 2;
-    ghostMesh.position.set(ghost.x, ghostY(), ghost.z);
-
-    // ----- goal: cloud + gift, smiling moon, bird nest, or rocket -----
-    const goalBaseY = level.goal * BH + 1.7;
-    const goalPos = new T.Vector3(level.gx, goalBaseY, level.gz);      // where the tower must reach
-    const goalObjY = level.night ? 12 : goalBaseY;                     // night: moon hangs high in the backdrop
-    let goalObj, moonMat = null, moonEyes = null, chicks = [], rocketFlame = null;
-    if (level.night) {
-      goalObj = makeMoon(); moonMat = goalObj.userData.mat; moonEyes = goalObj.userData.eyes;
-      goalObj.position.set(5, 12, -18);
-    } else if (level.nest) {
-      goalObj = makeNest(); chicks = goalObj.userData.chicks;
-    } else if (level.space) {
-      goalObj = makeRocket(); rocketFlame = goalObj.userData.flame;
-    } else {
-      goalObj = makeCloud(1.1);
-      const gift = makeGift(); gift.position.y = 0.9; goalObj.add(gift);
-    }
-    if (!level.night) goalObj.position.set(level.gx, goalObjY, level.gz);
-    scene.add(goalObj);
-
-    // ----- sparkle stars to collect -----
-    let collected = 0;
-    const sparkles = (level.sparkles || []).map(([x, layer, z], i) => {
-      const o = makeSparkleStar();
-      const baseY = layer * BH + BH / 2 + 0.55;
-      o.position.set(x, baseY, z);
-      scene.add(o);
-      return { x, layer, z, o, baseY, i, collected: false, flyT: -1, from: null };
-    });
-
-    // ----- figure: stands on the back-left corner of the top block -----
-    const figure = makeFigure();
-    const CORNER = -0.3;
-    figure.position.set(CORNER, 0, CORNER); scene.add(figure);
-    let topCell = '0,0', topH = 0;
-    let hop = null;                      // {from, to, t}
-    const figArms = figure.userData.arms, figHead = figure.userData.head, figLeg = figure.userData.leg;
-
-    // ----- ambient life: drifting clouds + birds -----
-    const drifters = [];
-    for (let i = 0; i < (level.space ? 0 : 4); i++) {
-      const c = makeCloud(0.8 + Math.random() * 1.2);
-      c.position.set(-25 + Math.random() * 50, 2 + Math.random() * 8, -12 + Math.random() * 8);
-      scene.add(c); drifters.push({ o: c, v: 0.3 + Math.random() * 0.4 });
-    }
-    const birds = [];
-    for (let i = 0; i < (level.space ? 0 : 2); i++) {
-      const b = makeBird();
-      b.position.set(-20 + i * 14, 4 + i * 3, -6);
-      scene.add(b); birds.push(b);
-    }
-    let balloon = null;
-    if (level.balloon) {
-      balloon = new T.Group();
-      const env = new T.Mesh(sphGeo, mat(0xff8a65)); env.scale.set(0.8, 0.95, 0.8); balloon.add(env);
-      const basket = new T.Mesh(new T.BoxGeometry(0.35, 0.3, 0.35), mat(0xa0703c)); basket.position.y = -1.5; balloon.add(basket);
-      const str = new T.Mesh(new T.CylinderGeometry(0.015, 0.015, 0.7), mat(0xffffff)); str.position.y = -1.05; balloon.add(str);
-      balloon.position.set(6, 3, -3); scene.add(balloon);
-    }
-
-    // ----- rainbow arch beside the tower -----
-    if (level.rainbow) {
-      for (let i = 0; i < 6; i++) {
-        const ring = new T.Mesh(new T.TorusGeometry(2.5 + i * 0.5, 0.2, 8, 24, Math.PI), mat(RAINBOW[i]));
-        ring.position.set(-6.5, 0, -1); ring.rotation.y = 0.25;
-        scene.add(ring);
-      }
-    }
-
-    // ----- night: one Points cloud of ~150 twinkling stars -----
-    let starMat = null;
-    if (level.night) {
-      const n = 150, pos = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2, el = 0.05 + Math.random() * 0.42, r = 55;
-        pos[i * 3] = Math.cos(a) * Math.cos(el) * r; pos[i * 3 + 1] = Math.sin(el) * r; pos[i * 3 + 2] = Math.sin(a) * Math.cos(el) * r;
-      }
-      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-      starMat = new T.PointsMaterial({ color: 0xfff8d8, size: 0.6, transparent: true, sizeAttenuation: true });
-      scene.add(new T.Points(geo, starMat));
-    }
-
-    // ----- space: planets with rings -----
-    if (level.space) {
-      const planets = [
-        [makePlanet(0xff9aa2, 1.6, 0xffe9b8), new T.Vector3(-12, 6, -9)],
-        [makePlanet(0x9ad8ff, 2.2, 0xdcd0ff), new T.Vector3(11, 9, -11)],
-        [makePlanet(0xb8f0a8, 1.1, 0xfff3a0), new T.Vector3(5, 15, -15)],
-      ];
-      for (const [p, pos] of planets) { p.position.copy(pos); scene.add(p); }
-    }
-
-    // ----- snow: falling snowflakes -----
-    let snow = null, snowVel = null;
-    if (level.snow) {
-      const n = 220, pos = new Float32Array(n * 3);
-      snowVel = new Float32Array(n);
-      for (let i = 0; i < n; i++) {
-        pos[i * 3] = -14 + Math.random() * 28;
-        pos[i * 3 + 1] = Math.random() * 22;
-        pos[i * 3 + 2] = -14 + Math.random() * 28;
-        snowVel[i] = 0.8 + Math.random() * 1.2;
-      }
-      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-      snow = new T.Points(geo, new T.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true, opacity: 0.9 }));
-      scene.add(snow);
-    }
-
-    // ----- state -----
-    const drops = [];
-    let musicOn = false, repT = 0, won = false, winT = -1, elapsed = 0, winFx = null;
-    let placedCount = 0, lastPlace = 0;               // special blocks + idle timer
-    let danceT = -1, danceStar = false, danceY0 = 0, pendingStar = false;   // figure dance / star jump
-    let idleMode = -1, idleTime = 0;
-    let bfly = null, bflyNext = 9;                    // butterfly visitor
-    let shoot = null, winkT = -1;                     // night: shooting star + moon wink
-
-    function startMusic() {
-      const ac = api.audio; if (!ac || musicTimer) return;
-      musicOn = true;
-      musicTimer = setInterval(() => {
-        const a = api.audio; if (!a || !musicOn) return;
-        softNote(a, PENTA[Math.floor(Math.random() * PENTA.length)] / 2, 0.04, 0.08, 2.4);
-      }, 1500);
-    }
-
-    function chime(layer) {
-      const ac = api.audio; if (!ac) return;
-      const f = PENTA[layer % 5] * Math.pow(2, Math.floor(layer / 5));
-      softNote(ac, Math.min(f, 1568), 0.22, 0.02, 1.2);
-      softNote(ac, Math.min(f, 1568) * 2, 0.05, 0.02, 0.8);
-    }
-
-    function collectSparkle(s) {
-      s.collected = true; s.flyT = 0;
-      s.from = s.o.position.clone();
-      collected++;
-      api.setStars(Math.max(1, collected));
-      api.burst(s.o.position.clone(), GOLDS, 14);
-      api.melody([659.25, 830.61, 987.77], 0.11);   // rising arpeggio
-    }
-
-    function startDance(star) {
-      if (danceT >= 0) return;
-      danceT = 0; danceStar = star; danceY0 = figure.position.y;
-      api.melody([1174.66, 1760]);                    // two quick high notes: "yay!"
-    }
-
-    function place() {
-      if (won || winT >= 0) return;
-      const h = colH(ghost.x, ghost.z);
-      cols.set(ghost.x + ',' + ghost.z, h + 1);
-      placedCount++;
-      const special = placedCount % 7 === 0;
-      const g = makeBlock(nextColor);
-      if (special) addSpecialDecor(g, Math.floor(Math.random() * 3));
-      const ty = h * BH + BH / 2;
-      g.position.set(ghost.x, ty + 3, ghost.z);
-      scene.add(g);
-      drops.push({ g, y0: ty + 3, y1: ty, t: 0 });
-      chime(h);
-      if (special) {
-        // slightly different chime for the surprise block
-        const ac = api.audio;
-        if (ac) { softNote(ac, 1046.5, 0.09, 0.02, 0.5); softNote(ac, 1396.9, 0.07, 0.14, 0.7); }
-      }
-      startMusic();
-      lastPlace = elapsed;
-      if (h + 1 > topH) {
-        topH = h + 1; topCell = ghost.x + ',' + ghost.z;
-        hop = { from: figure.position.clone(), to: new T.Vector3(ghost.x + CORNER, topH * BH, ghost.z + CORNER), t: 0 };
-      }
-      for (const s of sparkles) {
-        if (!s.collected && s.x === ghost.x && s.z === ghost.z && h + 1 >= s.layer) { collectSparkle(s); pendingStar = true; }
-      }
-      nextColor = palette[Math.floor(Math.random() * palette.length)];
-      if (topCell === level.gx + ',' + level.gz && topH >= level.goal) {
-        winT = 0; // let the block land first
-      }
-    }
-
-    api.onTap(ray => {
-      if (!won && winT < 0 && ray.intersectObject(ghostMesh, true).length) { place(); return; }
-      if (ray.intersectObject(figure, true).length) { startDance(false); return; }
-      if (moonEyes && ray.intersectObject(goalObj, true).length && winkT < 0) {
-        winkT = 0;                                    // the moon winks…
-        api.melody([1567.98, 2093.0]);
-        const sg = new T.Group();                    // …and a shooting star crosses the sky
-        const core = new T.Mesh(sphGeo, new T.MeshBasicMaterial({ color: 0xfff9cf }));
-        core.scale.setScalar(0.25); sg.add(core);
-        const tail = new T.Mesh(new T.ConeGeometry(0.14, 1.8, 8), new T.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.55 }));
-        tail.rotation.z = Math.PI / 2; tail.position.x = -1.0; sg.add(tail);
-        sg.position.set(-24, 17 + Math.random() * 4, -18);
-        scene.add(sg);
-        shoot = { o: sg, t: 0 };
-      }
-    });
-
-    function win() {
-      won = true; musicOn = false; clearInterval(musicTimer); musicTimer = 0;
-      api.burst(goalPos, RAINBOW, 40);
-      api.sfx('star');
-      if (level.space) {
-        // big celebration: staggered extra bursts around the rocket
-        winFx = [];
-        for (let i = 0; i < 6; i++) {
-          winFx.push({ at: 0.25 + i * 0.35, p: goalPos.clone().add(new T.Vector3((Math.random() - 0.5) * 5, Math.random() * 3, (Math.random() - 0.5) * 3)) });
-        }
-      }
-      api.win();
-    }
-
-    let botT = 0, botLast = 0, botPress = false;
-
-    function moveGhost(dx, dz) {
-      const nx = ghost.x + dx, nz = ghost.z + dz;
-      if (!cellOk(nx, nz)) return;
-      ghost = { x: nx, z: nz };
-    }
-
-    return {
-      update(dt, input) {
-        elapsed += dt;
-
-        // ghost movement (0.2 s repeat) + placement
-        if (!won && winT < 0) {
-          repT -= dt;
-          if (repT <= 0 && Math.hypot(input.x, input.y) > 0.45) {
-            if (Math.abs(input.x) >= Math.abs(input.y)) moveGhost(Math.sign(input.x), 0);
-            else moveGhost(0, -Math.sign(input.y));
-            repT = 0.2;
-          }
-          if (input.actionPressed) { place(); repT = 0.25; }
-        }
-
-        // ghost sits exactly where the block will land, with a soft pulsing outline
-        ghostMesh.position.x += (ghost.x - ghostMesh.position.x) * Math.min(1, dt * 14);
-        ghostMesh.position.z += (ghost.z - ghostMesh.position.z) * Math.min(1, dt * 14);
-        ghostMesh.position.y = ghostY() + Math.sin(elapsed * 3) * 0.05;
-        ghostMesh.userData.edge.opacity = 0.45 + 0.4 * Math.sin(elapsed * 4);
-
-        // falling blocks: ease-out drop + soft squash
-        for (let i = drops.length - 1; i >= 0; i--) {
-          const d = drops[i]; d.t += dt / 0.55;
-          const t = Math.min(d.t, 1), e = 1 - Math.pow(1 - t, 3);
-          d.g.position.y = d.y0 + (d.y1 - d.y0) * e;
-          if (d.t >= 0.8 && d.t < 1.2) {
-            const s = Math.sin((d.t - 0.8) / 0.4 * Math.PI);
-            d.g.scale.set(1 + s * 0.12, 1 - s * 0.2, 1 + s * 0.12);
-          }
-          if (d.t >= 1) {
-            d.g.scale.set(1, 1, 1);
-            api.burst(d.g.position.clone().add(new T.Vector3(0, BH, 0)), [0xffffff, 0xfff3c4, 0xffd6ec], 6);
-            drops.splice(i, 1);
-          }
-        }
-
-        // sparkle stars: spin, bob, twinkle — or fly up to the HUD when collected
-        for (const s of sparkles) {
-          if (s.collected) {
-            if (s.flyT >= 0) {
-              s.flyT += dt / 0.9;
-              const t = Math.min(s.flyT, 1), e = 1 - Math.pow(1 - t, 2);
-              s.o.position.lerpVectors(s.from, s.from.clone().add(new T.Vector3(0, 4.5, 1.5)), e);
-              s.o.scale.set(1 - t * 0.85, (1 - t * 0.85) * 1, 0.55 * (1 - t * 0.85));
-              s.o.rotation.y += dt * 10;
-              if (s.flyT >= 1) { s.o.visible = false; s.flyT = -1; }
-            }
-            continue;
-          }
-          s.o.rotation.y += dt * 1.6;
-          s.o.position.y = s.baseY + Math.sin(elapsed * 2 + s.i * 2.1) * 0.09;
-          s.o.userData.mat.emissiveIntensity = 0.55 + 0.35 * Math.sin(elapsed * 3 + s.i * 2);
-        }
-
-        // figure hop + wiggle
-        if (hop) {
-          hop.t += dt / 0.45;
-          const t = Math.min(hop.t, 1);
-          figure.position.lerpVectors(hop.from, hop.to, t);
-          figure.position.y = hop.from.y + (hop.to.y - hop.from.y) * t + Math.sin(t * Math.PI) * 0.9;
-          if (hop.t >= 1) {
-            hop = null; api.sfx('boing');
-            if (pendingStar) { pendingStar = false; startDance(true); }   // star jump on a sparkle layer!
-          }
-        }
-        // reset pose, then face the camera (dance spins freely instead)
-        for (const [i, a] of figArms.entries()) a.rotation.z = (i ? 1 : -1) * 0.18;
-        figHead.rotation.y = 0; figLeg.rotation.x = 0; figure.rotation.x = 0;
-        if (danceT >= 0) {
-          danceT += dt / 1.1;
-          const t = Math.min(danceT, 1);
-          figure.rotation.y += dt * 14;
-          figure.position.y = danceY0 + Math.abs(Math.sin(t * Math.PI * 3)) * 0.45 * (1 - t * 0.4);
-          for (const [i, a] of figArms.entries()) {
-            a.rotation.z = (i ? 1 : -1) * (danceStar ? 1.5 : 2.2 + Math.sin(elapsed * 20) * 0.35);
-          }
-          if (danceT >= 1) danceT = -1;
-        } else {
-          figure.lookAt(api.camera.position.x, figure.position.y, api.camera.position.z);
-          if (hop) figure.rotation.z = Math.sin(hop.t * 18) * 0.18 * (1 - Math.min(hop.t, 1)); // happy wiggle
-          // idle life: after 5 s without a placement, cycle wave → look around → sit & swing
-          const idle = !hop && elapsed - lastPlace > 5 && !won && winT < 0;
-          if (idle) {
-            idleTime += dt;
-            if (idleTime > 3.2) { idleTime = 0; idleMode = (idleMode + 1) % 3; }
-            if (idleMode === 0) {
-              figArms[1].rotation.z = 2.3 + Math.sin(elapsed * 8) * 0.4;      // wave!
-            } else if (idleMode === 1) {
-              figHead.rotation.y = Math.sin(elapsed * 1.5) * 0.7;             // look around
-            } else {
-              figure.rotation.x = -0.55;                                      // sit and swing legs
-              figLeg.rotation.x = Math.sin(elapsed * 5) * 0.6;
-              figure.position.y += 0.05;
-            }
-          } else { idleTime = 0; idleMode = -1; }
-        }
-
-        // goal: bob / happy bounce / specials
-        const goalBobY = goalObjY + Math.sin(elapsed * 1.5) * 0.15;
-        goalObj.position.y = goalBobY;
-        goalObj.rotation.y = Math.sin(elapsed * 0.7) * 0.2;
-        if (moonMat) moonMat.emissiveIntensity = 0.8 + 0.25 * Math.sin(elapsed * 1.2);
-        if (winkT >= 0) {
-          winkT += dt;
-          moonEyes[1].scale.y = winkT < 0.7 ? 0.03 : 0.16;
-          if (winkT > 0.7) winkT = -1;
-        }
-        if (shoot) {
-          shoot.t += dt;
-          shoot.o.position.x += 20 * dt;
-          shoot.o.position.y -= 5 * dt;
-          if (shoot.t > 1.5) { scene.remove(shoot.o); shoot = null; }
-        }
-        if (rocketFlame) {
-          rocketFlame.scale.y = 0.8 + Math.sin(elapsed * 12) * 0.25;
-          rocketFlame.material.emissiveIntensity = 0.8 + 0.4 * Math.sin(elapsed * 15);
-        }
-        if (chicks.length) {
-          chicks.forEach((c, i) => {
-            c.position.y = Math.max(0, Math.sin(elapsed * 3 + i * 1.7)) * 0.18;
-            c.rotation.y = Math.sin(elapsed * 1.3 + i) * 0.6;
-          });
-          if (api.audio && Math.floor(elapsed) % 4 === 0 && elapsed - Math.floor(elapsed) < dt) {
-            softNote(api.audio, 1900, 0.05, 0.02, 0.12);
-            softNote(api.audio, 2400, 0.04, 0.02, 0.15);
-          }
-        }
-        if (winT >= 0) {
-          winT += dt;
-          const s = 1 + Math.sin(Math.min(winT, 1) * Math.PI) * 0.35;
-          goalObj.scale.setScalar((level.nest ? 1 : level.night ? 1 : 1.1) * s);
-          if (winFx) {
-            for (const f of winFx) {
-              if (winT >= f.at && !f.done) { f.done = true; api.burst(f.p, RAINBOW, 30); api.sfx('pop'); }
-            }
-          }
-          if (winT > 0.8 && !won) win();
-        }
-
-        // ambient: drifting clouds, birds, balloon, stars, snow
-        for (const d of drifters) {
-          d.o.position.x += d.v * dt;
-          if (d.o.position.x > 30) d.o.position.x = -30;
-          d.o.position.y += Math.sin(elapsed * 0.5 + d.v * 10) * dt * 0.1;
-        }
-        for (const b of birds) {
-          b.position.x += 2.2 * dt;
-          b.position.y += Math.sin(elapsed * 2 + b.position.z) * dt * 0.5;
-          b.children[1].rotation.z = Math.PI / 2 + Math.sin(elapsed * 10) * 0.5;
-          b.children[2].rotation.z = -Math.PI / 2 - Math.sin(elapsed * 10) * 0.5;
-          if (b.position.x > 25) b.position.x = -25;
-        }
-        if (balloon) {
-          if (level.balloon === 'near') {
-            // passes close by the tower, rising with it
-            balloon.position.x = Math.sin(elapsed * 0.3) * 5.5;
-            balloon.position.z = 2.5;
-            balloon.position.y = 3 + topH * BH * 0.5 + Math.sin(elapsed * 0.5) * 0.8;
-          } else {
-            balloon.position.y = 3 + Math.sin(elapsed * 0.4) * 1.5 + elapsed * 0.05;
-            balloon.position.x = 6 + Math.sin(elapsed * 0.25) * 2;
-          }
-          balloon.rotation.y += dt * 0.3;
-        }
-        if (starMat) starMat.opacity = 0.6 + 0.4 * Math.sin(elapsed * 2.3);
-        // easter egg: a butterfly flutters in, lands on the tower for a bit, then flutters away
-        if (!bfly) {
-          bflyNext -= dt;
-          if (bflyNext <= 0 && !level.space && !won && winT < 0) {
-            bfly = makeButterfly();
-            const side = Math.random() < 0.5 ? -1 : 1;
-            bfly.from = new T.Vector3(side * 14, 2 + Math.random() * 3, 1 + Math.random() * 2);
-            bfly.position.copy(bfly.from);
-            bfly.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-            bfly.t = 0; bfly.phase = 'in';
-            scene.add(bfly);
-            bflyNext = 16 + Math.random() * 10;
-          }
-        } else {
-          bfly.t += dt;
-          const [tx, tz] = topCell.split(',').map(Number);
-          const flap = Math.sin(elapsed * 16) * 0.7;
-          bfly.userData.pL.rotation.z = flap;
-          bfly.userData.pR.rotation.z = -flap;
-          if (bfly.phase === 'in') {
-            const to = new T.Vector3(tx, topH * BH + 0.45, tz);
-            const t = Math.min(bfly.t / 2.6, 1);
-            bfly.position.lerpVectors(bfly.from, to, t);
-            bfly.position.y += Math.sin(t * Math.PI * 3) * 0.35 * (1 - t);
-            if (t >= 1) { bfly.phase = 'land'; bfly.t = 0; }
-          } else if (bfly.phase === 'land') {
-            bfly.position.y = topH * BH + 0.45 + Math.sin(elapsed * 2) * 0.03;
-            if (bfly.t > 3.5) {
-              bfly.phase = 'out'; bfly.t = 0;
-              bfly.from = bfly.position.clone();
-              bfly.to = bfly.from.clone().add(new T.Vector3(bfly.from.x > 0 ? 12 : -12, 6, 2));
-            }
-          } else {
-            const t = Math.min(bfly.t / 2.2, 1);
-            bfly.position.lerpVectors(bfly.from, bfly.to, t);
-            if (t >= 1) { scene.remove(bfly); bfly = null; }
-          }
-        }
-        if (snow) {
-          const pos = snow.geometry.attributes.position;
-          for (let i = 0; i < snowVel.length; i++) {
-            let y = pos.array[i * 3 + 1] - snowVel[i] * dt;
-            if (y < 0) y = 22;
-            pos.array[i * 3 + 1] = y;
-            pos.array[i * 3] += Math.sin(elapsed + i) * dt * 0.3;
-          }
-          pos.needsUpdate = true;
-        }
-
-        api.follow(figure, new T.Vector3(0, 4, 9), 0.03);
-        if (level.night || level.space) api.camera.rotation.x += 0.33;   // tilt up so the moon / planets are in view
-        api.setHud('🧱 ' + topH + ' / ' + level.goal + '  ' + '✨'.repeat(collected));
-      },
-
-      autoplay() {
-        const now = performance.now();
-        const out = { x: 0, y: 0, action: botPress };
-        botPress = false;
-        if (won || winT >= 0) return out;
-        // visit each sparkle column (lowest layer first), then the goal column
-        const s = sparkles.find(sp => !sp.collected);
-        const tx = s ? s.x : level.gx, tz = s ? s.z : level.gz;
-        const need = s ? s.layer : level.goal;
-        if (ghost.x !== tx || ghost.z !== tz) {
-          if (now - botT > 200) {
-            botT = now;
-            const dx = tx - ghost.x, dz = tz - ghost.z;
-            if (Math.abs(dx) >= Math.abs(dz)) moveGhost(Math.sign(dx), 0);
-            else moveGhost(0, Math.sign(dz));
-          }
-        } else if (colH(tx, tz) < need) {
-          if (now - botLast > 360) {
-            botLast = now; botPress = true;   // one-frame press, released next frame
-          }
-        }
-        return out;
-      },
-    };
-  },
+  id: 'cloud-stacker', title: 'Cloud Stacker', icon: '🧱', action: '🧱', joystick: true, levels, build,
 });

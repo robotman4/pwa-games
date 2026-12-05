@@ -24,6 +24,7 @@ Is the character genuinely cute (chibi rules in AGENTS.md)? Any weak answer → 
 Then set `hidden: false` in game.json (it's already on the index if hidden is absent) and notify the user.
 
 ## Limits
+- **Keep the LLM busy:** the moment a coder run finishes, start the next task for that game (or another game) BEFORE doing a long review. The user watches GPU load; idle GPU = wasted time. My own Playwright tests load the Mac CPU, not the LLM.
 - The LLM endpoint handles 3 parallel requests: run up to 3 games at once (one coder.sh per game, never two on the same game). Commit only that game's folder.
 - Max 40 iterations per game per run. Shared code (`shared/`, `tools/`) is changed only by Claude.
 - Notify the user only when: a game is published/done, or something blocks (git push fails, LLM endpoint down > 30 min).

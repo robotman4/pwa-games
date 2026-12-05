@@ -247,9 +247,7 @@ export function startGame(cfg) {
   }
 
   let last = performance.now(), frames = 0, fpsT = 0, fps = 0;
-  renderer.setAnimationLoop(now => {
-    const dt = Math.min((now - last) / 1000, .05); last = now;
-    frames++; fpsT += dt; if (fpsT > 1) { fps = frames / fpsT; frames = 0; fpsT = 0; }
+  function step(dt) {
     readInput();
     if (screen === 'play') {
       if (!won) time += dt;
@@ -264,6 +262,13 @@ export function startGame(cfg) {
       if (p.userData.life <= 0) { scene.remove(p); p.geometry.dispose(); p.material.dispose(); particles.splice(i, 1); }
     }
     if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake; }
+  }
+  let simulating = false;
+  renderer.setAnimationLoop(now => {
+    const dt = Math.min((now - last) / 1000, .05); last = now;
+    if (simulating) return;
+    frames++; fpsT += dt; if (fpsT > 1) { fps = frames / fpsT; frames = 0; fpsT = 0; }
+    step(dt);
     syncSky();
     renderer.render(scene, camera);
   });
@@ -272,6 +277,8 @@ export function startGame(cfg) {
   window.__game = {
     levels: levels.length, load: loadLevel, win: () => api.win(), menu: showMenu,
     state: () => ({ screen, level: levelIndex, time, hits, fps, objects: scene.children.length, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, par: levels[levelIndex].par }),
+    // Run game logic for `sec` game-seconds at a fixed 30 fps step without rendering (fast, CPU-independent).
+    simulate(sec) { simulating = true; try { for (let t = 0; t < sec && screen === 'play' && !won; t += 1 / 30) step(1 / 30); } finally { simulating = false; } return { screen, time, hits, won, par: levels[levelIndex].par }; },
     autoplay(on) { bot = on && game.autoplay ? () => game.autoplay() : null; return !!bot; },
   };
 

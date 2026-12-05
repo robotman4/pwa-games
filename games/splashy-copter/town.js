@@ -1,0 +1,251 @@
+// Cozy toy-town dressing: asphalt streets with dashes + zebra crossings, cobble sidewalks,
+// lamp posts, a round plaza with a bobbing fountain and benches, a river with rocks and a
+// stone arch bridge, fluffy instanced trees, flower bushes, and a little fire truck that
+// patrols the streets. Everything instanced to keep draw calls low.
+import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
+
+export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
+  const S = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .55, ...o });
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  const evening = !!level.evening;
+  const LINE = i => (i - N / 2) * PITCH;                       // road center lines
+
+  // ---------- roads ----------
+  const roadGeo = new THREE.PlaneGeometry(PITCH, PITCH * N + PITCH).rotateX(-Math.PI / 2);
+  const roadIM = new THREE.InstancedMesh(roadGeo, S(evening ? 0x6f6f7e : 0x8f9096), (N + 1) * 2);
+  roadIM.receiveShadow = true; roadIM.frustumCulled = false;
+  let ri = 0;
+  for (let i = 0; i <= N; i++) for (const vert of [false, true]) {
+    dummy.position.set(vert ? 0 : LINE(i), .01, vert ? LINE(i) : 0);
+    dummy.rotation.set(0, vert ? Math.PI / 2 : 0, 0); dummy.scale.setScalar(1);
+    dummy.updateMatrix(); roadIM.setMatrixAt(ri++, dummy.matrix);
+  }
+  scene.add(roadIM);
+
+  // white dashed center lines
+  const dashGeo = new THREE.PlaneGeometry(.28, 1.3).rotateX(-Math.PI / 2);
+  const dashes = [];
+  for (let i = 0; i <= N; i++) for (let t = -HALF - 2; t <= HALF + 2; t += 2.6) {
+    dashes.push([LINE(i), t, 0], [t, LINE(i), 1]);
+  }
+  const dashIM = new THREE.InstancedMesh(dashGeo, S(0xffffff, { emissive: 0x444444 }), dashes.length);
+  dashIM.frustumCulled = false;
+  dashes.forEach(([a, b, vert], i) => {
+    dummy.position.set(vert ? a : b, .03, vert ? b : a);
+    dummy.rotation.set(0, vert ? 0 : Math.PI / 2, 0); dummy.scale.setScalar(1);
+    dummy.updateMatrix(); dashIM.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(dashIM);
+
+  // zebra crossings at a few intersections
+  const zGeo = new THREE.PlaneGeometry(2.4, .42).rotateX(-Math.PI / 2);
+  const zebras = [];
+  for (const [zx, zz] of [[4, 4], [-4, -4], [4, -12], [-12, 4]]) {
+    for (let k = -2; k <= 2; k++) {
+      zebras.push([zx + k * .62, zz + 2.4, 0], [zx + k * .62, zz - 2.4, 0],
+        [zx + 2.4, zz + k * .62, 1], [zx - 2.4, zz + k * .62, 1]);
+    }
+  }
+  const zebIM = new THREE.InstancedMesh(zGeo, S(0xffffff, { emissive: 0x444444 }), zebras.length);
+  zebIM.frustumCulled = false;
+  zebras.forEach(([x, z, rot], i) => {
+    dummy.position.set(x, .035, z);
+    dummy.rotation.set(0, rot ? Math.PI / 2 : 0, 0); dummy.scale.setScalar(1);
+    dummy.updateMatrix(); zebIM.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(zebIM);
+
+  // light cobblestone sidewalks along both building edges of every street
+  const sideGeo = new THREE.BoxGeometry(1.3, .12, PITCH * N + PITCH);
+  const sides = [];
+  for (let i = 0; i <= N; i++) for (const s of [-3.05, 3.05]) sides.push([LINE(i) + s, 0, 1], [0, LINE(i) + s, 0]);
+  const sideIM = new THREE.InstancedMesh(sideGeo, S(0xe9dcc2), sides.length);
+  sideIM.receiveShadow = true; sideIM.frustumCulled = false;
+  sides.forEach(([x, z, alongZ], i) => {
+    dummy.position.set(x, .06, z);
+    dummy.rotation.set(0, alongZ ? Math.PI / 2 : 0, 0); dummy.scale.setScalar(1);
+    dummy.updateMatrix(); sideIM.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(sideIM);
+
+  // ---------- lamp posts with warm glowing bulbs ----------
+  const LAMPS = [[3.1, 3.1], [-3.1, -3.1], [3.1, -12.9], [-12.9, 3.1], [11.9, 3.1], [-3.1, 11.9], [-20.9, -3.1], [3.1, 20.9]];
+  const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.07, .1, 2.3, 8), S(0x3c3c46), LAMPS.length);
+  const bulbIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.2, 10, 8),
+    S(0xfff0b0, { emissive: 0xffc94d, emissiveIntensity: evening ? 2.2 : 1.2 }), LAMPS.length);
+  poleIM.frustumCulled = bulbIM.frustumCulled = false;
+  LAMPS.forEach(([x, z], i) => {
+    dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
+    dummy.position.set(x, 1.15, z); dummy.updateMatrix(); poleIM.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(x, 2.4, z); dummy.updateMatrix(); bulbIM.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(poleIM, bulbIM);
+
+  // ---------- round plaza with fountain + benches (south-west corner) ----------
+  const PX = -23, PZ = -23;
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(4.2, 28).rotateX(-Math.PI / 2), S(0xefe3c8));
+  plaza.position.set(PX, .04, PZ); plaza.receiveShadow = true; scene.add(plaza);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.2, .18, 8, 28), S(0xd9c9a8));
+  rim.rotation.x = Math.PI / 2; rim.position.set(PX, .06, PZ); scene.add(rim);
+  // fountain: basin, water disc, column, top bowl + bobbing water spheres
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, .55, 20), S(0xcfc4ae));
+  basin.position.set(PX, .3, PZ); basin.castShadow = true; scene.add(basin);
+  const fw = new THREE.Mesh(new THREE.CircleGeometry(1.55, 20).rotateX(-Math.PI / 2),
+    S(0x55b8ff, { roughness: .15, emissive: 0x113355 }));
+  fw.position.set(PX, .5, PZ); scene.add(fw);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(.22, .3, 1.2, 10), S(0xcfc4ae));
+  column.position.set(PX, 1, PZ); scene.add(column);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(.7, .45, .3, 14), S(0xcfc4ae));
+  bowl.position.set(PX, 1.65, PZ); scene.add(bowl);
+  const fwDrops = new THREE.InstancedMesh(new THREE.SphereGeometry(.12, 6, 4),
+    S(0x9fdcff, { transparent: true, opacity: .85 }), 10);
+  fwDrops.frustumCulled = false; scene.add(fwDrops);
+  // benches facing the fountain
+  const benchSeat = new RoundedBoxGeometry(1.8, .16, .6, 2, .06);
+  const benchBack = new RoundedBoxGeometry(1.8, .5, .12, 2, .05);
+  const seatIM = new THREE.InstancedMesh(benchSeat, S(0xb98a5a), 4);
+  const backIM = new THREE.InstancedMesh(benchBack, S(0xb98a5a), 4);
+  seatIM.frustumCulled = backIM.frustumCulled = false;
+  let bi = 0;
+  for (const a of [.6, 2.4, 3.9, 5.6]) {
+    const bx = PX + Math.cos(a) * 3.2, bz = PZ + Math.sin(a) * 3.2;
+    dummy.rotation.set(0, -a - Math.PI / 2, 0);
+    dummy.position.set(bx, .5, bz); dummy.updateMatrix(); seatIM.setMatrixAt(bi, dummy.matrix);
+    dummy.position.set(bx + Math.cos(a) * .26, .82, bz + Math.sin(a) * .26); dummy.updateMatrix();
+    backIM.setMatrixAt(bi++, dummy.matrix);
+  }
+  scene.add(seatIM, backIM);
+
+  // ---------- river along the east edge, with rocks + stone arch bridge ----------
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(4.2, PITCH * (N + 2)).rotateX(-Math.PI / 2),
+    S(0x4fb3ff, { roughness: .15, metalness: .1 }));
+  river.position.set(25.8, .02, 0); scene.add(river);
+  const ROCKS = 18;
+  const rockIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.45, 8, 6), S(0xa8a29a), ROCKS);
+  rockIM.frustumCulled = false;
+  for (let i = 0; i < ROCKS; i++) {
+    const bank = i % 2 ? 23.6 : 27.7;
+    dummy.position.set(bank + Math.random() * .6, .12, -26 + (i / ROCKS) * 52 + Math.random());
+    dummy.rotation.set(0, Math.random() * 3, 0);
+    dummy.scale.set(1, .6 + Math.random() * .4, 1);
+    dummy.updateMatrix(); rockIM.setMatrixAt(i, dummy.matrix);
+  }
+  scene.add(rockIM);
+  // arch bridge at z = 8
+  const BRZ = 8;
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(1.5, .38, 8, 16, Math.PI), S(0xc9c2b4));
+  arch.position.set(25.8, .1, BRZ); scene.add(arch);
+  const deck = new THREE.Mesh(new RoundedBoxGeometry(5.6, .3, 2.2, 2, .1), S(0xd8d1c2));
+  deck.position.set(25.8, 1.75, BRZ); deck.castShadow = true; scene.add(deck);
+  for (const s of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, .35, .14), S(0xbdb6a8));
+    rail.position.set(25.8, 2.1, BRZ + s * 1); scene.add(rail);
+  }
+
+  // ---------- fluffy round trees (crowns of 6 overlapping spheres, instanced) ----------
+  const TREES = 15;
+  const spots = [];
+  while (spots.length < TREES) {
+    const vert = Math.random() < .5;
+    const line = LINE(Math.floor(Math.random() * (N + 1)));
+    const along = -HALF - 3 + Math.random() * (HALF + 3) * 2;
+    const side = (Math.random() < .5 ? -1 : 1) * (3.1 + Math.random() * .8);
+    const x = vert ? line + side : along, z = vert ? along : line + side;
+    if (x > 21 || (x < -19 && z < -19)) continue;               // keep off the river + plaza
+    if (spots.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 4)) continue;
+    spots.push([x, z]);
+  }
+  const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .24, 1, 8), S(0x8d6e63), TREES);
+  const crownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0xffffff), TREES * 6);
+  trunkIM.frustumCulled = crownIM.frustumCulled = false;
+  const GREENS = [0x4faf4a, 0x6fc25a, 0x3f9440];
+  spots.forEach(([x, z], i) => {
+    const s = .85 + Math.random() * .5;
+    dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
+    dummy.position.set(x, .5 * s, z); dummy.scale.set(s, s, s); dummy.updateMatrix();
+    trunkIM.setMatrixAt(i, dummy.matrix);
+    const g1 = GREENS[i % GREENS.length], g2 = GREENS[(i + 1) % GREENS.length];
+    crownIM.setColorAt(i * 6, col.setHex(g1));
+    for (let k = 0; k < 6; k++) {
+      const a = k / 5 * Math.PI * 2, top = k === 5;
+      dummy.position.set(x + (top ? 0 : Math.cos(a) * .55 * s), (1.35 + (top ? .55 : Math.sin(a * 1.7) * .18)) * s,
+        z + (top ? 0 : Math.sin(a) * .55 * s));
+      dummy.scale.setScalar((top ? .78 : .55 + Math.random() * .15) * s);
+      dummy.updateMatrix(); crownIM.setMatrixAt(i * 6 + k, dummy.matrix);
+      if (!top) crownIM.setColorAt(i * 6 + k, col.setHex(g2));
+    }
+  });
+  crownIM.instanceColor.needsUpdate = true;
+  scene.add(trunkIM, crownIM);
+
+  // ---------- flower bushes ----------
+  const BUSHES = 10;
+  const bushIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.5, 10, 8), S(0x58b04a), BUSHES);
+  const flowerIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.1, 6, 5), S(0xffffff), BUSHES * 3);
+  bushIM.frustumCulled = flowerIM.frustumCulled = false;
+  const FLOWERS = [0xff8fb8, 0xffffff, 0xff5566, 0xffd23f];
+  for (let i = 0; i < BUSHES; i++) {
+    const vert = Math.random() < .5;
+    const line = LINE(Math.floor(Math.random() * (N + 1)));
+    const along = -HALF + Math.random() * HALF * 2;
+    const x = vert ? line + 2.9 : along, z = vert ? along : line + 2.9;
+    dummy.rotation.set(0, 0, 0);
+    dummy.position.set(x, .28, z); dummy.scale.set(1.2, .75, 1.2); dummy.updateMatrix();
+    bushIM.setMatrixAt(i, dummy.matrix);
+    for (let k = 0; k < 3; k++) {
+      dummy.position.set(x + (Math.random() - .5) * .8, .5 + Math.random() * .15, z + (Math.random() - .5) * .8);
+      dummy.scale.setScalar(1); dummy.updateMatrix(); flowerIM.setMatrixAt(i * 3 + k, dummy.matrix);
+      flowerIM.setColorAt(i * 3 + k, col.setHex(FLOWERS[(i + k) % FLOWERS.length]));
+    }
+  }
+  flowerIM.instanceColor.needsUpdate = true;
+  scene.add(bushIM, flowerIM);
+
+  // ---------- little red fire truck patrolling the inner streets ----------
+  const truck = new THREE.Group();
+  const tBody = new THREE.Mesh(new RoundedBoxGeometry(2.5, .85, 1.3, 3, .25), S(0xd9342b));
+  tBody.position.y = .75; tBody.castShadow = true; truck.add(tBody);
+  const tTop = new THREE.Mesh(new RoundedBoxGeometry(1.1, .55, 1.15, 2, .18), S(0xbfe8ff));
+  tTop.position.set(-.55, 1.35, 0); truck.add(tTop);
+  const tBar = new THREE.Mesh(new THREE.BoxGeometry(.3, .16, .5), S(0x3388ff, { emissive: 0x1144aa }));
+  tBar.position.set(-.55, 1.7, 0); truck.add(tBar);
+  const tLadder = new THREE.Mesh(new THREE.BoxGeometry(1.5, .1, .3), S(0xcccccc));
+  tLadder.position.set(.5, 1.25, 0); truck.add(tLadder);
+  const wheelGeo = new THREE.CylinderGeometry(.24, .24, .18, 10).rotateX(Math.PI / 2);
+  const wheelMat = S(0x2a2a30);
+  for (const [wx, wz] of [[.8, .68], [-.8, .68], [.8, -.68], [-.8, -.68]]) {
+    const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(wx, .26, wz); truck.add(w);
+  }
+  scene.add(truck);
+  // rectangular patrol loop along the roads at x=±4, z=±4
+  const LOOP = [[4, 4], [4, -4], [-4, -4], [-4, 4]];
+  let tt = 0;
+  const truckPos = d => {
+    d = ((d % 32) + 32) % 32;
+    const seg = Math.floor(d / 8), f = d % 8;
+    const [ax, az] = LOOP[seg], [bx, bz] = LOOP[(seg + 1) % 4];
+    return [ax + (bx - ax) * f / 8, az + (bz - az) * f / 8, Math.atan2(bx - ax, bz - az)];
+  };
+  const [tx, tz, tr] = truckPos(0);
+  truck.position.set(tx, 0, tz); truck.rotation.y = tr;
+
+  return {
+    update(dt, time) {
+      tt += dt * 1.1;
+      const [x, z, r] = truckPos(tt);
+      truck.position.set(x, Math.sin(time * 8) * .02, z);
+      truck.rotation.y = r;
+      // fountain water spheres bob up and down
+      for (let i = 0; i < 10; i++) {
+        const a = i / 10 * Math.PI * 2;
+        const ph = (time * 1.4 + i * .37) % 1;
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(PX + Math.cos(a) * (.5 + ph * 1), .7 + Math.sin(ph * Math.PI) * .9, PZ + Math.sin(a) * (.5 + ph * 1));
+        dummy.scale.setScalar(1 - ph * .4);
+        dummy.updateMatrix(); fwDrops.setMatrixAt(i, dummy.matrix);
+      }
+      fwDrops.instanceMatrix.needsUpdate = true;
+    },
+  };
+}

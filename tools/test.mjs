@@ -23,6 +23,18 @@ const server = createServer(async (req, res) => {
 }).listen(0);
 const url = `http://127.0.0.1:${server.address().port}/games/${slug}/`;
 
+// one headless browser test at a time (they render WebGL on the CPU; parallel runs starve each other)
+import { mkdirSync, rmSync, statSync } from 'node:fs';
+const lock = join(root, '.loop', 'test.lock');
+mkdirSync(join(root, '.loop'), { recursive: true });
+for (;;) {
+  try { mkdirSync(lock); break; } catch {
+    try { if (Date.now() - statSync(lock).mtimeMs > 10 * 60e3) rmSync(lock, { recursive: true }); } catch {}
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+const unlock = () => { try { rmSync(lock, { recursive: true }); } catch {} };
+process.on('exit', unlock); process.on('SIGINT', () => process.exit(130)); process.on('SIGTERM', () => process.exit(143));
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 1024, height: 768 }, hasTouch: true }); // iPad-ish
 const errors = [];
@@ -66,12 +78,13 @@ try {
     // bot run: the game's own autoplay() must finish the level naturally
     await page.evaluate(i => window.__game.load(i), i); await wait(200);
     const hasBot = await page.evaluate(() => window.__game.autoplay(true));
-    let b = { screen: 'play', time: 0, par: 1 };
-    const t0 = Date.now();
-    while (hasBot && b.screen === 'play' && b.time < b.par * 2.5 && Date.now() - t0 < (quick ? 25000 : 90000)) { await wait(500); b = await page.evaluate(() => window.__game.state()); }
+    // simulate game logic in 1 s chunks (no rendering), letting timers (setTimeout in games) fire between chunks
+    let b = { screen: 'play', time: 0, par: 1, won: false };
+    while (hasBot && !b.won && b.screen === 'play' && b.time < b.par * 2.5) { b = await page.evaluate(() => window.__game.simulate(1)); await wait(20); }
+    if (b.won) { await wait(700); b = { ...b, ...(await page.evaluate(() => window.__game.state())) }; }
     await page.evaluate(() => window.__game.autoplay(false));
     if (i === 2) await page.screenshot({ path: join(shots, 'bot-level-3.png') });
-    check(`level ${i + 1} beatable by autoplay`, hasBot && b.screen !== 'play', hasBot ? `screen=${b.screen} gameTime=${b.time.toFixed(1)} par=${b.par} hits=${b.hits}` : 'no autoplay() returned from build()');
+    check(`level ${i + 1} beatable by autoplay`, hasBot && (b.won || b.screen !== 'play'), hasBot ? `screen=${b.screen} gameTime=${b.time.toFixed(1)} par=${b.par} hits=${b.hits}` : 'no autoplay() returned from build()');
     const lv = { botTime: +b.time.toFixed(1), botHits: b.hits,
       level: i + 1, startObjects: s0.objects, timeAdvanced: s1.time > s0.time, hitsDuringDrive: s1.hits,
       resultScreen: s2.screen === 'result', calls: s1.calls, tris: s1.tris, fps: Math.round(s1.fps), newErrors: errors.slice(before),

@@ -1,4 +1,8 @@
 import { startGame, THREE } from '../../shared/engine.js';
+import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
+import { makeCopter } from './copter.js';
+import { buildTown } from './town.js';
+import { buildHouseDetails } from './houses.js';
 
 // Splashy Copter: fly a cute round red helicopter over a toy city and put out rooftop fires.
 // Grid: 5x5 blocks, pitch 8 (5-wide buildings, 3-wide roads). Copter flies at y = 8.
@@ -49,78 +53,78 @@ startGame({
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(PITCH * (N + 2), PITCH * (N + 2)), S(level.evening ? 0x5a9e46 : 0x7ccf5a));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
     if (level.evening) scene.background = new THREE.Color(0xff9e57);   // warm sunset sky
-    const roadMat = S(level.evening ? 0x7a7a8a : 0x9e9e9e);
-    const roadGeo = new THREE.PlaneGeometry(PITCH, PITCH * N + PITCH);
-    for (let i = 0; i < N + 1; i++) {
-      const off = (i - N / 2) * PITCH;
-      for (const rot of [0, 1]) {
-        const road = new THREE.Mesh(roadGeo, roadMat);
-        road.rotation.x = -Math.PI / 2; road.rotation.z = rot * Math.PI / 2;
-        road.position.set(rot ? 0 : off, .01 + i * .001, rot ? off : 0);
-        road.receiveShadow = true; scene.add(road);
-      }
-    }
+    else scene.background = new THREE.Color(0xa8dcff);
+    scene.traverse(o => {                                              // warm sunny light
+      if (o.isDirectionalLight) { o.color.set(0xfff0d0); o.intensity = 2.0; }
+      else if (o.isHemisphereLight) { o.intensity = 1.15; o.groundColor.set(0x9fb97e); }
+    });
+    const town = buildTown(THREE, scene, level, { N, PITCH, HALF });   // streets, plaza, river, trees, fire truck
+    window.__scene = scene; window.__api = api; // TEMP DEBUG
 
-    // ---------- buildings ----------
-    const bodyGeo = new THREE.BoxGeometry(5, 1, 5);
-    const roofGeo = new THREE.BoxGeometry(5.5, .35, 5.5);
-    const winGeo = new THREE.BoxGeometry(.7, .9, .12);
-    const winMat = level.evening
-      ? S(0xffe08a, { emissive: 0xff9922, emissiveIntensity: 1.4 })   // glowing windows at dusk
-      : S(0xfff3b0, { emissive: 0x665522 });
+    // ---------- buildings: pastel European town houses with terracotta roofs ----------
+    const bodyGeo = new RoundedBoxGeometry(1, 1, 1, 2, .05);
+    const roofGeo = new THREE.CylinderGeometry(.75, .75, 1, 3, 1, false, Math.PI).rotateX(Math.PI / 2);
+    const HOUSE_COLS = [0xfdf3e3, 0xffc9d3, 0xbfe3ff, 0xd9c9ff, 0xffd9b0, 0xfde8f0];
+    const ROOF_COLS = [0xd95f2b, 0xc9501e, 0xe0703a, 0xb8491f];
     // lake cells (tank levels; level 8 gets two) — pick cells without fires
     const LAKE_CELLS = [[2, 2], [0, 4], [4, 0], [2, 0], [0, 0], [4, 4], [2, 4], [4, 2], [1, 1], [3, 1], [1, 3], [3, 3], [0, 2], [4, 2], [2, 1], [2, 3]];
     const nLakes = level.lakes ?? (level.tank ? 1 : 0);
     const lakeCells = LAKE_CELLS.filter(([c, r]) => !level.fires.some(([fc, fr]) => fc === c && fr === r)).slice(0, nLakes);
 
-    const buildings = [];                    // { x, z, h, group, bounce } (null on lake cells)
-    const wins = [];                         // instance transforms
+    const buildings = [];                    // { x, z, h, roofH, idx, bounce } (null on lake cells)
+    const wins = [], fboxes = [], awns = [], doors = [], tanks = [], ants = [];
+    const ob = new THREE.Object3D(), tmpC = new THREE.Color();
+    const faceRY = face => [0, Math.PI, Math.PI / 2, -Math.PI / 2][face];
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
       if (lakeCells.some(([lc, lr]) => lc === c && lr === r)) { buildings.push(null); continue; }
       const [x, z] = cellPos(c, r);
-      const h = rand(2, 7);
-      const g = new THREE.Group(); g.position.set(x, 0, z);
-      const bodyCol = pick(PASTELS);
-      const body = new THREE.Mesh(bodyGeo, S(bodyCol));
-      body.scale.y = h; body.position.y = h / 2; body.castShadow = body.receiveShadow = true;
-      // roof: lighter shade of the building's own color
-      const roof = new THREE.Mesh(roofGeo, S(new THREE.Color(bodyCol).lerp(new THREE.Color(0xffffff), .5)));
-      roof.position.y = h + .17; roof.castShadow = true;
-      g.add(body, roof); scene.add(g);
-      // roof detail: water tank or antenna on some roofs
-      const det = Math.random();
-      if (det < .22) {
-        const tank = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, .8, 12), S(pick(PASTELS)));
-        tank.position.set(rand(-1.4, 1.4), h + .75, rand(-1.4, 1.4)); tank.castShadow = true;
-        g.add(tank);
-      } else if (det < .4) {
-        const ant = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 1.6, 6), S(0xffffff));
-        ant.position.set(rand(-1.4, 1.4), h + 1.1, rand(-1.4, 1.4));
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(.14, 8, 6), S(0xff5566, { emissive: 0x551122 }));
-        knob.position.y = .8; ant.add(knob);
-        g.add(ant);
-      }
-      buildings.push({ x, z, h, group: g, bounce: 0 });
-      // rows of windows on all 4 sides
+      const h = rand(3, 6.8), roofH = rand(1.1, 1.8), rsy = roofH / 1.125;
+      buildings.push({
+        x, z, h, roofH, idx: buildings.length, col: pick(HOUSE_COLS), roofCol: pick(ROOF_COLS),
+        ry: h - .12 + .375 * rsy, rsx: 4.6, rsy, rsz: 5.9, bounce: 0,
+      });
+      // rows of windows on all 4 sides, some with flower boxes
       for (let face = 0; face < 4; face++) {
-        for (let y = 1.3; y < h - .6; y += 1.3) {
+        for (let y = 2.35; y < h - .5; y += 1.35) {
           for (const side of [-1.2, 1.2]) {
-            const off = 2.53;
+            const off = 2.52;
             const p = face === 0 ? [x + side, y, z + off] : face === 1 ? [x + side, y, z - off]
               : face === 2 ? [x + off, y, z + side] : [x - off, y, z + side];
-            wins.push([p, face >= 2]);
+            wins.push([p, face]);
+            if (y < 4 && Math.random() < .45) fboxes.push([p, face]);
           }
         }
       }
+      // striped shop awning + door on a random facade
+      const face = Math.floor(rand(0, 4)), side = rand(-.9, .9);
+      const aOff = 2.72, dOff = 2.56;
+      const ap = face === 0 ? [x + side, 1.9, z + aOff] : face === 1 ? [x + side, 1.9, z - aOff]
+        : face === 2 ? [x + aOff, 1.9, z + side] : [x - aOff, 1.9, z + side];
+      awns.push([ap, face]);
+      const dp = face === 0 ? [x, .8, z + dOff] : face === 1 ? [x, .8, z - dOff]
+        : face === 2 ? [x + dOff, .8, z] : [x - dOff, .8, z];
+      doors.push([dp, face]);
+      // roof detail: water tank near the ridge, or an antenna
+      const det = Math.random();
+      if (det < .18) tanks.push([x + rand(-.5, .5), h + roofH * .62, z + rand(-.5, .5)]);
+      else if (det < .36) ants.push([x + rand(-.8, .8), h + roofH + .55, z + rand(-.8, .8)]);
     }
-    const winMesh = new THREE.InstancedMesh(winGeo, winMat, wins.length);
-    winMesh.frustumCulled = false;
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-    wins.forEach(([p, side], i) => {
-      q.setFromEuler(e.set(0, side ? Math.PI / 2 : 0, 0));
-      winMesh.setMatrixAt(i, m4.compose(new THREE.Vector3(...p), q, new THREE.Vector3(1, 1, 1)));
-    });
-    scene.add(winMesh);
+    // bodies + pitched terracotta roofs (instanced)
+    const bCount = buildings.filter(Boolean).length;
+    const bodyIM = new THREE.InstancedMesh(bodyGeo, S(0xffffff), bCount);
+    const roofIM = new THREE.InstancedMesh(roofGeo, S(0xffffff), bCount);
+    bodyIM.castShadow = bodyIM.receiveShadow = true; roofIM.castShadow = true;
+    bodyIM.frustumCulled = roofIM.frustumCulled = false;
+    for (const b of buildings) if (b) {
+      ob.rotation.set(0, 0, 0);
+      ob.position.set(b.x, b.h / 2, b.z); ob.scale.set(5, b.h, 5); ob.updateMatrix();
+      bodyIM.setMatrixAt(b.idx, ob.matrix); bodyIM.setColorAt(b.idx, tmpC.setHex(b.col));
+      ob.position.set(b.x, b.ry, b.z); ob.scale.set(b.rsx, b.rsy, b.rsz); ob.updateMatrix();
+      roofIM.setMatrixAt(b.idx, ob.matrix); roofIM.setColorAt(b.idx, tmpC.setHex(b.roofCol));
+    }
+    scene.add(bodyIM, roofIM);
+    buildHouseDetails(THREE, scene, level, { wins, fboxes, awns, doors, tanks, ants });
+
 
     // ---------- shared duck parts (lake ducks + hidden easter-egg duck) ----------
     const duckBodyGeo = new THREE.SphereGeometry(.3, 10, 8);
@@ -155,6 +159,32 @@ startGame({
       }
       lakes.push({ x: lx, z: lz, ducks });
     }
+    // lily pads + a small wooden dock by the first lake
+    if (lakes.length) {
+      const padIM = new THREE.InstancedMesh(new THREE.CircleGeometry(.38, 10).rotateX(-Math.PI / 2), S(0x4faf4a), lakes.length * 3);
+      padIM.frustumCulled = false;
+      lakes.forEach((lk, li) => {
+        for (let k = 0; k < 3; k++) {
+          const a = rand(0, Math.PI * 2), rr = rand(1.2, 2.2);
+          ob.rotation.set(0, rand(0, 3), 0); ob.scale.setScalar(rand(.8, 1.3));
+          ob.position.set(lk.x + Math.cos(a) * rr, .17, lk.z + Math.sin(a) * rr);
+          ob.updateMatrix(); padIM.setMatrixAt(li * 3 + k, ob.matrix);
+        }
+      });
+      scene.add(padIM);
+      const lk = lakes[0];
+      const plankIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.42, .08, 1.1), S(0xb98a5a), 5);
+      const postIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.08, .08, .8, 6), S(0x8d6e63), 4);
+      plankIM.frustumCulled = postIM.frustumCulled = false;
+      for (let k = 0; k < 5; k++) {
+        ob.rotation.set(0, 0, 0); ob.scale.setScalar(1);
+        ob.position.set(lk.x + 1.9 + k * .44, .32, lk.z); ob.updateMatrix(); plankIM.setMatrixAt(k, ob.matrix);
+      }
+      [[2.0, -.45], [2.0, .45], [3.8, -.45], [3.8, .45]].forEach(([px, pz], i) => {
+        ob.position.set(lk.x + px, .1, lk.z + pz); ob.updateMatrix(); postIM.setMatrixAt(i, ob.matrix);
+      });
+      scene.add(plankIM, postIM);
+    }
 
     // ---------- fires: instanced cones + smoke, big, glowing, dramatic ----------
     const coneGeo = new THREE.ConeGeometry(.6, 2, 8);          // unit cone: scale s → height 2s, base at y 0
@@ -167,7 +197,7 @@ startGame({
     const smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, level.fires.length * 3);
     for (const im of [flameA, flameB, smoke]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; }
     scene.add(flameA, flameB, smoke);
-    const dummy = new THREE.Object3D(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    const dummy = new THREE.Object3D(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0), m4 = new THREE.Matrix4();
     const fires = level.fires.map(([c, r], i) => {
       const b = buildings[r * N + c];
       // 3 big cones in a ring + 1 mid (flameA), 2 small (flameB)
@@ -209,7 +239,7 @@ startGame({
       for (let k = 0; k < 2 && residents.length < level.fires.length * 2; k++) {
         const i = residents.length;
         const r = {
-          x: f.x + rand(-1.6, 1.6), z: f.z + rand(-1.6, 1.6), y0: f.b.h + .35 + .3,
+          x: f.x + rand(-1.6, 1.6), z: f.z + rand(-1.6, 1.6), y0: f.b.h + f.b.roofH * .6 + .3,
           t: 0, ph: rand(0, 6),
         };
         residents.push(r);
@@ -242,10 +272,10 @@ startGame({
       const head = new THREE.Mesh(catHeadGeo, S(col)); head.position.set(0, .3, .3); g.add(head);
       const tail = new THREE.Mesh(catTailGeo, S(col)); tail.position.set(0, .25, -.4); tail.rotation.x = -.7; g.add(tail);
       const side = rand(-1.5, 1.5);
-      g.position.set(b.x + side, b.h + .35 + .24, b.z + rand(-1.5, 1.5));
+      g.position.set(b.x + side, b.h + b.roofH * .62 + .24, b.z + rand(-1.5, 1.5));
       g.rotation.y = rand(0, Math.PI * 2);
       scene.add(g);
-      return { g, tail, y0: b.h + .35 + .24, jumpY: 0, vy: 0, cool: 0, ph: rand(0, 6) };
+      return { g, tail, y0: b.h + b.roofH * .62 + .24, jumpY: 0, vy: 0, cool: 0, ph: rand(0, 6) };
     });
 
     // ---------- hidden rubber duck easter egg + rainbow ----------
@@ -253,7 +283,7 @@ startGame({
     if (eggCell && buildings[eggCell[1] * N + eggCell[0]]) {
       const b = buildings[eggCell[1] * N + eggCell[0]];
       const g = makeDuck(.6);
-      g.position.set(b.x + rand(-1.5, 1.5), b.h + .35 + .18, b.z + rand(-1.5, 1.5));
+      g.position.set(b.x + rand(-1.5, 1.5), b.h + b.roofH * .6 + .18, b.z + rand(-1.5, 1.5));
       g.rotation.y = rand(0, Math.PI * 2);
       scene.add(g);
       eggDuck = { x: g.position.x, z: g.position.z, g, found: false };
@@ -267,27 +297,7 @@ startGame({
     rainbow.position.set(0, .5, 0);
     let rainbowT = 0;
 
-    // ---------- trees along the roads + toy cars ----------
-    const treeTrunkGeo = new THREE.CylinderGeometry(.18, .22, .8, 8);
-    const treeTopGeo = new THREE.SphereGeometry(.75, 12, 10);
-    const TREES = 12;
-    const trunkIM = new THREE.InstancedMesh(treeTrunkGeo, S(0x8d6e63), TREES);
-    const topIM = new THREE.InstancedMesh(treeTopGeo, S(0xffffff), TREES);
-    trunkIM.frustumCulled = topIM.frustumCulled = false;
-    const TREE_COLS = [0x4caf50, 0x66bb6a, 0x388e3c];
-    for (let i = 0; i < TREES; i++) {
-      const line = (Math.floor(rand(0, N + 1)) - N / 2) * PITCH;   // road line
-      const along = rand(-HALF - 3, HALF + 3);
-      const side = pick([-1, 1]) * rand(1, 1.6);
-      const vert = Math.random() < .5;
-      const x = vert ? line + side : along, z = vert ? along : line + side;
-      dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
-      dummy.position.set(x, .4, z); dummy.updateMatrix(); trunkIM.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(x, 1.25, z); dummy.updateMatrix(); topIM.setMatrixAt(i, dummy.matrix);
-      topIM.setColorAt(i, new THREE.Color(pick(TREE_COLS)));
-    }
-    topIM.instanceColor.needsUpdate = true;
-    scene.add(trunkIM, topIM);
+    // ---------- toy cars cruising the streets ----------
     const cars = [];
     const carBodyGeo = new THREE.BoxGeometry(1.3, .45, .7);
     const wheelGeo = new THREE.CylinderGeometry(.16, .16, .12, 10);
@@ -344,36 +354,9 @@ startGame({
     }
 
     // ---------- copter ----------
-    const copter = new THREE.Group(); copter.position.set(0, FLY_H, 6);
+    const { copter, rollG, rotorG, tailRotor, pilot, nozzle } = makeCopter(THREE);
+    copter.position.set(0, FLY_H, 6);
     copter.scale.setScalar(.75); scene.add(copter);
-    const rollG = new THREE.Group(); copter.add(rollG);     // inner group for barrel rolls (tap)
-    const bodyM = new THREE.Mesh(new THREE.SphereGeometry(1.1, 20, 16), S(0xff4455));
-    bodyM.scale.set(1, .95, 1.1); bodyM.castShadow = true; rollG.add(bodyM);
-    const eyeM = S(0xbfefff, { emissive: 0x224455 });
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(.55, 14, 12), eyeM);
-    eye.position.set(0, .25, .8); rollG.add(eye);
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(.14, .3, 1.8, 10), S(0xff4455));
-    tail.rotation.x = Math.PI / 2; tail.position.set(0, .2, -1.6); rollG.add(tail);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(.12, .9, .6), S(0xffcc00));
-    fin.position.set(0, .6, -2.4); rollG.add(fin);
-    const rotor = new THREE.Mesh(new THREE.BoxGeometry(4.2, .08, .5), S(0x444444));
-    rotor.position.y = 1.35; rollG.add(rotor);
-    const rotor2 = new THREE.Mesh(new THREE.BoxGeometry(.5, .08, 4.2), S(0x444444));
-    rotor2.position.y = 1.35; rollG.add(rotor2);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .5, 8), S(0x888888));
-    mast.position.y = 1.15; rollG.add(mast);
-    const tailRotor = new THREE.Mesh(new THREE.BoxGeometry(.08, 1.1, .2), S(0x444444));
-    tailRotor.position.set(.2, .5, -2.4); rollG.add(tailRotor);
-    // white stripe around the body
-    const stripe = new THREE.Mesh(new THREE.TorusGeometry(1.04, .1, 8, 24), S(0xffffff));
-    stripe.rotation.x = Math.PI / 2; stripe.scale.set(1, 1.1, 1); stripe.position.y = .05; rollG.add(stripe);
-    // white skids
-    for (const sx of [-.6, .6]) {
-      const skid = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, 1.6, 8), S(0xffffff));
-      skid.rotation.x = Math.PI / 2; skid.position.set(sx, -1.15, .1); rollG.add(skid);
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .5, 6), S(0xffffff));
-      strut.position.set(sx, -.95, .1); rollG.add(strut);
-    }
     // tapping the copter → barrel roll + "whee!"
     let rollT = 0;
     const ROLL_DUR = .8;
@@ -398,7 +381,22 @@ startGame({
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(.9, 1.8, 12), S(0xffdd00, { emissive: 0x775500 }));
     arrow.rotation.x = Math.PI; scene.add(arrow);
 
-    // ---------- water drops (reused pool) ----------
+    // ---------- arcing water stream: tube along a bezier from nozzle to the ring ----------
+    const jet = new THREE.Mesh(new THREE.BufferGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0xa8e4ff, transparent: true, opacity: .7, roughness: .15, emissive: 0x1a3a55 }));
+    jet.visible = false; jet.frustumCulled = false; scene.add(jet);
+    const jA = new THREE.Vector3(), jB = new THREE.Vector3(), jC = new THREE.Vector3();
+    const drawJet = () => {
+      nozzle.getWorldPosition(jA);
+      jB.set(ring.position.x, ring.position.y + .12, ring.position.z);
+      jC.lerpVectors(jA, jB, .5); jC.y += 1.4;                      // arc high in the middle
+      const curve = new THREE.QuadraticBezierCurve3(jA.clone(), jC.clone(), jB.clone());
+      jet.geometry.dispose();
+      jet.geometry = new THREE.TubeGeometry(curve, 12, .13 + Math.sin(api.time * 22) * .025, 6);
+      jet.visible = true;
+    };
+
+    // ---------- splash droplets at the stream end (reused pool) ----------
     const dropGeo = new THREE.SphereGeometry(.16, 8, 6);
     const dropMat = S(0x44aaff, { emissive: 0x113366 });
     const drops = [];
@@ -410,8 +408,8 @@ startGame({
     const spawnDrop = () => {
       const d = drops.find(x => !x.alive); if (!d) return;
       d.alive = true; d.m.visible = true;
-      d.m.position.copy(copter.position).add(new THREE.Vector3(rand(-.6, .6), -.6, rand(-.6, .6)));
-      d.v.set(rand(-1, 1), -6, rand(-1, 1));
+      d.m.position.set(ring.position.x + rand(-.7, .7), ring.position.y + rand(.05, .4), ring.position.z + rand(-.7, .7));
+      d.v.set(rand(-1.4, 1.4), rand(1.5, 3.2), rand(-1.4, 1.4));
       d.ty = surfaceY(d.m.position.x, d.m.position.z);   // splash on roof or ground
     };
 
@@ -500,8 +498,10 @@ startGame({
           rollG.rotation.z = p * Math.PI * 2;
           if (rollT === 0) rollG.rotation.z = 0;
         }
-        rotor.rotation.y += dt * 30; rotor2.rotation.y += dt * 30;
+        rotorG.rotation.y += dt * 26;
         tailRotor.rotation.x += dt * 40;
+        pilot.update(dt);
+        town.update(dt, api.time);
 
         // ring follows the copter, sitting on rooftop or ground
         ring.position.x = copter.position.x; ring.position.z = copter.position.z;
@@ -551,14 +551,14 @@ startGame({
             if (d < bd) { bd = d; best = f; }
           }
           arrow.visible = true;
-          arrow.position.set(best.x, best.b.h + .35 + 3.8 + Math.sin(api.time * 4) * .4, best.z);
+          arrow.position.set(best.x, best.b.h + best.b.roofH + 3.4 + Math.sin(api.time * 4) * .4, best.z);
           arrow.rotation.y += dt * 3;
         } else arrow.visible = false;
 
         // --- spraying water ---
         const spraying = input.action && (!level.tank || tank > 0);
         if (level.tank && spraying) tank = Math.max(0, tank - dt * TANK_USE);
-        if (spraying) spawnDrop();
+        if (spraying) { spawnDrop(); drawJet(); } else jet.visible = false;
         for (const d of drops) {
           if (!d.alive) continue;
           d.v.y -= 14 * dt;
@@ -613,7 +613,7 @@ startGame({
           // flicker + growth, via instance matrices
           for (const s of f.slots) {
             const sc = Math.max(.06, f.health) * s.base * f.grow * (1 + Math.sin(f.t * 12 + s.seed) * .16);
-            dummy.position.set(s.x, sc, s.z);
+            dummy.position.set(f.x + s.x, f.b.h + f.b.roofH * .5 + sc, f.z + s.z);
             dummy.rotation.set(0, 0, Math.sin(f.t * 9 + s.seed) * .15);
             dummy.scale.set(sc, sc, sc);
             dummy.updateMatrix();
@@ -623,7 +623,7 @@ startGame({
           for (let k = 0; k < 3; k++) {
             const ph = (f.t * .45 + k / 3) % 1;
             const sc = (.6 + ph * 1.5) * (ph < .75 ? 1 : (1 - ph) * 4);
-            dummy.position.set(Math.sin(f.t * 1.5 + k * 3) * .3, 2.4 + ph * 2.6, Math.cos(f.t * 1.2 + k * 2) * .3);
+            dummy.position.set(f.x + Math.sin(f.t * 1.5 + k * 3) * .3, f.b.h + f.b.roofH * .5 + 2.2 + ph * 2.6, f.z + Math.cos(f.t * 1.2 + k * 2) * .3);
             dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(sc * f.grow);
             dummy.updateMatrix();
             smoke.setMatrixAt(f.puffIdx[k], dummy.matrix);
@@ -633,8 +633,9 @@ startGame({
             f.health -= dt / (FIRE_TIME * f.grow);
             if (f.health <= 0) {
               f.out = true;
-              api.burst(new THREE.Vector3(f.x, f.b.h + 1.35, f.z), [0x66ccff, 0xffffff], 26);
+              api.burst(new THREE.Vector3(f.x, f.b.h + f.b.roofH + .9, f.z), [0x66ccff, 0xffffff], 26);
               api.sfx('splash');
+              pilot.cheer();                                   // the pilot cheers!
               for (let k = 0; k < 3; k++) smoke.setColorAt(f.puffIdx[k], whiteC);
               smoke.instanceColor.needsUpdate = true;
               for (const s of f.slots) s.mesh.setMatrixAt(s.idx, zeroM);
@@ -696,14 +697,22 @@ startGame({
         }
         if (eggDuck) eggDuck.g.rotation.y += dt * .5;
 
-        // building happy bounce
+        // building happy bounce (squash the instanced body + roof)
+        let bounceDirty = false;
         for (const b of buildings) {
           if (b && b.bounce > 0) {
             b.bounce = Math.max(0, b.bounce - dt * 1.4);
             const s = 1 + Math.sin(b.bounce * Math.PI * 3) * .18 * b.bounce;
-            b.group.scale.set(1 + (1 - s) * .5, s, 1 + (1 - s) * .5);
+            const w = 1 + (1 - s) * .5;
+            ob.rotation.set(0, 0, 0);
+            ob.position.set(b.x, b.h * s / 2, b.z); ob.scale.set(5 * w, b.h * s, 5 * w); ob.updateMatrix();
+            bodyIM.setMatrixAt(b.idx, ob.matrix);
+            ob.position.set(b.x, b.ry * s, b.z); ob.scale.set(b.rsx, b.rsy * s, b.rsz); ob.updateMatrix();
+            roofIM.setMatrixAt(b.idx, ob.matrix);
+            bounceDirty = true;
           }
         }
+        if (bounceDirty) bodyIM.instanceMatrix.needsUpdate = roofIM.instanceMatrix.needsUpdate = true;
 
         // --- birds ---
         for (const b of birds) {

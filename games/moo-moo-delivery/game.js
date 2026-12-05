@@ -1,83 +1,14 @@
 import { startGame, THREE } from '../../shared/engine.js';
+import { BOX, SPH, CYL, CONE, CONE12, TOR, mat, put, mergeMesh, blob, M4, makeItem, itemParts, GLOW } from './art.js';
+import { makeTruck } from './truck.js';
+import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers,
+  makeBarn, makeCow, makePin, makeChevrons, roadPath } from './scenery.js';
 
-// ---------- shared geometries & materials ----------
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-const SPH = new THREE.SphereGeometry(1, 16, 12);
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 14);
-const CONE = new THREE.ConeGeometry(1, 1, 4);
-const TOR = new THREE.TorusGeometry(1, .13, 10, 28);
-const MATS = {};
-const mat = c => MATS[c] || (MATS[c] = new THREE.MeshStandardMaterial({ color: c }));
-// glowing window material for the evening level
-const GLOW = new THREE.MeshStandardMaterial({ color: 0xffdd66, emissive: 0xffaa22, emissiveIntensity: 1 });
-function put(parent, geo, c, x, y, z, sx = 1, sy = sx, sz = sx) {
-  const m = new THREE.Mesh(geo, mat(c));
-  m.position.set(x, y, z); m.scale.set(sx, sy, sz);
-  parent.add(m); return m; // no shadows by default: only tractor, houses & trees cast
-}
-
-// ---------- merged static meshes: many parts, ONE draw call (vertex colors) ----------
-const VCMAT = new THREE.MeshStandardMaterial({ vertexColors: true });
-function M4(x, y, z, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) {
-  return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-}
-function mergeMesh(parts) { // parts: {geo, color, mat:Matrix4}
-  let vc = 0, ic = 0;
-  parts.forEach(p => { vc += p.geo.attributes.position.count; ic += p.geo.index.count; });
-  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), col = new Float32Array(vc * 3), idx = new Uint16Array(ic);
-  const c = new THREE.Color(), v = new THREE.Vector3(), nrm = new THREE.Matrix3();
-  let vo = 0, io = 0;
-  for (const p of parts) {
-    c.set(p.color); nrm.getNormalMatrix(p.mat);
-    const gp = p.geo.attributes.position, gn = p.geo.attributes.normal, gi = p.geo.index;
-    for (let i = 0; i < gp.count; i++) {
-      v.fromBufferAttribute(gp, i).applyMatrix4(p.mat);
-      pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
-      v.fromBufferAttribute(gn, i).applyMatrix3(nrm).normalize();
-      nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
-      col[(vo + i) * 3] = c.r; col[(vo + i) * 3 + 1] = c.g; col[(vo + i) * 3 + 2] = c.b;
-    }
-    for (let i = 0; i < gi.count; i++) idx[io + i] = gi.getX(i) + vo;
-    vo += gp.count; io += gi.count;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return new THREE.Mesh(g, VCMAT);
-}
-// blob: merged static mesh in one draw call; parts are [geo, color, x,y,z, sx,sy,sz, rx,ry,rz]
-function blob(parent, shadow, ...parts) {
-  const m = mergeMesh(parts.map(p => ({ geo: p[0], color: p[1], mat: M4(...p.slice(2)) })));
-  m.castShadow = shadow; parent.add(m); return m;
-}
-
-// ---------- item shapes: milk bottle, egg basket, hay bale ----------
-function itemParts(type) { // local parts [geo, color, x, y, z, sx, sy, sz] — merged into one mesh
-  if (type === 'milk') return [
-    [CYL, 0xffffff, 0, .5, 0, .32, 1, .32],
-    [CYL, 0xffffff, 0, 1.08, 0, .15, .3, .15],
-    [CYL, 0x4499ff, 0, 1.25, 0, .17, .1, .17],
-  ];
-  if (type === 'eggs') return [
-    [CYL, 0xc08a4a, 0, .16, 0, .5, .32, .5],
-    ...[[-.2, .12], [.2, .12], [0, -.22], [0, .25]].map(([x, z]) => [SPH, 0xfff6e6, x, .38, z, .16, .2, .16]),
-  ];
-  return [
-    [BOX, 0xe8c34a, 0, .4, 0, .95, .75, .6],
-    [BOX, 0xc79a2e, 0, .4, 0, .99, .1, .64],
-  ];
-}
-function makeItem(type) { // one merged mesh per item
-  return mergeMesh(itemParts(type).map(([g, c, x, y, z, sx, sy, sz]) => ({ geo: g, color: c, mat: M4(x, y, z, sx, sy, sz) })));
-}
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾' };
 const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a };
 
 // ---------- level data ----------
-// house: [x, z] with orders; road: points; stream: optional [x1,z1,x2,z2] strip with bridge; sheep: wandering.
+// house: [x, z] with orders; road: points; streams/bridges: crossings; sheep: wandering.
 const levels = [
   {
     par: 20, dairy: [0, 0],
@@ -134,7 +65,7 @@ const levels = [
       { pos: [17, -76], orders: ['milk'] },
     ],
     sheep: [[5, -26], [-2, -46], [6, -68]],
-    mud: [[10, -27, 3.5], [2, -42, 4], [-8, -58, 3.5]], // sticky mud: 30% speed
+    mud: [[10, -27, 3.5], [2, -42, 4], [-8, -58, 3.5]], // sticky mud: slow
   },
   {
     par: 85, dairy: [0, 0],
@@ -198,44 +129,51 @@ const levels = [
 ];
 
 startGame({
-  id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚜', action: '📯', levels,
+  id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚚', action: '📯', levels,
   build(api, level, index) {
     const { scene } = api;
-    if (level.evening) scene.background = new THREE.Color(0xff9950); // warm sunset
+    scene.background = new THREE.Color(level.evening ? 0xff9950 : 0x9fd3f5);
+    // warm golden-hour light: low sun + blue sky / grass-green bounce
+    scene.traverse(o => {
+      if (o.isDirectionalLight) {
+        o.color.set(level.evening ? 0xffa050 : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
+        o.position.set(30, level.evening ? 9 : 14, 22);
+        o.shadow.mapSize.set(1024, 1024); // softer & cheaper shadows keep 60 fps on tablets
+      } else if (o.isHemisphereLight) {
+        o.color.set(level.evening ? 0xffc890 : 0xbfe3ff); o.groundColor.set(0x9bc46a); o.intensity = 1.5;
+      }
+    });
 
     // ----- ground -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), mat(0x7ccf5a));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(0x86cc57));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-    // ----- dirt road from points: wide sandy road with a lighter middle stripe -----
-    // one InstancedMesh for road boxes, stripe boxes, corner discs and stripe discs
+    // ----- warm reddish-brown dirt road with two darker wheel ruts -----
     const road = level.road;
     const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
     const dum = new THREE.Object3D(), nSeg = road.length - 1;
-    const roadIM = new THREE.InstancedMesh(BOX, mat(0xd9b47a), nSeg);
-    const stripeIM = new THREE.InstancedMesh(BOX, mat(0xeccf9c), nSeg);
-    const discIM = new THREE.InstancedMesh(CYL, mat(0xd9b47a), road.length);
-    const sdiscIM = new THREE.InstancedMesh(CYL, mat(0xeccf9c), road.length);
+    const roadIM = new THREE.InstancedMesh(BOX, mat(0xc08a5a), nSeg);
+    const rutIM = new THREE.InstancedMesh(BOX, mat(0xaa7a4e), nSeg * 2);
+    const discIM = new THREE.InstancedMesh(CYL, mat(0xc08a5a), road.length);
     for (let i = 0; i < nSeg; i++) {
       const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
-      dum.position.set((x1 + x2) / 2, .05, (z1 + z2) / 2); dum.rotation.set(0, Math.atan2(dx, dz), 0);
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
+      dum.position.set((x1 + x2) / 2, .05, (z1 + z2) / 2); dum.rotation.set(0, a, 0);
       dum.scale.set(5.5, .1, len + 5.5); dum.updateMatrix(); roadIM.setMatrixAt(i, dum.matrix);
-      dum.position.y = .11; dum.scale.set(2.2, .12, len + 5.5); dum.updateMatrix(); stripeIM.setMatrixAt(i, dum.matrix);
+      [-1.25, 1.25].forEach((s, k) => { // wheel ruts: slightly darker strips, a hair above the dirt
+        dum.position.set((x1 + x2) / 2 - dz / len * s, .112, (z1 + z2) / 2 + dx / len * s);
+        dum.scale.set(.75, .03, len); dum.updateMatrix(); rutIM.setMatrixAt(i * 2 + k, dum.matrix);
+      });
     }
     road.forEach(([x, z], i) => { // round discs at every road point so bends have no box seams
       dum.rotation.set(0, 0, 0);
       dum.position.set(x, .05, z); dum.scale.set(2.75, .1, 2.75); dum.updateMatrix(); discIM.setMatrixAt(i, dum.matrix);
-      dum.position.set(x, .11, z); dum.scale.set(1.1, .13, 1.1); dum.updateMatrix(); sdiscIM.setMatrixAt(i, dum.matrix);
     });
-    scene.add(roadIM, stripeIM, discIM, sdiscIM);
+    scene.add(roadIM, rutIM, discIM);
 
-    // ----- soft green hills around the edges + ponds: one merged mesh, no shadows -----
-    const HILL_G = [0x69bd4c, 0x8ad868, 0x59ad41, 0x74c957];
-    const landParts = [[-48, -75], [42, -85], [-55, 0], [52, -25], [-25, -95], [30, 18], [-45, -40]]
-      .map(([hx, hz], i) => [SPH, HILL_G[i % HILL_G.length], hx, 0, hz, 16 + (i % 3) * 5, 5 + (i % 2) * 2, 13]);
-    [[-19, 11, 4.5, 3.2], [25, -31, 3.5, 2.6]].forEach(([px, pz, rx, rz]) => landParts.push([SPH, 0x4aa8e8, px, .02, pz, rx, .06, rz]));
-    blob(scene, false, ...landParts);
+    // ----- rolling hills, ponds, clouds -----
+    makeHills(scene);
+    makeClouds(scene);
 
     // ----- streams + bridges -----
     const streams = level.streams || (level.stream ? [level.stream] : []);
@@ -244,7 +182,7 @@ startGame({
     bridges.forEach(([bx, bz]) => waterParts.push([BOX, 0x9a6a3a, bx, .12, bz, 5, .2, 7], [BOX, 0x7a5230, bx - 2.4, .5, bz, .2, .8, 7], [BOX, 0x7a5230, bx + 2.4, .5, bz, .2, .8, 7]));
     if (waterParts.length) blob(scene, false, ...waterParts);
 
-    // ----- mud patches: brown flat discs with bubbly spheres, slow the tractor to 30% -----
+    // ----- mud patches: brown flat discs with bubbly spheres, slow the truck -----
     const mudBubbles = [];
     const mudDiscParts = (level.mud || []).map(([mx, mz, mr]) => [CYL, 0x6a4526, mx, .07, mz, mr, .14, mr]);
     if (mudDiscParts.length) blob(scene, false, ...mudDiscParts);
@@ -256,18 +194,8 @@ startGame({
       }
     });
 
-    // ----- dairy (start): white barn with big milk bottle on the roof, off to the side of the road -----
-    const dairy = new THREE.Group();
-    const [dx0, dz0] = level.dairy; dairy.position.set(dx0 - d0.y * 11, 0, dz0 + d0.x * 11); scene.add(dairy);
-    blob(dairy, true,
-      [BOX, 0xf5f5f0, 0, 2, -4, 8, 4, 6],
-      [CONE, 0xdd4444, 0, 5, -4, 6.4, 2.4, 5, 0, Math.PI / 4, 0], // roof
-      [BOX, 0x885522, 0, 1.4, -1, 2.2, 2.8, .3]); // door
-    const roofBottle = makeItem('milk'); roofBottle.scale.setScalar(2.2);
-    roofBottle.position.set(0, 6.2, -4); dairy.add(roofBottle);
-    const dairyRing = new THREE.Mesh(TOR, mat(0xffffff));
-    dairyRing.rotation.x = -Math.PI / 2; dairyRing.position.set(dairy.position.x + 3, .3, dairy.position.z + 3);
-    dairyRing.scale.setScalar(1.6); scene.add(dairyRing);
+    // ----- dairy (start): red barn with X-trim doors + grey silos, off to the side -----
+    const { ring: dairyRing } = makeBarn(scene, level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14);
 
     // ----- houses with order bubbles -----
     const HOUSE_COLORS = [0xff8844, 0x66aaff, 0xffcc44, 0xcc77ee, 0x55ddaa, 0xff6688, 0x88dd33];
@@ -292,12 +220,12 @@ startGame({
         g.add(f); family.push(f);
       });
       // ring in front of the house
-      const ringDir = new THREE.Vector2(-h.pos[0] - dx0, -h.pos[1] - dz0); // roughly toward dairy
+      const ringDir = new THREE.Vector2(-h.pos[0] - level.dairy[0], -h.pos[1] - level.dairy[1]);
       ringDir.normalize();
       const ringPos = new THREE.Vector3(h.pos[0] + ringDir.x * 5.5, .3, h.pos[1] + ringDir.y * 5.5);
       const ring = new THREE.Mesh(TOR, mat(0xffee33));
       ring.rotation.x = -Math.PI / 2; ring.position.copy(ringPos); ring.scale.setScalar(1.7); scene.add(ring);
-      // floating order bubble: white rounded panel with the item inside, 1.5x so it reads from high up
+      // floating order bubble: white rounded panel with the item inside
       const bubble = new THREE.Group(); bubble.position.set(h.pos[0], 8.5, h.pos[1]); bubble.scale.setScalar(1.5); scene.add(bubble);
       const puffs = blob(bubble, false,
         [SPH, 0xffffff, 0, 0, 0, 1.8, 1.4, .9], [SPH, 0xffffff, -1.3, -.3, 0, 1, 1, 1], [SPH, 0xffffff, 1.3, -.3, 0, 1, 1, 1]);
@@ -309,31 +237,13 @@ startGame({
       return { g, ring, ringPos, bubble, puffs, orderMeshes, orders: h.orders.slice(), remaining: h.orders.length, family, done: false, jump: 0, hearts: 0, heartT: 0, px: h.pos[0], pz: h.pos[1] };
     });
 
-    // ----- tractor with trailer: starts on the road 6 units in front of the dairy, facing along it -----
-    const tractor = new THREE.Group();
-    tractor.position.set(level.road[0][0] + d0.x * 6, 0, level.road[0][1] + d0.y * 6);
-    tractor.scale.setScalar(1.3); scene.add(tractor);
-    blob(tractor, true, // body + hood (front is -Z), cab & windows, exhaust pipe — one merged mesh
-      [BOX, 0xdd3333, 0, .75, -.5, 1.5, .9, 2.8],
-      [BOX, 0xdd3333, 0, .9, 1.1, 1.6, .9, 1.4],
-      [BOX, 0xdd3333, 0, 1.75, 1.1, 1.4, 1.2, 1.3],
-      [BOX, 0x9fd8ff, 0, 1.85, .42, 1.1, .7, .1],
-      [BOX, 0x9fd8ff, 0, 1.85, 1.78, 1.1, .7, .1],
-      [CYL, 0x555555, .5, 1.7, -1.3, .1, 1.1, .1]);
-    const wheels = [];
-    [[-1.0, 1.0, .7], [1.0, 1.0, .7]].forEach(([wx, wz, r]) => {
-      const w = put(tractor, CYL, 0x222222, wx, r, wz, r, .45, r); w.rotation.z = Math.PI / 2; w.castShadow = true; wheels.push({ w, r });
-    });
-    [[-.85, -1.1, .45], [.85, -1.1, .45]].forEach(([wx, wz, r]) => {
-      const w = put(tractor, CYL, 0x222222, wx, r, wz, r, .4, r); w.rotation.z = Math.PI / 2; w.castShadow = true; wheels.push({ w, r });
-    });
-    // trailer behind (bed + wheels merged, they don't turn)
-    const trailer = new THREE.Group(); trailer.position.set(0, 0, 2.7); tractor.add(trailer);
-    blob(trailer, false,
-      [BOX, 0x88aa44, 0, .5, 0, 1.8, .3, 2.4],
-      [CYL, 0x222222, -.9, .4, 0, .4, .2, .4, 0, 0, Math.PI / 2],
-      [CYL, 0x222222, .9, .4, 0, .4, .2, .4, 0, 0, Math.PI / 2]);
-    // crates on trailer (collected up front, delivered from here): box + icon in one mesh each
+    // ----- milk truck: starts on the road 6 units in front of the dairy, facing along it -----
+    const truckObj = makeTruck();
+    const truck = truckObj.group;
+    truck.position.set(level.road[0][0] + d0.x * 6, 0, level.road[0][1] + d0.y * 6);
+    truck.scale.setScalar(1.3); scene.add(truck);
+    const wheels = truckObj.wheels;
+    // crates on the bed (collected up front, delivered from there): box + icon in one mesh each
     const allItems = houses.flatMap(h => h.orders);
     const crates = allItems.map((t, i) => {
       const iconM = M4(0, .7, 0, .45, .45, .45);
@@ -341,48 +251,26 @@ startGame({
         { geo: BOX, color: CRATE_COLORS[t], mat: M4(0, .35, 0, .8) },
         ...itemParts(t).map(([g, col, x, y, z, sx, sy, sz]) => ({ geo: g, color: col, mat: iconM.clone().multiply(M4(x, y, z, sx, sy, sz)) })),
       ]);
+      c.scale.setScalar(.5);
       const col = i % 2, row = Math.floor(i / 2);
-      c.position.set(col ? .45 : -.45, .65, -.8 + row * .8);
-      trailer.add(c); return { type: t, mesh: c, row };
+      c.position.set(col ? .5 : -.5, row >= 2 ? .42 : .02, .1 - (row % 2) * .6);
+      truckObj.bed.add(c); return { type: t, mesh: c, row };
     });
 
-    // ----- fence posts along parts of the road: ONE InstancedMesh for all posts -----
-    const fencePos = [];
-    for (let i = 0; i < road.length - 1; i += 1) {
-      const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
-      (level.narrow ? [3.0, -3.0] : [3.4]).forEach(s => {
-        const nx = -dz / len * s, nz = dx / len * s;
-        const n = Math.floor(len / (level.narrow ? 2 : 3));
-        for (let k = 0; k <= n; k++) fencePos.push([x1 + dx * (k / n) + nx, z1 + dz * (k / n) + nz]);
-      });
-    }
-    const fenceIM = new THREE.InstancedMesh(BOX, mat(0xffffff), fencePos.length);
-    fencePos.forEach(([px, pz], i) => {
-      dum.position.set(px, .5, pz); dum.rotation.set(0, 0, 0); dum.scale.set(.18, 1, .18); dum.updateMatrix();
-      fenceIM.setMatrixAt(i, dum.matrix);
-    });
-    scene.add(fenceIM);
+    // ----- wooden rail fences along the road -----
+    makeFences(scene, road, level.narrow);
 
-    // ----- trees (one InstancedMesh for trunks, one for crowns) & hay bales (one) -----
+    // ----- cauliflower trees & hay bales -----
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const nearRoad = (x, z) => road.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 6) ||
       houses.some(h => Math.hypot(x - h.px, z - h.pz) < 9);
     const treePos = [], balePos = [];
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 20; i++) {
       const x = (rnd() - .5) * 90, z = -rnd() * 80 + 10;
       if (nearRoad(x, z)) continue;
       treePos.push([x, z]);
     }
-    const trunkIM = new THREE.InstancedMesh(CYL, mat(0x8a6238), treePos.length);
-    const crownIM = new THREE.InstancedMesh(SPH, mat(0x3faa44), treePos.length);
-    treePos.forEach(([x, z], i) => {
-      dum.rotation.set(0, 0, 0);
-      dum.position.set(x, 1, z); dum.scale.set(.35, 2, .35); dum.updateMatrix(); trunkIM.setMatrixAt(i, dum.matrix);
-      dum.position.set(x, 2.8, z); dum.scale.set(1.6, 1.8, 1.6); dum.updateMatrix(); crownIM.setMatrixAt(i, dum.matrix);
-    });
-    trunkIM.castShadow = crownIM.castShadow = true; // only tractor, houses & trees cast shadows
-    scene.add(trunkIM, crownIM);
+    makeTrees(scene, treePos, rnd);
     for (let i = 0; i < 8; i++) {
       const x = (rnd() - .5) * 70, z = -rnd() * 70;
       if (nearRoad(x, z)) continue;
@@ -395,7 +283,9 @@ startGame({
     });
     scene.add(baleIM);
 
-    // ----- puddles on the grass: one merged mesh -----
+    // ----- rocks, pebbles, puddles -----
+    makeRocks(scene, rnd, nearRoad);
+    makePebbles(scene, road, rnd, dum);
     const puddles = [];
     const puddleParts = [];
     for (let i = 0; i < 6; i++) {
@@ -415,26 +305,14 @@ startGame({
       return { mesh: s, home: new THREE.Vector2(x, z), dir: Math.random() * Math.PI * 2, timer: Math.random() * 2, bounce: 0, hop: 0 };
     });
 
-    // ----- black & white cows standing in the fields (2–4 per level): one merged mesh each -----
-    const COW_PARTS = [
-      [BOX, 0xf5f5f5, 0, 1.1, 0, 1.1, .9, 1.7], // body
-      [BOX, 0x222222, 0, 1.2, .35, 1.14, .55, .6], // spot on the back
-      [BOX, 0x222222, 0, .95, -.55, 1.14, .5, .5], // spot on the side
-      [BOX, 0xf5f5f5, 0, 1.55, -1.15, .6, .55, .6], // head
-      [BOX, 0xff99aa, 0, 1.4, -1.5, .42, .26, .14], // pink nose
-      [BOX, 0x222222, -.36, 1.75, -1.15, .16, .3, .16], // ear
-      [BOX, 0x222222, .36, 1.75, -1.15, .16, .3, .16], // ear
-      [BOX, 0xffaacc, 0, .6, .7, .4, .25, .4], // udder
-      ...[[-.4, .55], [.4, .55], [-.4, -.6], [.4, -.6]].map(([lx, lz]) => [BOX, 0x333333, lx, .35, lz, .18, .7, .18]),
-      [BOX, 0x333333, 0, 1.2, .95, .08, .5, .08], // tail
-    ];
+    // ----- picture-style cows standing in the fields (2–4 per level) -----
     const cows = [];
     const cowCount = 2 + (index % 3);
     let cowTries = 0;
     while (cows.length < cowCount && cowTries++ < 80) {
       const x = (rnd() - .5) * 70, z = -rnd() * 80 + 5;
       if (nearRoad(x, z)) continue;
-      const g = blob(scene, false, ...COW_PARTS); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2;
+      const g = makeCow(); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2; scene.add(g);
       cows.push({ mesh: g, jump: 0, spin: 0, baseRot: g.rotation.y });
     }
 
@@ -448,8 +326,8 @@ startGame({
     scene.add(chicken);
     blob(chicken, false, // golden body, head, beak & comb in one draw call
       [SPH, 0xffc820, 0, .5, 0, .4, .45, .5], [SPH, 0xffc820, 0, .95, -.3, .22],
-      [CONE, 0xff8820, 0, .95, -.55, .09, .25, .09, -Math.PI / 2, 0, 0],
-      [CONE, 0xff5533, 0, 1.22, -.3, .09, .22, .09]);
+      [CONE12, 0xff8820, 0, .95, -.55, .09, .25, .09, -Math.PI / 2, 0, 0],
+      [CONE12, 0xff5533, 0, 1.22, -.3, .09, .22, .09]);
     const wingL = put(chicken, BOX, 0xffee44, -.44, .55, 0, .12, .32, .42);
     const wingR = put(chicken, BOX, 0xffee44, .44, .55, 0, .12, .32, .42);
     const chickenState = { found: false, t: 0, egg: false };
@@ -463,7 +341,7 @@ startGame({
         const d = new THREE.Group();
         blob(d, false, // body, head & beak in one draw call
           [SPH, 0xffdd44, 0, .35, 0, .35, .3, .45], [SPH, 0xffdd44, 0, .72, -.25, .2],
-          [CONE, 0xff8820, 0, .7, -.48, .08, .2, .08, -Math.PI / 2, 0, 0]);
+          [CONE12, 0xff8820, 0, .7, -.48, .08, .2, .08, -Math.PI / 2, 0, 0]);
         const w1 = put(d, BOX, 0xf0c830, -.37, .4, 0, .12, .26, .36);
         const w2 = put(d, BOX, 0xf0c830, .37, .4, 0, .12, .26, .36);
         d.rotation.y = Math.atan2(grp.bx - grp.ax, grp.bz - grp.az); // face along the crossing
@@ -473,15 +351,78 @@ startGame({
       return grp;
     });
 
-    // ----- bouncing arrow over the next house -----
-    const arrow = new THREE.Group(); scene.add(arrow);
-    blob(arrow, false,
-      [CONE, 0xff3355, 0, .6, 0, .5, 1, .5, Math.PI, 0, 0],
-      [BOX, 0xff3355, 0, 1.3, 0, .35, .8, .35]);
+    // ----- golden map-pin over the next house + chevrons on the road -----
+    const pin = makePin(); scene.add(pin);
+    const chev = makeChevrons(scene);
+    const path = roadPath(road);
 
-    // ----- smoke puffs -----
-    const smoke = [];
-    let smokeT = 0;
+    // ----- yellow buttercup flowers -----
+    makeFlowers(scene, rnd, nearRoad);
+
+    // ----- state -----
+    let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
+    const flying = []; // items in flight: {mesh, from, to, t, house}
+    const hearts = []; // little red hearts floating up from delivered houses
+    const puffs = []; // dust puffs behind the wheels
+    const DUSTMAT = new THREE.MeshStandardMaterial({ color: 0xe9d6b2, transparent: true, opacity: .7, roughness: 1 });
+    let puffT = 0;
+    const nextHouse = () => houses.find(h => !h.done);
+    let hud = '';
+
+    // low chase camera behind the truck, looking ahead down the road
+    const camDesired = new THREE.Vector3(), lookPt = new THREE.Vector3();
+    function chase() {
+      const fx = -Math.sin(heading), fz = -Math.cos(heading);
+      camDesired.set(truck.position.x - fx * 9, truck.position.y + 4.5, truck.position.z - fz * 9);
+      api.camera.position.lerp(camDesired, .06);
+      lookPt.set(truck.position.x + fx * 6, 1, truck.position.z + fz * 6);
+      api.camera.lookAt(lookPt);
+    }
+    // place the camera right away so the first frame is already behind the truck
+    {
+      const fx = -Math.sin(heading), fz = -Math.cos(heading);
+      api.camera.position.set(truck.position.x - fx * 9, 4.5, truck.position.z - fz * 9);
+      api.camera.lookAt(truck.position.x + fx * 6, 1, truck.position.z + fz * 6);
+    }
+
+    // how much of a point is on road? (returns true near any road segment)
+    const onRoad = (x, z) => {
+      for (let i = 0; i < road.length - 1; i++) {
+        const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+        const dx = x2 - x1, dz = z2 - z1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < 2.6) return true;
+      }
+      return false;
+    };
+    const inPuddle = (x, z) => puddles.some(p => Math.hypot(x - p.x, z - p.z) < p.r);
+    const inMud = (x, z) => (level.mud || []).some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr);
+
+    // delivery: hop the crate in an arc to the house bubble
+    function deliver(house) {
+      const want = house.orders[0];
+      const idx = Math.max(0, remaining.findIndex(c => c.type === want));
+      const [item] = remaining.splice(idx, 1);
+      truckObj.bed.remove(item.mesh); scene.add(item.mesh);
+      item.mesh.position.copy(truckObj.bed.localToWorld(new THREE.Vector3(0, .5, 0)));
+      flying.push({ mesh: item.mesh, from: item.mesh.position.clone(), to: new THREE.Vector3(house.px, 6, house.pz), t: 0, house });
+      house.remaining--;
+      house.orders = house.orders.slice(0, house.remaining);
+      house.bubble.children.slice().forEach(o => { if (o !== house.puffs) house.bubble.remove(o); }); // drop old item meshes, keep the puffs
+      house.orders.forEach((t, j) => {
+        const it = makeItem(t); it.scale.setScalar(.8);
+        it.position.x = (j - (house.orders.length - 1) / 2) * 1.3;
+        house.bubble.add(it);
+      });
+      house.jump = 1;
+      house.hearts = 5; house.heartT = 0; // family keeps waving & hearts float up for a few seconds
+      api.sfx('pick');
+      api.burst(house.ringPos.clone().setY(1), [0xffcc00, 0xff8844, 0xffffff], 24);
+      if (mooCd <= 0) { moo(); mooCd = 1; }
+      hud = remaining.map(c => EMOJI[c.type]).join('');
+      api.setHud(hud);
+      if (!remaining.length) api.win();
+    }
 
     // ----- sounds -----
     let mooCd = 0, baaCd = 0;
@@ -493,6 +434,7 @@ startGame({
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .6);
     };
     const flap = () => api.melody([900, 1200], .05, 'square');
+    api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
     api.onTap((ray) => { // tap: cows moo & spin, sheep hop, everything else goes "flap"
       const cowHit = ray.intersectObjects(cows.map(c => c.mesh), true)[0];
       if (cowHit) {
@@ -513,108 +455,45 @@ startGame({
       flap(); api.sfx('tap');
     });
 
-    // ----- flowers: one InstancedMesh of tiny colored spheres in patches -----
-    const flowerMat = new THREE.MeshStandardMaterial({ roughness: .8 });
-    const flowers = new THREE.InstancedMesh(SPH, flowerMat, 120);
-    const dummy = new THREE.Object3D(), FLOWER_C = [0xff6688, 0xffcc33, 0xff8833, 0xffffff, 0xcc66ff];
-    let fi = 0;
-    for (let p = 0; p < 12 && fi < 120; p++) {
-      const x = (rnd() - .5) * 80, z = -rnd() * 75 + 8;
-      if (nearRoad(x, z)) continue;
-      for (let k = 0; k < 10 && fi < 120; k++, fi++) {
-        dummy.position.set(x + (rnd() - .5) * 3.5, .18, z + (rnd() - .5) * 3.5);
-        dummy.scale.setScalar(.14 + rnd() * .1); dummy.updateMatrix();
-        flowers.setMatrixAt(fi, dummy.matrix);
-        flowers.setColorAt(fi, new THREE.Color(FLOWER_C[(rnd() * FLOWER_C.length) | 0]));
-      }
-    }
-    flowers.count = fi; flowers.instanceMatrix.needsUpdate = true;
-    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
-    scene.add(flowers);
-
-    // ----- state -----
-    let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
-    const flying = []; // items in flight: {mesh, from, to, t, house}
-    const hearts = []; // little red hearts floating up from delivered houses
-    const nextHouse = () => houses.find(h => !h.done);
-    let hud = '';
-
-    // how much of a point is on road? (returns true near any road segment)
-    const onRoad = (x, z) => {
-      for (let i = 0; i < road.length - 1; i++) {
-        const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-        const dx = x2 - x1, dz = z2 - z1;
-        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
-        if (Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < 2.6) return true;
-      }
-      return false;
-    };
-    const inPuddle = (x, z) => puddles.some(p => Math.hypot(x - p.x, z - p.z) < p.r);
-    const inMud = (x, z) => (level.mud || []).some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr);
-
-    // delivery: hop the crate in an arc to the house bubble
-    function deliver(house) {
-      const want = house.orders[0];
-      const idx = Math.max(0, remaining.findIndex(c => c.type === want));
-      const [item] = remaining.splice(idx, 1);
-      trailer.remove(item.mesh); scene.add(item.mesh);
-      item.mesh.position.copy(trailer.localToWorld(new THREE.Vector3(0, 1, 0)));
-      flying.push({ mesh: item.mesh, from: item.mesh.position.clone(), to: new THREE.Vector3(house.px, 6, house.pz), t: 0, house });
-      house.remaining--;
-      house.orders = house.orders.slice(0, house.remaining);
-      house.bubble.children.slice().forEach(o => { if (o !== house.puffs) house.bubble.remove(o); }); // drop old item meshes, keep the puffs
-      house.orders.forEach((t, j) => {
-        const it = makeItem(t); it.scale.setScalar(.8);
-        it.position.x = (j - (house.orders.length - 1) / 2) * 1.3;
-        house.bubble.add(it);
-      });
-      house.jump = 1;
-      house.hearts = 5; house.heartT = 0; // family keeps waving & hearts float up for a few seconds
-      api.sfx('pick');
-      api.burst(house.ringPos.clone().setY(1), [0xffcc00, 0xff8844, 0xffffff], 24);
-      if (mooCd <= 0) { moo(); mooCd = 1; }
-      hud = remaining.map(c => EMOJI[c.type]).join('');
-      api.setHud(hud);
-      if (!remaining.length) api.win();
-    }
-
-    api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
-    api.follow(tractor, new THREE.Vector3(0, 18, 14), .06);
-
     return {
       update(dt, input) {
         // HUD: one emoji per item still to deliver — set every frame so it's never empty
         api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
-        // --- driving: joystick direction is a world direction relative to camera ---
+        // --- driving: joystick is camera-relative (up = drive straight ahead) ---
         const mag = Math.hypot(input.x, input.y);
         if (mag > .05) {
-          const target = Math.atan2(-input.x, input.y); // tractor forward is -Z
+          const fx = -Math.sin(heading), fz = -Math.cos(heading); // truck forward
+          const wx = fx * input.y + Math.cos(heading) * input.x; // wanted world direction
+          const wz = fz * input.y - Math.sin(heading) * input.x;
+          const target = Math.atan2(-wx, -wz);
           let d = target - heading;
           while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-          heading += Math.max(-4 * dt, Math.min(4 * dt, d));
-          let maxSpeed = 7;
-          if (!onRoad(tractor.position.x, tractor.position.z)) maxSpeed *= .5;
-          if (inPuddle(tractor.position.x, tractor.position.z)) { maxSpeed *= .6; if (Math.random() < dt * 8) api.burst(tractor.position.clone().setY(.3), 0x8a6a40, 4); }
-          if (inMud(tractor.position.x, tractor.position.z)) { maxSpeed *= .3; if (Math.random() < dt * 8) api.burst(tractor.position.clone().setY(.3), 0x6a4526, 4); }
+          heading += Math.max(-5 * dt, Math.min(5 * dt, d));
+          let maxSpeed = 9.5;
+          if (!onRoad(truck.position.x, truck.position.z)) maxSpeed *= .62;
+          if (inPuddle(truck.position.x, truck.position.z)) { maxSpeed *= .7; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x8a6a40, 4); }
+          if (inMud(truck.position.x, truck.position.z)) { maxSpeed *= .45; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x6a4526, 4); }
           speed += (maxSpeed - speed) * Math.min(1, dt * 4);
         } else speed *= Math.max(0, 1 - dt * 5);
-        tractor.position.x -= Math.sin(heading) * speed * dt;
-        tractor.position.z -= Math.cos(heading) * speed * dt;
-        tractor.rotation.y = heading;
-        tractor.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0); // suspension bounce while driving
+        truck.position.x -= Math.sin(heading) * speed * dt;
+        truck.position.z -= Math.cos(heading) * speed * dt;
+        truck.rotation.y = heading;
+        truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0); // suspension bounce
         wheels.forEach(({ w, r }) => { w.rotation.x -= speed * dt / r; });
 
-        // exhaust smoke
-        smokeT -= dt;
-        if (smokeT <= 0 && speed > .5) {
-          smokeT = .3;
-          const p = put(scene, SPH, 0xdddddd, 0, 0, 0, .2); p.castShadow = false;
-          p.position.copy(tractor.localToWorld(new THREE.Vector3(.5, 2.35, -1.3)));
-          smoke.push({ mesh: p, life: 1 });
+        // dust puffs behind the wheels while driving
+        puffT -= dt;
+        if (puffT <= 0 && speed > 1.5) {
+          puffT = .13;
+          const m = put(scene, SPH, DUSTMAT, 0, 0, 0, .2);
+          m.position.copy(truck.localToWorld(new THREE.Vector3(Math.random() < .5 ? -1.05 : 1.05, .25, 1.5)));
+          puffs.push({ mesh: m, life: 1 });
         }
-        for (let i = smoke.length - 1; i >= 0; i--) {
-          const s = smoke[i]; s.life -= dt * 1.5; s.mesh.position.y += dt * 2; s.mesh.scale.setScalar(Math.max(.05, s.life) * .25);
-          if (s.life <= 0) { scene.remove(s.mesh); smoke.splice(i, 1); }
+        for (let i = puffs.length - 1; i >= 0; i--) {
+          const s = puffs[i]; s.life -= dt * 1.3;
+          s.mesh.position.y += dt * .7;
+          s.mesh.scale.setScalar(Math.max(.05, .15 + (1 - s.life) * .55));
+          if (s.life <= 0) { scene.remove(s.mesh); puffs.splice(i, 1); }
         }
 
         // mud bubbles pulse
@@ -632,7 +511,7 @@ startGame({
         houses.forEach(h => {
           h.bubble.position.y = 8.5 + Math.sin(api.time * 2 + h.px) * .4;
           h.ring.rotation.z = api.time;
-          if (!h.done && h === nh && Math.hypot(tractor.position.x - h.ringPos.x, tractor.position.z - h.ringPos.z) < 2.6) {
+          if (!h.done && h === nh && Math.hypot(truck.position.x - h.ringPos.x, truck.position.z - h.ringPos.z) < 2.6) {
             h.done = true;
             deliver(h);
           }
@@ -663,12 +542,31 @@ startGame({
           if (f.t >= 1) { scene.remove(f.mesh); flying.splice(i, 1); }
         }
 
-        // --- arrow over next house ---
+        // --- golden map-pin above the next house: bobs & faces the camera ---
         if (nh) {
-          arrow.visible = true;
-          arrow.position.set(nh.px, 9.5 + Math.abs(Math.sin(api.time * 4)) * .8, nh.pz);
-          arrow.rotation.y += dt * 2;
-        } else arrow.visible = false;
+          pin.visible = true;
+          pin.position.set(nh.px, 11 + Math.sin(api.time * 2.5) * .4, nh.pz);
+          pin.rotation.y = Math.atan2(api.camera.position.x - nh.px, api.camera.position.z - nh.pz);
+        } else pin.visible = false;
+
+        // --- yellow chevrons on the road ahead, pointing toward the next house ---
+        if (nh) {
+          chev.visible = true;
+          const sT = path.project(truck.position.x, truck.position.z);
+          for (let i = 0; i < 3; i++) {
+            const s = sT + 4 + i * 3.2;
+            if (s > path.total - 3) { dum.scale.setScalar(0); }
+            else {
+              const p = path.at(s), q = path.at(s + .8);
+              dum.rotation.set(0, Math.atan2(-(q.x - p.x), -(q.z - p.z)), 0);
+              dum.position.set(p.x, .18, p.z);
+              const k = 1 + Math.sin(api.time * 5 - i * 1.2) * .12;
+              dum.scale.set(k, 1, k);
+            }
+            dum.updateMatrix(); chev.setMatrixAt(i, dum.matrix);
+          }
+          chev.instanceMatrix.needsUpdate = true;
+        } else chev.visible = false;
 
         // --- dairy ring pulse ---
         dairyRing.rotation.z = api.time * .5;
@@ -692,8 +590,8 @@ startGame({
           s.mesh.position.y = Math.abs(Math.sin(api.time * 6 + s.home.x)) * .08;
           if (s.hop > 0) { s.hop -= dt; s.mesh.position.y = Math.max(s.mesh.position.y, Math.abs(Math.sin(api.time * 12)) * .7); }
           // bump!
-          if (tractor.position.distanceTo(d) < 1.6 && api.hit()) {
-            s.bounce = .6; s.dir = Math.atan2(d.x - tractor.position.x, d.z - tractor.position.z);
+          if (truck.position.distanceTo(d) < 1.6 && api.hit()) {
+            s.bounce = .6; s.dir = Math.atan2(d.x - truck.position.x, d.z - truck.position.z);
             if (baaCd <= 0) { // "baa": descending two-tone
               const ac = api.audio;
               if (ac) { const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
@@ -714,7 +612,7 @@ startGame({
         });
 
         // --- golden chicken easter egg: flaps into the air, lays a rainbow egg ---
-        if (!chickenState.found && tractor.position.distanceTo(chicken.position) < 2.2) {
+        if (!chickenState.found && truck.position.distanceTo(chicken.position) < 2.2) {
           chickenState.found = true; chickenState.t = 0;
           api.sfx('whoosh');
           api.burst(chicken.position.clone().setY(1), 0xffd700, 20);
@@ -747,7 +645,7 @@ startGame({
               u.w1.rotation.z = Math.sin(api.time * 30) * .9; u.w2.rotation.z = -Math.sin(api.time * 30) * .9;
               u.mesh.position.y += Math.abs(Math.sin(api.time * 18)) * .4;
             } else { u.w1.rotation.z = 0; u.w2.rotation.z = 0; }
-            if (u.quack <= 0 && tractor.position.distanceTo(u.mesh.position) < 1.5 && api.hit()) {
+            if (u.quack <= 0 && truck.position.distanceTo(u.mesh.position) < 1.5 && api.hit()) {
               u.quack = 1;
               api.melody([440, 330], .07, 'square'); // quack!
               api.burst(u.mesh.position.clone().setY(.8), 0xffdd44, 10);
@@ -760,18 +658,24 @@ startGame({
           api.melody([392, 330], .15, 'square');
           if (mooCd <= 0) { moo(); mooCd = .8; }
           flap();
-          api.burst(tractor.position.clone().setY(2.5), 0xffee66, 8);
-          cows.forEach(c => { if (tractor.position.distanceTo(c.mesh.position) < 7) { c.jump = 1; if (mooCd <= 0) { moo(); mooCd = .8; } } });
-          sheep.forEach(s => { if (tractor.position.distanceTo(s.mesh.position) < 7) s.hop = .8; });
+          api.burst(truck.position.clone().setY(2.5), 0xffee66, 8);
+          cows.forEach(c => { if (truck.position.distanceTo(c.mesh.position) < 7) { c.jump = 1; if (mooCd <= 0) { moo(); mooCd = .8; } } });
+          sheep.forEach(s => { if (truck.position.distanceTo(s.mesh.position) < 7) s.hop = .8; });
         }
 
-        api.follow(tractor, new THREE.Vector3(0, 18, 14), .06);
+        chase();
       },
       autoplay() {
-        // steer straight at the next house's ring
+        // steer toward the next house's ring; input is camera-relative, so
+        // convert the world direction into the truck's frame (up = straight ahead)
         const nh = nextHouse(); if (!nh) return { x: 0, y: 0, action: false };
-        const dx = nh.ringPos.x - tractor.position.x, dz = nh.ringPos.z - tractor.position.z, l = Math.hypot(dx, dz) || 1;
-        return { x: dx / l, y: -dz / l, action: false };
+        let dx = nh.ringPos.x - truck.position.x, dz = nh.ringPos.z - truck.position.z;
+        const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        return {
+          x: dx * Math.cos(heading) - dz * Math.sin(heading),
+          y: -dx * Math.sin(heading) - dz * Math.cos(heading),
+          action: false,
+        };
       },
     };
   },
