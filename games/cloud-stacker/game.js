@@ -4,9 +4,8 @@ import { startGame, THREE } from '../../shared/engine.js';
 const BH = 0.6;              // block height
 const R = 3;                 // buildable cell radius (baseplate radius ~4)
 const cellOk = (x, z) => Math.abs(x) <= R && Math.abs(z) <= R && x * x + z * z <= 10;
-const GHOST_HOVER = 1.8;     // ghost floats above the figure's head (no overlap)
 
-const PASTELS = [0xff9aa2, 0xffc7a0, 0xfff3a0, 0xb8f0a8, 0x9ad8ff, 0xc7b3ff, 0xffb3e6, 0x9ff0e0];
+const CANDY = [0xff6b9a, 0x4fc3f7, 0xffd54f, 0x81c784, 0xba68c8, 0xff8a65];
 const PENTA = [261.63, 293.66, 329.63, 392.0, 440.0];   // C major pentatonic
 const RAINBOW = [0xff4466, 0xffcc00, 0x44ddff, 0x66ff66, 0xcc99ff, 0xff8833];
 const GOLDS = [0xffd23f, 0xffe98a, 0xfff7c0];
@@ -32,25 +31,61 @@ const sphGeo = new THREE.SphereGeometry(1, 12, 10);
 const sparkleCone = new THREE.ConeGeometry(0.26, 0.5, 4);
 const matCache = new Map();
 const mat = (hex) => {
-  if (!matCache.has(hex)) matCache.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55 }));
+  if (!matCache.has(hex)) matCache.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.35, metalness: 0 }));
   return matCache.get(hex);
 };
 
 function makeBlock(color, ghost = false) {
   const g = new THREE.Group();
   const m = ghost
-    ? new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.45, emissive: color, emissiveIntensity: 0.6, roughness: 0.3 })
+    ? new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.2, depthWrite: false })
     : mat(color);
   const box = new THREE.Mesh(boxGeo, m); box.castShadow = !ghost; g.add(box);
   for (const [sx, sz] of [[-0.25, -0.25], [0.25, 0.25]]) {
     const s = new THREE.Mesh(studGeo, m); s.position.set(sx, BH / 2 + 0.08, sz); g.add(s);
   }
+  if (ghost) {
+    // soft pulsing outline so the landing spot is crystal clear
+    const em = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 });
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), em);
+    e.scale.setScalar(1.1);
+    g.add(e);
+    g.userData.edge = em;
+  }
   return g;
 }
 
+// every 7th block is a little special: flower / window / tiny tree
+function addSpecialDecor(g, kind) {
+  if (kind === 0) {                                  // flower block
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 6), mat(0x4caf50));
+    stem.position.y = BH / 2 + 0.15; g.add(stem);
+    const pm = mat(0xff6b9a);
+    for (let i = 0; i < 5; i++) {
+      const p = new THREE.Mesh(sphGeo, pm); p.scale.setScalar(0.07);
+      const a = i * Math.PI * 2 / 5;
+      p.position.set(Math.cos(a) * 0.1, BH / 2 + 0.32, Math.sin(a) * 0.1); g.add(p);
+    }
+    const c = new THREE.Mesh(sphGeo, mat(0xffd54f)); c.scale.setScalar(0.08);
+    c.position.y = BH / 2 + 0.32; g.add(c);
+  } else if (kind === 1) {                           // window block
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x9ad8ff, emissive: 0x4fc3f7, emissiveIntensity: 0.4, roughness: 0.2 }));
+    w.position.set(0, 0.02, 0.49); g.add(w);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.12), mat(0xffffff));
+    sill.position.set(0, -0.22, 0.49); g.add(sill);
+  } else {                                           // tiny tree block
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.18, 6), mat(0x8a5a2b));
+    trunk.position.y = BH / 2 + 0.09; g.add(trunk);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.42, 8), mat(0x2e9e4f));
+    cone.position.y = BH / 2 + 0.38; g.add(cone);
+  }
+}
+
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35 });
 function makeCloud(scale = 1) {
   const g = new THREE.Group();
-  const m = mat(0xffffff);
+  const m = cloudMat;
   const puffs = [[0, 0, 0, 1], [0.9, -0.1, 0.2, 0.75], [-0.9, -0.15, -0.1, 0.7], [0.4, 0.35, -0.3, 0.6], [-0.4, 0.3, 0.35, 0.55]];
   for (const [x, y, z, s] of puffs) {
     const p = new THREE.Mesh(sphGeo, m);
@@ -62,8 +97,10 @@ function makeCloud(scale = 1) {
 
 function makeFigure() {
   const g = new THREE.Group();
-  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 10), mat(0x5a7bd8));
-  legs.position.y = 0.25; g.add(legs);
+  const legGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.5, 10);
+  legGeo.translate(0, -0.25, 0);                      // pivot at the hip so it can swing
+  const legs = new THREE.Mesh(legGeo, mat(0x5a7bd8));
+  legs.position.y = 0.5; g.add(legs);
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.34), mat(0xff7f66));
   body.position.y = 0.75; body.castShadow = true; g.add(body);
   const head = new THREE.Mesh(sphGeo, mat(0xffd9b3));
@@ -78,6 +115,34 @@ function makeFigure() {
   brim.position.y = 1.38; g.add(brim);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xffd23f));
   dome.position.y = 1.39; g.add(dome);
+  // arms: pivot at the shoulder (top of the cylinder) so they can wave / star-jump
+  const armGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.42, 8);
+  armGeo.translate(0, -0.21, 0);
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const a = new THREE.Mesh(armGeo, mat(0xff7f66));
+    a.position.set(0.3 * s, 0.95, 0);
+    a.rotation.z = s * 0.18;
+    g.add(a); arms.push(a);
+  }
+  g.userData = { arms, head, leg: legs };
+  return g;
+}
+
+// easter egg: a butterfly that visits the tower
+function makeButterfly() {
+  const g = new THREE.Group();
+  const hue = [0xff6b9a, 0x4fc3f7, 0xba68c8, 0xffd54f][Math.floor(Math.random() * 4)];
+  const wm = new THREE.MeshStandardMaterial({ color: hue, emissive: hue, emissiveIntensity: 0.3, side: THREE.DoubleSide });
+  const wingGeo = new THREE.PlaneGeometry(0.26, 0.34);
+  wingGeo.translate(0.13, 0, 0);                      // pivot at the body
+  const pL = new THREE.Group(); pL.add(new THREE.Mesh(wingGeo, wm));
+  const pR = new THREE.Group();
+  const wr = new THREE.Mesh(wingGeo, wm); wr.scale.x = -1; pR.add(wr);
+  g.add(pL, pR);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 6), mat(0x554466));
+  body.rotation.x = Math.PI / 2; g.add(body);
+  g.userData = { pL, pR };
   return g;
 }
 
@@ -117,12 +182,13 @@ function makeMoon() {
   const g = new THREE.Group();
   const m = new THREE.MeshStandardMaterial({ color: 0xfff9cf, emissive: 0xffe98a, emissiveIntensity: 0.9, roughness: 0.6 });
   const ball = new THREE.Mesh(sphGeo, m); ball.scale.setScalar(1.7); g.add(ball);
+  const eyes = [];
   for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(sphGeo, mat(0x665522)); e.scale.setScalar(0.16); e.position.set(0.55 * s, 0.4, 1.55); g.add(e);
+    const e = new THREE.Mesh(sphGeo, mat(0x665522)); e.scale.setScalar(0.16); e.position.set(0.55 * s, 0.4, 1.55); g.add(e); eyes.push(e);
   }
   const smile = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.1, 6, 14, Math.PI), mat(0xcc9933));
   smile.position.set(0, -0.25, 1.6); smile.rotation.z = Math.PI; g.add(smile);
-  g.userData.mat = m;
+  g.userData.mat = m; g.userData.eyes = eyes;
   return g;
 }
 
@@ -199,32 +265,32 @@ startGame({
     api.setStars(1);                             // sparkles decide the rating: min 1
 
     // ----- baseplate -----
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.3, 0.5, 32), mat(0x7ccf5a));
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.3, 0.5, 32), mat(0x5fd35f));
     plate.position.y = -0.25; plate.receiveShadow = true; scene.add(plate);
     const pStud = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 10);
     for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) {
       if (!cellOk(x, z) || (x === 0 && z === 0)) continue;
-      const s = new THREE.Mesh(pStud, mat(0x8fdb6c)); s.position.set(x, 0.08, z); scene.add(s);
+      const s = new THREE.Mesh(pStud, mat(0x7fe37f)); s.position.set(x, 0.08, z); scene.add(s);
     }
 
     // ----- columns / ghost -----
     const cols = new Map();               // "x,z" -> height
     const colH = (x, z) => cols.get(x + ',' + z) || 0;
     let ghost = { x: 0, z: 0 };
-    const palette = level.snow ? PASTELS.concat([0xffffff, 0xeef4ff, 0xffffff]) : PASTELS;
+    const palette = level.snow ? CANDY.concat([0xffffff, 0xeef4ff, 0xffffff]) : CANDY;
     let nextColor = palette[Math.floor(Math.random() * palette.length)];
     let ghostMesh = makeBlock(nextColor, true);
     scene.add(ghostMesh);
-    const ghostY = () => colH(ghost.x, ghost.z) * BH + BH / 2 + 0.02;
-    ghostMesh.position.set(ghost.x, ghostY() + GHOST_HOVER, ghost.z);
+    const ghostY = () => colH(ghost.x, ghost.z) * BH + BH / 2;
+    ghostMesh.position.set(ghost.x, ghostY(), ghost.z);
 
     // ----- goal: cloud + gift, smiling moon, bird nest, or rocket -----
     const goalBaseY = level.goal * BH + 1.7;
     const goalPos = new T.Vector3(level.gx, goalBaseY, level.gz);      // where the tower must reach
     const goalObjY = level.night ? 12 : goalBaseY;                     // night: moon hangs high in the backdrop
-    let goalObj, moonMat = null, chicks = [], rocketFlame = null;
+    let goalObj, moonMat = null, moonEyes = null, chicks = [], rocketFlame = null;
     if (level.night) {
-      goalObj = makeMoon(); moonMat = goalObj.userData.mat;
+      goalObj = makeMoon(); moonMat = goalObj.userData.mat; moonEyes = goalObj.userData.eyes;
       goalObj.position.set(5, 12, -18);
     } else if (level.nest) {
       goalObj = makeNest(); chicks = goalObj.userData.chicks;
@@ -253,6 +319,7 @@ startGame({
     figure.position.set(CORNER, 0, CORNER); scene.add(figure);
     let topCell = '0,0', topH = 0;
     let hop = null;                      // {from, to, t}
+    const figArms = figure.userData.arms, figHead = figure.userData.head, figLeg = figure.userData.leg;
 
     // ----- ambient life: drifting clouds + birds -----
     const drifters = [];
@@ -327,6 +394,11 @@ startGame({
     // ----- state -----
     const drops = [];
     let musicOn = false, repT = 0, won = false, winT = -1, elapsed = 0, winFx = null;
+    let placedCount = 0, lastPlace = 0;               // special blocks + idle timer
+    let danceT = -1, danceStar = false, danceY0 = 0, pendingStar = false;   // figure dance / star jump
+    let idleMode = -1, idleTime = 0;
+    let bfly = null, bflyNext = 9;                    // butterfly visitor
+    let shoot = null, winkT = -1;                     // night: shooting star + moon wink
 
     function startMusic() {
       const ac = api.audio; if (!ac || musicTimer) return;
@@ -344,15 +416,6 @@ startGame({
       softNote(ac, Math.min(f, 1568) * 2, 0.05, 0.02, 0.8);
     }
 
-    function recolorGhost() {
-      scene.remove(ghostMesh);
-      ghostMesh.traverse(o => o.material?.dispose?.());
-      nextColor = palette[Math.floor(Math.random() * palette.length)];
-      ghostMesh = makeBlock(nextColor, true);
-      ghostMesh.position.set(ghost.x, ghostY() + GHOST_HOVER, ghost.z);
-      scene.add(ghostMesh);
-    }
-
     function collectSparkle(s) {
       s.collected = true; s.flyT = 0;
       s.from = s.o.position.clone();
@@ -362,31 +425,61 @@ startGame({
       api.melody([659.25, 830.61, 987.77], 0.11);   // rising arpeggio
     }
 
+    function startDance(star) {
+      if (danceT >= 0) return;
+      danceT = 0; danceStar = star; danceY0 = figure.position.y;
+      api.melody([1174.66, 1760]);                    // two quick high notes: "yay!"
+    }
+
     function place() {
       if (won || winT >= 0) return;
       const h = colH(ghost.x, ghost.z);
       cols.set(ghost.x + ',' + ghost.z, h + 1);
+      placedCount++;
+      const special = placedCount % 7 === 0;
       const g = makeBlock(nextColor);
+      if (special) addSpecialDecor(g, Math.floor(Math.random() * 3));
       const ty = h * BH + BH / 2;
       g.position.set(ghost.x, ty + 3, ghost.z);
       scene.add(g);
       drops.push({ g, y0: ty + 3, y1: ty, t: 0 });
       chime(h);
+      if (special) {
+        // slightly different chime for the surprise block
+        const ac = api.audio;
+        if (ac) { softNote(ac, 1046.5, 0.09, 0.02, 0.5); softNote(ac, 1396.9, 0.07, 0.14, 0.7); }
+      }
       startMusic();
+      lastPlace = elapsed;
       if (h + 1 > topH) {
         topH = h + 1; topCell = ghost.x + ',' + ghost.z;
         hop = { from: figure.position.clone(), to: new T.Vector3(ghost.x + CORNER, topH * BH, ghost.z + CORNER), t: 0 };
       }
       for (const s of sparkles) {
-        if (!s.collected && s.x === ghost.x && s.z === ghost.z && h + 1 >= s.layer) collectSparkle(s);
+        if (!s.collected && s.x === ghost.x && s.z === ghost.z && h + 1 >= s.layer) { collectSparkle(s); pendingStar = true; }
       }
-      recolorGhost();
+      nextColor = palette[Math.floor(Math.random() * palette.length)];
       if (topCell === level.gx + ',' + level.gz && topH >= level.goal) {
         winT = 0; // let the block land first
       }
     }
 
-    api.onTap(ray => { if (ray.intersectObject(ghostMesh, true).length) place(); });
+    api.onTap(ray => {
+      if (!won && winT < 0 && ray.intersectObject(ghostMesh, true).length) { place(); return; }
+      if (ray.intersectObject(figure, true).length) { startDance(false); return; }
+      if (moonEyes && ray.intersectObject(goalObj, true).length && winkT < 0) {
+        winkT = 0;                                    // the moon winks…
+        api.melody([1567.98, 2093.0]);
+        const sg = new T.Group();                    // …and a shooting star crosses the sky
+        const core = new T.Mesh(sphGeo, new T.MeshBasicMaterial({ color: 0xfff9cf }));
+        core.scale.setScalar(0.25); sg.add(core);
+        const tail = new T.Mesh(new T.ConeGeometry(0.14, 1.8, 8), new T.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.55 }));
+        tail.rotation.z = Math.PI / 2; tail.position.x = -1.0; sg.add(tail);
+        sg.position.set(-24, 17 + Math.random() * 4, -18);
+        scene.add(sg);
+        shoot = { o: sg, t: 0 };
+      }
+    });
 
     function win() {
       won = true; musicOn = false; clearInterval(musicTimer); musicTimer = 0;
@@ -425,10 +518,11 @@ startGame({
           if (input.actionPressed) { place(); repT = 0.25; }
         }
 
-        // ghost hover (floats above the figure, shows the next cell)
+        // ghost sits exactly where the block will land, with a soft pulsing outline
         ghostMesh.position.x += (ghost.x - ghostMesh.position.x) * Math.min(1, dt * 14);
         ghostMesh.position.z += (ghost.z - ghostMesh.position.z) * Math.min(1, dt * 14);
-        ghostMesh.position.y = ghostY() + GHOST_HOVER + Math.sin(elapsed * 3) * 0.08;
+        ghostMesh.position.y = ghostY() + Math.sin(elapsed * 3) * 0.05;
+        ghostMesh.userData.edge.opacity = 0.45 + 0.4 * Math.sin(elapsed * 4);
 
         // falling blocks: ease-out drop + soft squash
         for (let i = drops.length - 1; i >= 0; i--) {
@@ -470,16 +564,59 @@ startGame({
           const t = Math.min(hop.t, 1);
           figure.position.lerpVectors(hop.from, hop.to, t);
           figure.position.y = hop.from.y + (hop.to.y - hop.from.y) * t + Math.sin(t * Math.PI) * 0.9;
-          if (hop.t >= 1) { hop = null; api.sfx('boing'); }
+          if (hop.t >= 1) {
+            hop = null; api.sfx('boing');
+            if (pendingStar) { pendingStar = false; startDance(true); }   // star jump on a sparkle layer!
+          }
         }
-        figure.lookAt(api.camera.position.x, figure.position.y, api.camera.position.z);
-        if (hop) figure.rotation.z = Math.sin(hop.t * 18) * 0.18 * (1 - Math.min(hop.t, 1)); // happy wiggle
+        // reset pose, then face the camera (dance spins freely instead)
+        for (const [i, a] of figArms.entries()) a.rotation.z = (i ? 1 : -1) * 0.18;
+        figHead.rotation.y = 0; figLeg.rotation.x = 0; figure.rotation.x = 0;
+        if (danceT >= 0) {
+          danceT += dt / 1.1;
+          const t = Math.min(danceT, 1);
+          figure.rotation.y += dt * 14;
+          figure.position.y = danceY0 + Math.abs(Math.sin(t * Math.PI * 3)) * 0.45 * (1 - t * 0.4);
+          for (const [i, a] of figArms.entries()) {
+            a.rotation.z = (i ? 1 : -1) * (danceStar ? 1.5 : 2.2 + Math.sin(elapsed * 20) * 0.35);
+          }
+          if (danceT >= 1) danceT = -1;
+        } else {
+          figure.lookAt(api.camera.position.x, figure.position.y, api.camera.position.z);
+          if (hop) figure.rotation.z = Math.sin(hop.t * 18) * 0.18 * (1 - Math.min(hop.t, 1)); // happy wiggle
+          // idle life: after 5 s without a placement, cycle wave → look around → sit & swing
+          const idle = !hop && elapsed - lastPlace > 5 && !won && winT < 0;
+          if (idle) {
+            idleTime += dt;
+            if (idleTime > 3.2) { idleTime = 0; idleMode = (idleMode + 1) % 3; }
+            if (idleMode === 0) {
+              figArms[1].rotation.z = 2.3 + Math.sin(elapsed * 8) * 0.4;      // wave!
+            } else if (idleMode === 1) {
+              figHead.rotation.y = Math.sin(elapsed * 1.5) * 0.7;             // look around
+            } else {
+              figure.rotation.x = -0.55;                                      // sit and swing legs
+              figLeg.rotation.x = Math.sin(elapsed * 5) * 0.6;
+              figure.position.y += 0.05;
+            }
+          } else { idleTime = 0; idleMode = -1; }
+        }
 
         // goal: bob / happy bounce / specials
         const goalBobY = goalObjY + Math.sin(elapsed * 1.5) * 0.15;
         goalObj.position.y = goalBobY;
         goalObj.rotation.y = Math.sin(elapsed * 0.7) * 0.2;
         if (moonMat) moonMat.emissiveIntensity = 0.8 + 0.25 * Math.sin(elapsed * 1.2);
+        if (winkT >= 0) {
+          winkT += dt;
+          moonEyes[1].scale.y = winkT < 0.7 ? 0.03 : 0.16;
+          if (winkT > 0.7) winkT = -1;
+        }
+        if (shoot) {
+          shoot.t += dt;
+          shoot.o.position.x += 20 * dt;
+          shoot.o.position.y -= 5 * dt;
+          if (shoot.t > 1.5) { scene.remove(shoot.o); shoot = null; }
+        }
         if (rocketFlame) {
           rocketFlame.scale.y = 0.8 + Math.sin(elapsed * 12) * 0.25;
           rocketFlame.material.emissiveIntensity = 0.8 + 0.4 * Math.sin(elapsed * 15);
@@ -532,6 +669,44 @@ startGame({
           balloon.rotation.y += dt * 0.3;
         }
         if (starMat) starMat.opacity = 0.6 + 0.4 * Math.sin(elapsed * 2.3);
+        // easter egg: a butterfly flutters in, lands on the tower for a bit, then flutters away
+        if (!bfly) {
+          bflyNext -= dt;
+          if (bflyNext <= 0 && !level.space && !won && winT < 0) {
+            bfly = makeButterfly();
+            const side = Math.random() < 0.5 ? -1 : 1;
+            bfly.from = new T.Vector3(side * 14, 2 + Math.random() * 3, 1 + Math.random() * 2);
+            bfly.position.copy(bfly.from);
+            bfly.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+            bfly.t = 0; bfly.phase = 'in';
+            scene.add(bfly);
+            bflyNext = 16 + Math.random() * 10;
+          }
+        } else {
+          bfly.t += dt;
+          const [tx, tz] = topCell.split(',').map(Number);
+          const flap = Math.sin(elapsed * 16) * 0.7;
+          bfly.userData.pL.rotation.z = flap;
+          bfly.userData.pR.rotation.z = -flap;
+          if (bfly.phase === 'in') {
+            const to = new T.Vector3(tx, topH * BH + 0.45, tz);
+            const t = Math.min(bfly.t / 2.6, 1);
+            bfly.position.lerpVectors(bfly.from, to, t);
+            bfly.position.y += Math.sin(t * Math.PI * 3) * 0.35 * (1 - t);
+            if (t >= 1) { bfly.phase = 'land'; bfly.t = 0; }
+          } else if (bfly.phase === 'land') {
+            bfly.position.y = topH * BH + 0.45 + Math.sin(elapsed * 2) * 0.03;
+            if (bfly.t > 3.5) {
+              bfly.phase = 'out'; bfly.t = 0;
+              bfly.from = bfly.position.clone();
+              bfly.to = bfly.from.clone().add(new T.Vector3(bfly.from.x > 0 ? 12 : -12, 6, 2));
+            }
+          } else {
+            const t = Math.min(bfly.t / 2.2, 1);
+            bfly.position.lerpVectors(bfly.from, bfly.to, t);
+            if (t >= 1) { scene.remove(bfly); bfly = null; }
+          }
+        }
         if (snow) {
           const pos = snow.geometry.attributes.position;
           for (let i = 0; i < snowVel.length; i++) {
