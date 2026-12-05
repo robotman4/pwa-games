@@ -80,5 +80,6 @@ Scale with `kid.object.scale.setScalar(s)`. It already breathes, blinks and look
 - Controls must also work with a touch joystick: no precise aiming, generous hit areas, gentle physics.
 
 ## Testing
+`node tools/film.mjs <game> <level> [frames] [ms]` films the autoplay bot playing a level (shots/film-*.png) — use it to check how the game FEELS.
 `node tools/test.mjs <game> --quick` loads every level headless, drives it, forces a win, checks for errors,
 and writes `games/<game>/shots/*.png`. It must print PASS before you finish. You can look at the screenshots.

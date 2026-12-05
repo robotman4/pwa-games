@@ -69,9 +69,24 @@ const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, rough
 const brickMat = mat(0xffffff);                       // instanced bricks use instanceColor
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .35, roughness: .9 });
 const rockMat = mat(0xa9744f, { roughness: .8 });
-const grassMat = mat(0x6fce4f, { roughness: .7 });
+const grassMat = mat(0x7bd36a, { roughness: .7 });   // lighter candy-grass top
 const leafMat = mat(0x4db84d, { roughness: .6 });
 const trunkMat = mat(0x8a5a2b, { roughness: .8 });
+
+// heart-shaped leaf for the vines (small, flat, faces +Z)
+const heartGeo = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(.25, .25);
+  s.bezierCurveTo(.25, .25, .2, 0, 0, 0);
+  s.bezierCurveTo(-.3, 0, -.3, .35, -.3, .35);
+  s.bezierCurveTo(-.3, .55, -.1, .77, .25, .95);
+  s.bezierCurveTo(.6, .77, .8, .55, .8, .35);
+  s.bezierCurveTo(.8, .35, .8, 0, .5, 0);
+  s.bezierCurveTo(.35, 0, .25, .25, .25, .25);
+  const g = new THREE.ShapeGeometry(s, 8);
+  g.translate(-.25, -.45, 0); g.scale(.16, .16, .16);
+  return g;
+})();
 
 // instanced scenery (keeps draw calls tiny)
 class Instances {
@@ -144,7 +159,8 @@ function build(api, level, index) {
     trunk: new Instances(new THREE.CylinderGeometry(1, 1.2, 1, 8), trunkMat, 30),
     house: new Instances(boxGeo, mat(0xffffff, { roughness: .6 }), 8),
     roof: new Instances(new THREE.ConeGeometry(1, 1, 4), mat(0xffffff, { roughness: .6 }), 8),
-    vine: new Instances(sphGeo, leafMat, 80),   // grows later (level.vines)
+    vine: new Instances(heartGeo, leafMat, 80),   // heart leaves, grow slowly on old bricks
+    flower: new Instances(sphGeo, mat(0xffffff), 24),
   };
   // big soft cloud sea below + puffs around
   for (let i = 0; i < 13; i++) cloudPuffs(inst.cloud, -17 + i * 2.8 + Math.random(), -3.5 - Math.random() * 2, -4 - Math.random() * 8, 1.4 + Math.random() * 1.4);
@@ -171,17 +187,27 @@ function build(api, level, index) {
   const sunBall = new THREE.Mesh(sphGeo, new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
   sunBall.position.set(-14, 16, -30); sunBall.scale.setScalar(2.2); scene.add(sunBall);
 
-  // ---- start island (main) ----
+  // ---- start island (main): rounded grass slab + tiny flowers ----
+  const flowers = (x1, x2, y, n) => {
+    const fc = [0xff8fb3, 0xffd23f, 0xffffff, 0xff6b6b, 0xc79bff];
+    for (let i = 0; i < n; i++) { const s = .055 + Math.random() * .02; inst.flower.add(x1 + .35 + Math.random() * (x2 - x1 - .7), y + H / 2 + .04, (Math.random() - .5) * 1.1, s, s, s, 0, fc[i % fc.length]); }
+  };
   {
     const x1 = colX(level.start[0]) - .5, x2 = colX(level.start[1]) + .5, w = x2 - x1;
-    inst.grass.add((x1 + x2) / 2, rowY(0), 0, w, H, 1.5);
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(w, H, 1.5, 3, .15), grassMat);
+    slab.position.set((x1 + x2) / 2, rowY(0), 0); slab.receiveShadow = true; scene.add(slab);
     rocksUnder(inst, x1, x2, 0);
     tree(inst, x1 + w * .1, rowY(0) + .3, -.45, .9);
     tree(inst, x2 - w * .12, rowY(0) + .3, -.5, .7);
+    flowers(x1, x2, rowY(0), 5);
   }
   // ---- goal island + flag + bouncing arrow ----
   const gx1 = colX(goalCols[0]) - .5, gx2 = colX(goalCols[1]) + .5, gcx = (gx1 + gx2) / 2;
-  inst.grass.add(gcx, rowY(goalStand - 1), 0, gx2 - gx1, H, 1.5);
+  {
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(gx2 - gx1, H, 1.5, 3, .15), grassMat);
+    slab.position.set(gcx, rowY(goalStand - 1), 0); slab.receiveShadow = true; scene.add(slab);
+    flowers(gx1, gx2, rowY(goalStand - 1), 4);
+  }
   rocksUnder(inst, gx1, gx2, rowY(goalStand - 1), .8);
   const flag = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 1.7, 8), mat(0xf0f0f0));
@@ -197,12 +223,13 @@ function build(api, level, index) {
   const aStem = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .5, 8), aM); aStem.position.y = .45; arrow.add(aStem);
   arrow.position.set(gcx, rowY(goalStand) + 1.6, 0); scene.add(arrow);
 
-  for (const k of ['cloud', 'rock', 'grass', 'leaf', 'trunk', 'house', 'roof', 'vine']) inst[k].done(scene);
+  for (const k of ['cloud', 'rock', 'grass', 'leaf', 'trunk', 'house', 'roof', 'vine', 'flower']) inst[k].done(scene);
 
   // ---- the builder kid ----
   const kid = makeChibi({ hat: 0xffc93c, pants: 0x4f8df5, shirt: 0xff8a5c });
+  kid.object.scale.setScalar(.9);   // ~1.4 bricks tall, nice and chunky
   scene.add(kid.object);
-  const K = { col: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0 };
+  const K = { col: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0, pause: 0 };
   kid.object.position.set(K.x, K.row * H, .35);
   kid.object.rotation.y = dir > 0 ? .35 : -.35;
 
@@ -231,18 +258,28 @@ function build(api, level, index) {
     studMesh.instanceMatrix.needsUpdate = true; if (studMesh.instanceColor) studMesh.instanceColor.needsUpdate = true;
   }
 
-  // ---- ghost piece (translucent, glowing) ----
-  const ghostMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: .45, emissive: 0xffffff, emissiveIntensity: .4, roughness: .2, depthWrite: false });
+  // ---- ghost piece (glowing light-blue, floats above the landing spot) ----
+  const GHOST_LIFT = 1.0;
+  const ghostMat = new THREE.MeshStandardMaterial({ color: 0x9fe3ff, transparent: true, opacity: .45, emissive: 0x9fe3ff, emissiveIntensity: .6, roughness: .2, depthWrite: false });
   const ghostBadMat = new THREE.MeshStandardMaterial({ color: 0xff5a5f, transparent: true, opacity: .4, emissive: 0xff2233, emissiveIntensity: .4, roughness: .2, depthWrite: false });
   const ghostGroup = new THREE.Group(); scene.add(ghostGroup);
   const ghostCells = [];
   for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(brickGeo, ghostMat); ghostGroup.add(m); ghostCells.push(m); }
-  const ghost = { col: 3, rot: 0, slot: 0, ok: false, row: 0 };
+  const ghost = { col: 3, rot: 0, slot: 0, ok: false, row: 0, ax: 0 };
+  // dashed drop line (little dash boxes, always visible) + bouncing down-chevrons
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: .95 });
+  const dashGeo = new THREE.BoxGeometry(.08, .14, .08);
+  const dashes = [];
+  for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(dashGeo, dashMat); scene.add(m); dashes.push(m); }
+  const chevMat = mat(0x6fd2ff, { emissive: 0x4fc3ff, emissiveIntensity: .6 });
+  const chevGeo = new THREE.ConeGeometry(.2, .28, 4);
+  const chevrons = [];
+  for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(chevGeo, chevMat); m.rotation.set(Math.PI, Math.PI / 4, 0); scene.add(m); chevrons.push(m); }
 
-  // ---- tray (DOM): tap = select, tap again = rotate ----
+  // ---- tray (DOM, lives in api.ui so it hides on menu/result): tap = select, tap again = rotate ----
   const tray = document.createElement('div');
   tray.style.cssText = 'position:fixed;left:50%;bottom:max(.8rem,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:.7rem;padding:.6rem .8rem;background:rgba(255,255,255,.78);border-radius:1.3rem;z-index:2;box-shadow:0 .3rem 1rem rgba(40,80,160,.25);';
-  document.body.appendChild(tray);
+  api.ui.appendChild(tray);
   let bag = [], traySlots = [null, null, null, null];
   function drawTray() {
     tray.innerHTML = '';
@@ -314,19 +351,36 @@ function build(api, level, index) {
         m.position.set(colX(ghost.col + cells[i][0]), rowY(ghost.row + cells[i][1]), 0);
       } else m.visible = false;
     });
+    // x of the drop line = middle of the lowest cells
+    const minY = Math.min(...cells.map(c => c[1]));
+    const lows = cells.filter(c => c[1] === minY);
+    ghost.ax = colX(ghost.col + lows.reduce((s, c) => s + c[0], 0) / lows.length);
+  }
+  function updateDrop(t) {
+    const vis = ghostGroup.visible && ghost.ok;
+    chevrons.forEach(m => m.visible = vis);
+    dashes.forEach(m => m.visible = vis);
+    if (!vis) return;
+    const y2 = ghost.row * H + .04, y1 = y2 + GHOST_LIFT - .35;   // stack top -> ghost bottom
+    dashes.forEach((m, i) => m.position.set(ghost.ax, y2 + (i + .5) * (y1 - y2) / dashes.length, .1));
+    chevrons.forEach((m, i) => {
+      m.position.set(ghost.ax, y1 - .18 - Math.abs(Math.sin(t * 4 + i * .8)) * .22, .1);
+    });
   }
 
-  // ---- vines (level 6): pretty leaves on placed bricks ----
+  // ---- vines: heart leaves grow slowly on bricks that have settled for a while ----
   let vineCount = 0;
-  function growVines(cells) {
-    if (vineCount >= 70) return;
-    for (const [c, r] of cells) {
-      if (Math.random() < .45) continue;
-      const n = 2 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < n; i++) inst.vine.add(colX(c) + (Math.random() - .5) * .8, rowY(r) + Math.random() * .35, .52, .09 + Math.random() * .07);
-      vineCount += n;
+  function growVines(dt) {
+    if (vineCount >= 66) return;
+    let dirty = false;
+    for (const b of bricks) {
+      b.age += dt;
+      if (b.wantsVine && b.vines < 3 && b.age > 3 + b.vines * 1.6 && b.drop === 0) {
+        inst.vine.add(colX(b.c) + (Math.random() - .5) * .7, rowY(b.r) + .1 + Math.random() * .3, .53, .9 + Math.random() * .5);
+        b.vines++; vineCount++; dirty = true;
+      }
     }
-    inst.vine.mesh.instanceMatrix.needsUpdate = true;
+    if (dirty) inst.vine.mesh.instanceMatrix.needsUpdate = true;
   }
 
   // ---- place a piece ----
@@ -338,8 +392,9 @@ function build(api, level, index) {
     const vp = validPlacement(name, ghost.rot, ghost.col);
     if (!vp) { api.sfx('boing'); kid.wobble(); return; }
     placing = .3;
-    const color = BRICK_COLORS[Math.floor(Math.random() * BRICK_COLORS.length)];
-    for (const [c, r] of vp.cells) { if (bricks.length < MAXB) bricks.push({ c, r, color, drop: 2.4, squash: 0 }); }
+    // candy palette, cream only as a rare accent (keeps the tower bright, never dull grey)
+    const color = Math.random() < .12 ? CANDY.cream : BRICK_COLORS[Math.floor(Math.random() * 6)];
+    for (const [c, r] of vp.cells) { if (bricks.length < MAXB) bricks.push({ c, r, color, drop: 2.4, squash: 0, age: 0, vines: 0, wantsVine: Math.random() < .5 }); }
     for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
     used++;
     traySlots[ghost.slot] = null;
@@ -348,7 +403,6 @@ function build(api, level, index) {
     const note = PENTA[Math.floor(vp.row / 2) % PENTA.length] * (vp.row > 9 ? 2 : 1);
     api.melody([note]);
     api.burst(new THREE.Vector3(colX(ghost.col), rowY(vp.row) + .8, .6), PASTELS, 8);
-    if (level.vines) growVines(vp.cells);
     updateStars();
     planWalk();
   }
@@ -393,22 +447,34 @@ function build(api, level, index) {
   }
   planWalk();
 
+  let jump = null, dustT = 0;
+  const puff = (n, y) => api.burst(new THREE.Vector3(kid.object.position.x, y, .45), [0xffffff, 0xeef6ff, 0xdfeeff], n);
   function kidStep(dt) {
     let walking = 0;
-    if (K.path.length) {
+    if (K.pause > 0) K.pause -= dt;   // little pause between steps so a child can follow
+    else if (K.path.length) {
       const tx = colX(K.path[0]);
       const dx = tx - K.x;
       K.x += Math.sign(dx) * Math.min(Math.abs(dx), 2.6 * dt); walking = 1;
       if (Math.abs(tx - K.x) < .02) {
         K.x = tx; K.col = K.path.shift();
         const r = standOf(K.col);
-        if (r !== K.row) { kid.hop(); K.row = r; }
+        if (r > K.row) { jump = { t: 0, from: K.row * H, to: r * H }; kid.hop(); puff(5, K.row * H + .05); }
+        K.row = r;
+        K.pause = .35;
         if (K.row > K.best) { K.best = K.row; kid.cheer(); api.burst(new THREE.Vector3(K.x, K.row * H + 1.2, .4), [0xffd23f, 0xfff7c0], 10); api.sfx('star'); }
         if (!K.path.length) planWalk();
       }
     }
     kid.object.position.x += (K.x - kid.object.position.x) * Math.min(1, dt * 14);
-    kid.object.position.y += (K.row * H - kid.object.position.y) * Math.min(1, dt * 10);
+    if (jump) {   // happy arc, not a teleport
+      jump.t += dt * 2.2;
+      if (jump.t >= 1) { jump = null; puff(4, K.row * H + .05); }
+      else kid.object.position.y = jump.from + (jump.to - jump.from) * jump.t + Math.sin(Math.PI * jump.t) * .55;
+    } else {
+      kid.object.position.y += (K.row * H - kid.object.position.y) * Math.min(1, dt * 10);
+    }
+    if (walking) { dustT += dt; if (dustT > .25) { dustT = 0; puff(2, kid.object.position.y + .05); } }
     kid.update(dt, walking * .8);
     const face = walking ? Math.sign(colX(K.path[0]) - K.x) * 1.1 : (dir > 0 ? .4 : -.4);
     kid.object.rotation.y += (face - kid.object.rotation.y) * Math.min(1, dt * 6);
@@ -573,7 +639,9 @@ function build(api, level, index) {
         else if (b.squash > 0) { b.squash = Math.max(0, b.squash - dt * 4); anim = true; }
       }
       if (anim) refreshBricks();
-      ghostGroup.position.y = Math.sin(t * 3) * .07;
+      growVines(dt);
+      ghostGroup.position.y = GHOST_LIFT + Math.sin(t * 3) * .07;
+      updateDrop(t);
       arrow.position.y = rowY(goalStand) + 1.6 + Math.sin(t * 4) * .15;
       arrow.rotation.y = t * 2;
       cloth.rotation.y = Math.sin(t * 3) * .25;
@@ -605,11 +673,9 @@ function build(api, level, index) {
           if (butterfly.position.distanceTo(tgt) < .3) u.landed = true;
         }
       }
-      // camera + HUD + tray visibility
-      api.follow(kid.object, new THREE.Vector3(0, 2.0, 10.4), .06);
+      // camera (closer: kid + a few rows above) + HUD; the tray lives in api.ui (hidden on menu/result)
+      api.follow(kid.object, new THREE.Vector3(0, 1.9, 8.0), .06);
       api.setHud('⛰️ ' + Math.max(0, K.row - 1) + ' / ' + level.goalUp + '   🧱 ' + used);
-      const playing = !window.__game || window.__game.state().screen === 'play';
-      tray.classList.toggle('hidden', !playing);
     },
     autoplay() {
       if (won) return { x: 0, y: 0, action: false };
