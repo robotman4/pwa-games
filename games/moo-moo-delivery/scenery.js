@@ -130,7 +130,7 @@ export function roadCurve(points) {
   return new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
 }
 export function makeRoad(scene, curve, width = ROAD_W, snow = false) {
-  const C = snow ? [0xffffff, 0xe9eef6, 0xcfd9e6, 0xcfd9e6] : [0xd7b08a, 0xc08a5a, 0xa8744a, 0xa8744a];
+  const C = snow ? [0xffffff, 0xe9eef6, 0xcfd9e6, 0xcfd9e6] : [0xd9a468, 0xc08a52, 0xa5713f, 0xa5713f]; // warm dirt road (Task 016)
   const m = mergeRibbons([
     ribbonParts(curve, width + .3, .015, C[0]),            // soft lighter edge blending into the ground
     ribbonParts(curve, width, .02, C[1]),                  // the road itself, flush with the ground

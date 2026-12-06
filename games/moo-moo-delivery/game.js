@@ -5,13 +5,15 @@ import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
   makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad, addRoadsideLandmarks } from './scenery.js';
 import { makeSeason, makePines } from './seasons.js';
-import { themeFor, addMood } from './themes.js';
+import { themeFor, addMood, makeSkyDome } from './themes.js';
+import { RoomEnvironment } from '../../shared/vendor/RoomEnvironment.js';
 import { levels, roadDist, roadBounds } from './levels.js';
 import { startMusic } from '../../shared/music.js';
 import { loadModel } from '../../shared/models.js';
 import { makeSkyEvent, makeSecretStar, makeGoldenTrail, makePartyHat, RAINBOW, GOLD } from './surprise.js';
 
 let music = null; // the one background-music instance (module-level, stopped in build())
+let envMap = null; // the one PMREM room-environment map (module-level, shared by all levels)
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾', apple: '🍎', pumpkin: '🎃', cocoa: '☕', present: '🎁' };
 const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a, apple: 0xf4d8a8, pumpkin: 0xf8c880, cocoa: 0xf0e0d0, present: 0xffd0dd };
@@ -26,13 +28,24 @@ startGame({
     const { scene } = api;
     // per-level mood: sky, sun color/angle, hemisphere bounce, ground tint, optional fog (themes.js)
     const theme = themeFor(level, index);
-    scene.background = new THREE.Color(theme.sky);
-    if (theme.fog) scene.fog = new THREE.Fog(theme.sky, theme.fog.near, theme.fog.far);
+    // Task 016: no flat engine sky — a gradient sky dome (below) is the sky. background:null hides the
+    // engine's single-color sky dome so ours shows.
+    scene.background = null;
+    scene.add(makeSkyDome(theme.sky, theme.horizon ?? theme.sky)); // gradient sky dome (camera-relative, fog:false)
+    if (theme.fog) scene.fog = new THREE.Fog(theme.horizon ?? theme.sky, theme.fog.near, theme.fog.far);
+    else scene.fog = new THREE.Fog(theme.horizon ?? theme.sky, 70, 340); // far land fades into warm haze
+    // image-based light: a soft room environment makes the truck & toys read bright and creamy
+    if (!envMap && api.renderer) {
+      const pmrem = new THREE.PMREMGenerator(api.renderer);
+      envMap = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+      pmrem.dispose();
+      api.renderer.toneMappingExposure = 1.1; // a touch more exposure for the golden-hour look
+    }
+    if (envMap) { scene.environment = envMap; scene.environmentIntensity = .6; }
     scene.traverse(o => {
       if (o.isDirectionalLight) {
         o.color.set(theme.sun); o.intensity = theme.sunI; o.position.set(theme.sunPos[0], theme.sunPos[1], theme.sunPos[2]);
-        // NOTE: real shadow maps are off (shader-recompile hitch on slow GPUs) — soft blob shadows instead.
-        o.castShadow = false;
+        o.castShadow = false; // no shadow maps: the quantized truck model breaks the depth pass — painted blob shadows instead
       } else if (o.isHemisphereLight) {
         o.color.set(theme.hemi); o.groundColor.set(theme.hemiGround); o.intensity = 1.5;
       }
@@ -53,9 +66,19 @@ startGame({
     const inB = (m = 6) => [B.x0 + m + rnd() * (B.x1 - B.x0 - 2 * m), B.z0 + m + rnd() * (B.z1 - B.z0 - 2 * m)];
     const roadD = (x, z) => roadDist(road, x, z); // distance to the road (for keeping hills off it)
 
-    // ----- ground: one big plane covering the whole world -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(B.x1 - B.x0 + 400, B.z1 - B.z0 + 400), mat(theme.ground));
+    // ----- ground: one big plane covering the whole world (warm grass with subtle patchy variation) -----
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(B.x1 - B.x0 + 400, B.z1 - B.z0 + 400, 24, 24),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.set((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2);
+    {
+      const n = ground.geometry.attributes.position.count, col = new Float32Array(n * 3);
+      const base = new THREE.Color(theme.ground), tc = new THREE.Color();
+      for (let i = 0; i < n; i++) {
+        tc.copy(base).offsetHSL((rnd() - .5) * .03, (rnd() - .5) * .08, (rnd() - .5) * .06); // slight warm variation
+        col[i * 3] = tc.r; col[i * 3 + 1] = tc.g; col[i * 3 + 2] = tc.b;
+      }
+      ground.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
     ground.receiveShadow = true; scene.add(ground);
 
     // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
@@ -363,20 +386,24 @@ startGame({
       milkDrops.push({ mesh: m, life: 1, vx: (Math.random() - .5) * 2.5, vy: 1.5 + Math.random() * 1.5, vz: (Math.random() - .5) * 2.5 });
     };
 
-    // low chase camera behind the truck, looking far ahead down the road
+    // low 3/4 chase camera behind the truck (Task 016): eye ~3.5, ~7.5 back & a bit to the side,
+    // looking at a point ~4 ahead — like the reference picture. Pure lead-follow, no accumulating nudge.
     const camDesired = new THREE.Vector3(), lookPt = new THREE.Vector3();
     function chase() {
       const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      camDesired.set(truck.position.x - fx * 13, 6.5, truck.position.z - fz * 13);
-      api.camera.position.lerp(camDesired, .06);
-      lookPt.set(truck.position.x + fx * 8, 1, truck.position.z + fz * 8);
+      const rx = -fz, rz = fx; // truck's right side
+      camDesired.set(truck.position.x - fx * 7.5 + rx * 2.6, 3.5, truck.position.z - fz * 7.5 + rz * 2.6);
+      api.camera.position.lerp(camDesired, .07);
+      lookPt.set(truck.position.x + fx * 4 + rx * 1.2, 1.3, truck.position.z + fz * 4 + rz * 1.2);
       api.camera.lookAt(lookPt);
+      // (no shadow-map follow: the truck's quantized glTF geometry poisons the depth pass;
+      //  the painted blob shadow under the truck is the soft shadow instead)
     }
     // place the camera right away so the first frame is already behind the truck
     {
       const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      api.camera.position.set(truck.position.x - fx * 13, 6.5, truck.position.z - fz * 13);
-      api.camera.lookAt(truck.position.x + fx * 8, 1, truck.position.z + fz * 8);
+      api.camera.position.set(truck.position.x - fx * 7.5 - fz * 2.6, 3.5, truck.position.z - fz * 7.5 + fx * 2.6);
+      api.camera.lookAt(truck.position.x + fx * 4 - fz * 1.2, 1.3, truck.position.z + fz * 4 + fx * 1.2);
     }
 
     // how much of a point is on road? distance to the actual (smooth) road curve

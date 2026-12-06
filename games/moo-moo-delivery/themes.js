@@ -8,35 +8,75 @@ import { makeTrees } from './scenery.js';
 
 // ---------- per-level light & palette ----------
 // sky, sun (color/intensity/position), hemi (sky/ground), ground tint, fog {near, far} | null
+// Task 016: warmer, lighter storybook palette — grass toward 0x8cc63f, warm hemi bounce,
+// `horizon` is the warm haze color the sky dome & fog fade into (like the reference picture).
 const THEMES = [
-  { sky: 0xffe6bd, sun: 0xffd9a0, sunI: 2.3, sunPos: [42, 8, 26], hemi: 0xffe2b2, hemiGround: 0xa8c868, ground: 0x8ad05c }, // 1 golden morning, low sun
-  { sky: 0x7ec9f5, sun: 0xfff6e0, sunI: 2.4, sunPos: [18, 32, 12], hemi: 0xbfe3ff, hemiGround: 0x9bc46a, ground: 0x80cf4e }, // 2 sunny midday, high sun
-  { sky: 0xe9eef2, sun: 0xfff2dc, sunI: 1.7, sunPos: [12, 18, 22], hemi: 0xe4ecf2, hemiGround: 0x9cc078, ground: 0x8cc860, fog: { near: 30, far: 140 } }, // 3 misty morning
-  { sky: 0x9fd8f8, sun: 0xffeec4, sunI: 2.3, sunPos: [30, 20, 18], hemi: 0xbfe3ff, hemiGround: 0x9bc46a, ground: 0x7fcf52 }, // 4 orchard morning
-  { sky: 0xa9d9f2, sun: 0xffe9ae, sunI: 2.3, sunPos: [34, 14, 20], hemi: 0xc4e0f8, hemiGround: 0xa0be62, ground: 0x84c65a }, // 5 lavender afternoon
-  { sky: 0xa6dbf2, sun: 0xfff4d2, sunI: 2.3, sunPos: [24, 22, 16], hemi: 0xcfeaff, hemiGround: 0x94c668, ground: 0x76c84a }, // 6 fresh after rain
-  { sky: 0x8fd0f8, sun: 0xffe8b8, sunI: 2.3, sunPos: [28, 18, 18], hemi: 0xbfe3ff, hemiGround: 0x9bc46a, ground: 0x82ca55 }, // 7 lakeside
-  { sky: 0x90d5f8, sun: 0xfff0b0, sunI: 2.35, sunPos: [26, 20, 16], hemi: 0xc2e4ff, hemiGround: 0x9cc264, ground: 0x88cc4e }, // 8 sunflower noon
-  { sky: 0xff8e60, sun: 0xff9a48, sunI: 2.1, sunPos: [38, 6, 20], hemi: 0xffc090, hemiGround: 0xb0a850, ground: 0x9ab84e }, // 9 golden-hour sunset
-  { sky: 0xff9950, sun: 0xffa050, sunI: 2, sunPos: [30, 9, 22], hemi: 0xffc890, hemiGround: 0x9bc46a, ground: 0x86cc57 }, // 10 evening (lanterns & stars)
+  { sky: 0x9fd4f2, horizon: 0xffe7c2, sun: 0xffe2b0, sunI: 2.4, sunPos: [-34, 8, 26], hemi: 0xcfe6ff, hemiGround: 0x8a9a55, ground: 0x8cc63f }, // 1 golden-hour home farm (like the reference)
+  { sky: 0x8ecdf4, horizon: 0xffeecf, sun: 0xfff0d8, sunI: 2.3, sunPos: [-26, 22, 24], hemi: 0xcfe6ff, hemiGround: 0x92a860, ground: 0x88c84a }, // 2 sunny midday, high sun
+  { sky: 0xdde8ee, horizon: 0xf4ece0, sun: 0xfff2dc, sunI: 1.7, sunPos: [-22, 16, 24], hemi: 0xdfe9f0, hemiGround: 0x9cc078, ground: 0x8cc860, fog: { near: 30, far: 140 } }, // 3 misty morning
+  { sky: 0x93d3f6, horizon: 0xffe9c6, sun: 0xffe9bc, sunI: 2.3, sunPos: [-28, 14, 24], hemi: 0xcfe6ff, hemiGround: 0x8fa65c, ground: 0x8cc63f }, // 4 orchard morning
+  { sky: 0xa0d4f0, horizon: 0xffe9c8, sun: 0xffe6a8, sunI: 2.3, sunPos: [-30, 14, 22], hemi: 0xc8e2fa, hemiGround: 0x94a860, ground: 0x8ac84e }, // 5 lavender afternoon
+  { sky: 0x9bd4f0, horizon: 0xffecd0, sun: 0xffeed0, sunI: 2.3, sunPos: [-24, 20, 20], hemi: 0xd2ecff, hemiGround: 0x8cae5e, ground: 0x86c84a }, // 6 fresh after rain
+  { sky: 0x8ccdf4, horizon: 0xffe9c4, sun: 0xffe6b4, sunI: 2.3, sunPos: [-28, 16, 22], hemi: 0xcfe6ff, hemiGround: 0x8fa65c, ground: 0x8cc63f }, // 7 lakeside
+  { sky: 0x8dd2f6, horizon: 0xffe9c2, sun: 0xffecac, sunI: 2.35, sunPos: [-26, 18, 20], hemi: 0xcde4fc, hemiGround: 0x92a65e, ground: 0x8cc84c }, // 8 sunflower noon
+  { sky: 0xff8e60, horizon: 0xffd9a0, sun: 0xff9a48, sunI: 2.1, sunPos: [-38, 6, 20], hemi: 0xffc090, hemiGround: 0xa89a50, ground: 0x9ab84e }, // 9 golden-hour sunset
+  { sky: 0xff9950, horizon: 0xffcf98, sun: 0xffa050, sunI: 2, sunPos: [-30, 9, 22], hemi: 0xffc890, hemiGround: 0x96a45c, ground: 0x88c250 }, // 10 evening (lanterns & stars)
 ];
 
 export function themeFor(level, index) {
-  if (level.winter) return { sky: 0xbcd4e8, sun: 0xeef2ff, sunI: 2.2, sunPos: [30, 14, 22], hemi: 0xdfe9ff, hemiGround: 0xdfe8f2, ground: 0xeef3fa };
-  if (level.season === 'autumn') return { sky: 0xf4d8a4, sun: 0xffe0a8, sunI: 2.2, sunPos: [30, 14, 22], hemi: 0xbfe3ff, hemiGround: 0xbfb05a, ground: 0xa8b85a };
+  if (level.winter) return { sky: 0xa8ccec, horizon: 0xeef3fa, sun: 0xeef2ff, sunI: 2.2, sunPos: [-30, 14, 22], hemi: 0xdfe9ff, hemiGround: 0xdfe8f2, ground: 0xeef3fa };
+  if (level.season === 'autumn') return { sky: 0xa8d0ea, horizon: 0xf7e2b4, sun: 0xffe0a8, sunI: 2.2, sunPos: [-30, 14, 22], hemi: 0xcfe6ff, hemiGround: 0xb0a058, ground: 0xa0bc52 };
   return THEMES[Math.min(index, THEMES.length - 1)];
 }
 
 // ---------- landmark helpers ----------
-function sunDisc(scene, x, y, z, r, color) { // soft glowing sun near the horizon
+// Soft radial-glow sun textures (cached per color): a warm core fading to transparent.
+const SUN_TEX = {};
+function sunTex(color) {
+  if (SUN_TEX[color]) return SUN_TEX[color];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), col = new THREE.Color(color);
+  const rgb = `${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)}`;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, `rgba(${rgb},1)`); grad.addColorStop(.18, `rgba(${rgb},.9)`);
+  grad.addColorStop(.45, `rgba(${rgb},.28)`); grad.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return (SUN_TEX[color] = t);
+}
+function sunDisc(scene, x, y, z, r, color) { // soft glowing sun sprite near the horizon
   // A sky object: keeps its direction and apparent size from the camera, so the truck can never drive up to it.
-  const m = new THREE.Mesh(SPH_LO, new THREE.MeshBasicMaterial({ color, fog: false, depthWrite: false }));
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: sunTex(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  }));
   const len = Math.hypot(x, y, z), dir = new THREE.Vector3(x, y, z).divideScalar(len);
   m.renderOrder = -1; m.frustumCulled = false; scene.add(m);
   m.onBeforeRender = (_r, _s, cam) => {
     const d = cam.far * .8;
-    m.position.copy(cam.position).addScaledVector(dir, d); m.scale.setScalar(r * d / len);
+    m.position.copy(cam.position).addScaledVector(dir, d); m.scale.setScalar(r * d / len * 2.2);
   };
+}
+
+// ---------- gradient sky dome (Task 016): light blue zenith → warm cream horizon ----------
+// A big inverted sphere with a vertical CanvasTexture gradient, camera-relative (can't be reached).
+export function makeSkyDome(top, horizon) {
+  const c = document.createElement('canvas'); c.width = 2; c.height = 128;
+  const g = c.getContext('2d');
+  const hx = (n, f = 1) => '#' + new THREE.Color(n).multiplyScalar(f).getHexString();
+  const grad = g.createLinearGradient(0, 0, 0, 128);
+  // NOTE: with a low chase camera only ~10° of sky is visible, so the blue has to reach almost
+  // to the horizon: blue until ~40% down, warm blend at the horizon line (50%).
+  grad.addColorStop(0, hx(top)); grad.addColorStop(.30, hx(top, 1.04));
+  grad.addColorStop(.40, hx(new THREE.Color(top).lerp(new THREE.Color(horizon), .45).getHex()));
+  grad.addColorStop(.48, hx(horizon)); grad.addColorStop(.60, hx(horizon, .97)); grad.addColorStop(1, hx(horizon, .9));
+  g.fillStyle = grad; g.fillRect(0, 0, 2, 128);
+  const skyTex = new THREE.CanvasTexture(c); skyTex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 24, 12),
+    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false }));
+  mesh.renderOrder = -2; mesh.frustumCulled = false;
+  mesh.onBeforeRender = (_r, _s, cam) => { mesh.position.copy(cam.position); mesh.scale.setScalar(cam.far * .4); };
+  return mesh;
 }
 
 // ---------- addMood: hero landmark near the start + gentle animation ----------
