@@ -7,6 +7,7 @@
 // Kept separate from game.js so levels 1–10 stay untouched.
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { makeCopter } from './copter.js';
+import { buildHarborStreets } from './streets.js';
 import { makeChibi } from '../../shared/toys.js';
 import { startMusic } from '../../shared/music.js';
 
@@ -28,7 +29,7 @@ function makeSeagulls(THREE, scene, count, { rand, S, FLY_H }) {
   for (let i = 0; i < count; i++) {
     birds.push({
       a: rand(0, 6.3), r: rand(7, 15), sp: rand(.22, .4) * (i % 2 ? 1 : -1),
-      cx: rand(-8, 8), cz: rand(6, 20), ph: rand(0, 6), y: FLY_H + rand(-.6, .6),
+      cx: rand(-8, 8), cz: rand(-20, -6), ph: rand(0, 6), y: FLY_H + rand(-.6, .6),
     });
   }
   const dm = new THREE.Object3D(), wd = new THREE.Object3D(), td = new THREE.Object3D(), bd = new THREE.Object3D(), mw = new THREE.Matrix4();
@@ -104,8 +105,8 @@ export function buildFinale(api, level, levelIndex) {
   });
 
   // flyable area (the sea and the hills are decoration beyond it)
-  const BX = 19, BZ0 = -17, BZ1 = snow ? 17 : 27;
-  const SEA_Z = 15.6;                                               // water starts here (harbor)
+  const BX = 19, BZ0 = snow ? -17 : -27, BZ1 = 17;
+  const SEA_Z = -15.6;                                              // water starts here (harbor: the sea lies at −z)
 
   const dummy = new THREE.Object3D();
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -118,7 +119,7 @@ export function buildFinale(api, level, levelIndex) {
 
   // ================= world =================
   let updateWorld = () => {};
-  const BUOY = { x: 0, z: 21 };                                     // harbor refill marker (anywhere on water refills)
+  const BUOY = { x: 0, z: -21 };                                   // harbor refill marker (anywhere on water refills)
   let boats = [];
   let houses = [];                                  // harbor town houses (fires sit on some)
   let PIER_X = 0, DECK_Y = 0;                      // harbor pier (fires sit on the deck)
@@ -243,16 +244,16 @@ export function buildFinale(api, level, levelIndex) {
     };
   } else {
     // ================= HARBOR TOWN =================
-    // land (z < 15), sand strip, and a big sea that runs off to the horizon
+    // the sea lies at −z (so the default camera looks out over the water), land at z > −15
     const land = new THREE.Mesh(new THREE.PlaneGeometry(320, 200).rotateX(-Math.PI / 2), S(0x7ccf5a));
-    land.position.z = -85; land.receiveShadow = true; scene.add(land);
+    land.position.z = 85; land.receiveShadow = true; scene.add(land);
     // far flat sea to the horizon + a near sea with gentle vertex-displaced waves
     const farSea = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2),
       S(0x3aa8e0, { roughness: .3 }));
-    farSea.position.set(0, .01, 335); scene.add(farSea);
+    farSea.position.set(0, .01, -335); scene.add(farSea);
     const SEA_SX = 48, SEA_SZ = 18;
     const seaGeo = new THREE.PlaneGeometry(220, 70, SEA_SX, SEA_SZ).rotateX(-Math.PI / 2);
-    seaGeo.translate(0, 0, 50);                                          // covers z 15..85
+    seaGeo.translate(0, 0, -50);                                          // covers z −85..−15
     const seaMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .25, metalness: .1 });
     const sea = new THREE.Mesh(seaGeo, seaMat);
     sea.position.y = .04; scene.add(sea);
@@ -280,7 +281,7 @@ export function buildFinale(api, level, levelIndex) {
     foamIM.frustumCulled = false; scene.add(foamIM);
     const foamSpots = [];
     for (let i = 0; i < FOAM; i++) foamSpots.push({
-      x: -50 + i * (100 / (FOAM - 1)) + rand(-1.2, 1.2), z: 15.35 + rand(-.25, .45), ph: rand(0, 6), s: rand(.7, 1.4),
+      x: -50 + i * (100 / (FOAM - 1)) + rand(-1.2, 1.2), z: -15.35 + rand(-.25, .45), ph: rand(0, 6), s: rand(.7, 1.4),
     });
     const writeFoam = t => {
       foamSpots.forEach((f, i) => {
@@ -299,7 +300,7 @@ export function buildFinale(api, level, levelIndex) {
     sparkIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     sparkIM.frustumCulled = false; scene.add(sparkIM);
     const sparks = [];
-    for (let i = 0; i < SPARK; i++) sparks.push({ x: rand(-28, 28), z: rand(17, 40), ph: rand(0, 6) });
+    for (let i = 0; i < SPARK; i++) sparks.push({ x: rand(-28, 28), z: rand(-40, -17), ph: rand(0, 6) });
     const writeSparkles = t => {
       sparks.forEach((s, i) => {
         const tw = Math.pow(Math.max(0, Math.sin(t * 2.2 + s.ph)), 6);
@@ -311,23 +312,30 @@ export function buildFinale(api, level, levelIndex) {
       sparkIM.instanceMatrix.needsUpdate = true;
     };
     const sand = new THREE.Mesh(new THREE.PlaneGeometry(320, 4.6).rotateX(-Math.PI / 2), S(0xf2dc9e));
-    sand.position.set(0, .02, 12.8); sand.receiveShadow = true; scene.add(sand);
+    sand.position.set(0, .02, -12.8); sand.receiveShadow = true; scene.add(sand);
 
-    // ---- seaside houses: 5 × 3 rows facing the water (instanced, seeded) ----
-    const HX = [-16, -9, -2, 5, 12], HZ = [-13, -5, 3];
-    const HOUSE_COLS = [0xfdf3e3, 0xffc9d3, 0xbfe3ff, 0xfdffb6, 0xd9c9ff, 0xffd9b0];
+    // ---- paved town base + streets/promenade (same toy-town street style, see streets.js) ----
+    // light grey cobble under the whole town: no bare green grass between the houses
+    const pave = new THREE.Mesh(new THREE.PlaneGeometry(46, 25).rotateX(-Math.PI / 2), S(0xd9d4c7));
+    pave.position.set(0, .012, 1.2); pave.receiveShadow = true; scene.add(pave);
+    buildHarborStreets(THREE, scene, { S });        // road + sidewalks + promenade + lamps + benches + gardens
+
+    // ---- narrow pastel seaside houses with pointed roofs: a row along the promenade
+    //      (facing the sea) + a row across the road (facing the road) ----
+    const HOUSE_COLS = [0xffc9d3, 0xbfe8d0, 0xfdffb6, 0xbfe3ff];        // pink, mint, butter yellow, sky blue
     const ROOF_COLS = [0xe0663a, 0x3fa7a0, 0xd9463b, 0x5b7fb5];
     houses = [];
     let hi = 0;
-    for (const z of HZ) for (const x of HX) houses.push({ x, z, fire: false, i: hi++ });
+    for (const x of [-16, -12, -8, -4, 0, 4, 8, 12, 16]) houses.push({ x, z: -4.9, fire: false, i: hi++ });
+    for (const x of [-14, -10, -6, -2, 2, 6, 10, 14]) houses.push({ x, z: 3.2, fire: false, i: hi++ });
     // five houses burn: they get flat roofs so the fire sits on top, never inside a pitch
-    const fireHouses = new Set([1, 5, 8, 10, 14]);
+    const fireHouses = new Set([2, 6, 9, 12, 15]);
     for (const h of houses) {
       h.fire = fireHouses.has(h.i);
-      h.w = h.fire ? rand(4.0, 4.4) : rand(3.0, 3.6); h.d = rand(3.6, 4.2);
-      h.h = h.fire ? 3.1 : rand(3.0, 4.4);
+      h.w = h.fire ? rand(3.4, 3.8) : rand(2.6, 3.0); h.d = rand(3.0, 3.4);
+      h.h = h.fire ? 3.1 : rand(2.8, 4.2);
       h.col = pick(HOUSE_COLS); h.roofCol = pick(ROOF_COLS);
-      h.roofH = h.fire ? 0 : rand(.7, 1);
+      h.roofH = h.fire ? 0 : rand(.8, 1.15);
       addPad(h.x, h.z, h.w / 2 + .3, h.d / 2 + .3, h.h + .45);
     }
     const hBody = new RoundedBoxGeometry(1, 1, 1, 2, .05);
@@ -348,9 +356,9 @@ export function buildFinale(api, level, levelIndex) {
         dummy.scale.set((h.w + .2) / 1.3, rs, h.d + .2); dummy.updateMatrix();
         roofIM.setMatrixAt(h.i, dummy.matrix); roofIM.setColorAt(h.i, new THREE.Color(h.roofCol));
       } else roofIM.setMatrixAt(h.i, zeroM);
-      for (const side of [-h.w / 4, h.w / 4]) wins.push([h.x + side, h.fire ? 2 : 2.3, h.z + h.d / 2 + .03]);   // windows face the sea
-      if (!h.fire) wins.push([h.x, h.h - .7, h.z + h.d / 2 + .03]);                                            // loft window under the point
-      doors.push([h.x, .75, h.z + h.d / 2 + .05]);
+      for (const side of [-h.w / 4, h.w / 4]) wins.push([h.x + side, h.fire ? 2 : 2.3, h.z - h.d / 2 - .03]);   // fronts face the sea / road (−z)
+      if (!h.fire) wins.push([h.x, h.h - .7, h.z - h.d / 2 - .03]);                                            // loft window under the point
+      doors.push([h.x, .75, h.z - h.d / 2 - .05]);
     });
     bodyIM.instanceColor.needsUpdate = roofIM.instanceColor.needsUpdate = true;
     const winIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.66, .84, .12),
@@ -361,13 +369,13 @@ export function buildFinale(api, level, levelIndex) {
     doors.forEach((p, i) => { dummy.position.set(...p); dummy.updateMatrix(); doorIM.setMatrixAt(i, dummy.matrix); });
     scene.add(winIM, doorIM);
 
-    // ---- a few fluffy trees on the land side ----
+    // ---- a few fluffy trees in the park strip behind the town ----
     const TREES = 6;
     const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .24, 1, 7), S(0x8d6e63), TREES);
     const crownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x6cc04a, { roughness: .8 }), TREES * 4);
     trunkIM.frustumCulled = crownIM.frustumCulled = false;
     for (let i = 0; i < TREES; i++) {
-      const x = -18 + i * 7 + rand(-1, 1), z = -19 + rand(-1.5, 1.5), s = rand(.9, 1.3);
+      const x = -18 + i * 7 + rand(-1, 1), z = 10 + rand(-1, 1), s = rand(.9, 1.3);
       dummy.rotation.set(0, 0, 0); dummy.scale.set(s, s, s);
       dummy.position.set(x, .5 * s, z); dummy.updateMatrix(); trunkIM.setMatrixAt(i, dummy.matrix);
       for (let k = 0; k < 4; k++) {
@@ -381,7 +389,7 @@ export function buildFinale(api, level, levelIndex) {
 
     // ---- the pier: planks + posts running out into the sea ----
     PIER_X = 6; DECK_Y = .85;
-    const PIER_Z0 = 12, PIER_Z1 = 29;
+    const PIER_Z0 = -29, PIER_Z1 = -12;
     const planks = Math.floor((PIER_Z1 - PIER_Z0) / .85);
     const plankIM = new THREE.InstancedMesh(new THREE.BoxGeometry(3, .14, .72), S(0xb98a5a), planks);
     const postIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.12, .12, 1.4, 6), S(0x8d6e63), Math.ceil(planks / 5) * 2);
@@ -442,14 +450,14 @@ export function buildFinale(api, level, levelIndex) {
     const barrelIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.3, .36, .85, 10), S(0xffffff), 5);
     crateIM.castShadow = barrelIM.castShadow = true;
     crateIM.frustumCulled = barrelIM.frustumCulled = false;
-    const CRATES = [[-.85, .42, 13.4], [-.85, 1.22, 13.5], [-.1, .42, 13.9], [.75, .42, 13.3], [-.8, .42, 14.5], [.6, .42, 14.7], [.55, 1.22, 14.65]];
+    const CRATES = [[-.85, .42, -13.4], [-.85, 1.22, -13.5], [-.1, .42, -13.9], [.75, .42, -13.3], [-.8, .42, -14.5], [.6, .42, -14.7], [.55, 1.22, -14.65]];
     CRATES.forEach(([cx, cy, cz], i) => {
       dummy.rotation.set(0, rand(-.4, .4), 0); dummy.scale.setScalar(1);
       dummy.position.set(PIER_X + cx, DECK_Y + cy, cz); dummy.updateMatrix();
       crateIM.setMatrixAt(i, dummy.matrix);
       crateIM.setColorAt(i, new THREE.Color(CRATE_COLS[i % CRATE_COLS.length]));
     });
-    [[-1.0, 15.6], [1.0, 15.4], [1.05, 12.9], [-.35, 15.2], [.2, 12.85]].forEach(([bx, bz], i) => {
+    [[-1.0, -15.6], [1.0, -15.4], [1.05, -12.9], [-.35, -15.2], [.2, -12.85]].forEach(([bx, bz], i) => {
       dummy.rotation.set(0, rand(0, 3), 0); dummy.scale.setScalar(1);
       dummy.position.set(PIER_X + bx, DECK_Y + .45, bz); dummy.updateMatrix();
       barrelIM.setMatrixAt(i, dummy.matrix);
@@ -459,7 +467,7 @@ export function buildFinale(api, level, levelIndex) {
     scene.add(crateIM, barrelIM);
 
     // ---- cute toy boats bobbing in the harbor (hull + white trim + cabin + portholes + mast + flag) ----
-    const BOAT_POS = [[-6, 19.5], [-13, 25], [12.5, 18], [2, 26]];
+    const BOAT_POS = [[-4, -19.5], [-11, -24.5], [12.5, -18], [2, -26]];
     const BOAT_COLS = [0xe8433f, 0xf7f4ee, 0x3f6fd8, 0xe8433f];
     const NBT = BOAT_POS.length;
     const hullIM = new THREE.InstancedMesh(new RoundedBoxGeometry(3.2, .95, 1.7, 2, .32), S(0xffffff), NBT);
@@ -503,7 +511,7 @@ export function buildFinale(api, level, levelIndex) {
     writeBoats(0);
 
     // ---- red-and-white striped lighthouse on its rocky point (near the start, lamp sweeping) ----
-    const LX = -17, LZ = 22;
+    const LX = 16, LZ = -25;
     const rockIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x9a958c), 5);
     rockIM.frustumCulled = false;
     for (let i = 0; i < 5; i++) {
@@ -567,11 +575,12 @@ export function buildFinale(api, level, levelIndex) {
     ? [[-9.5, -6.5], [2.5, -8], [8.5, -4.5], [-5, -1.5], [10.5, 5.5], [-12, 10.5], [17, 6.5], [-1, -4], [3, 6]]
       .map(([x, z]) => ({ x, z, y: .3 }))
     : [
-      ...[0, 2].map(i => ({                                        // on the FORE decks of the boats
+      { x: PIER_X, z: -17, y: DECK_Y + .1 },                        // on the pier, right by the start
+      ...[0, 1].map(i => ({                                        // on the FORE decks of the two close boats
         x: boats[i].x + Math.cos(boats[i].ry) * 1.0, z: boats[i].z - Math.sin(boats[i].ry) * 1.0,
         y: 1.05, boat: i,
       })),
-      { x: PIER_X, z: 17, y: DECK_Y + .1 }, { x: PIER_X, z: 23.5, y: DECK_Y + .1 },  // on the pier
+      { x: PIER_X, z: -23.5, y: DECK_Y + .1 },                     // pier head
       ...houses.filter(h => h.fire).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),     // flat rooftops
     ];
 
@@ -613,7 +622,7 @@ export function buildFinale(api, level, levelIndex) {
 
   // ================= copter =================
   const { copter, rollG, rotorG, tailRotor, pilot, nozzle } = makeCopter(THREE);
-  copter.position.set(0, FLY_H, snow ? 13 : -8);
+  copter.position.set(snow ? 0 : PIER_X, FLY_H, snow ? 13 : -15);   // harbor: start AT the pier, sea + boats ahead
   copter.scale.setScalar(1.05); scene.add(copter);
   {
     const fx = fires.reduce((s, f) => s + f.x, 0) / NF, fz = fires.reduce((s, f) => s + f.z, 0) / NF;
@@ -845,7 +854,7 @@ export function buildFinale(api, level, levelIndex) {
       // --- water tank: spray usage + refill anywhere over the sea (harbor) ---
       let overWater = false;
       if (!snow) {
-        overWater = copter.position.z > SEA_Z;
+        overWater = copter.position.z < SEA_Z;
         if (tank < TANK_MAX && overWater) {
           tank = Math.min(TANK_MAX, tank + dt * TANK_MAX);   // full refill in ~1 s
           glugT += dt;
@@ -1015,7 +1024,7 @@ export function buildFinale(api, level, levelIndex) {
           if (snow) {
             api.burst(new THREE.Vector3(rand(-14, 14), rand(9, 15), rand(-12, 6)), [0xffffff, 0xbfe8ff, 0xfff6b0], 16);
           } else {
-            api.burst(new THREE.Vector3(rand(-14, 14), rand(10, 16), rand(-4, 20)), pick(RAINBOW), 18);
+            api.burst(new THREE.Vector3(rand(-14, 14), rand(10, 16), rand(-20, 4)), pick(RAINBOW), 18);
           }
           api.sfx('whoosh');
         }

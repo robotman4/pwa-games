@@ -1,5 +1,80 @@
 // Decorative street life: toy cars cruising the roads and birds circling the town.
 // Wheels and bird parts are instanced to keep draw calls low.
+import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
+
+// Street builder for the harbor town (level 11): the same toy-town street style as the
+// town levels — asphalt road with white dashes, light grey cobble sidewalks — plus a
+// seaside promenade along the beach with lamp posts and benches facing the water, and
+// little flower gardens. The sea lies at −z; everything instanced to keep draw calls low.
+export function buildHarborStreets(THREE, scene, { S }) {
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  const set = (im, i, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0) => {
+    dummy.position.set(x, y, z); dummy.rotation.set(0, ry, 0); dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix);
+  };
+
+  // asphalt main road between the two rows of houses (z = −1)
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(44, 2.6).rotateX(-Math.PI / 2), S(0x8f9096));
+  road.position.set(0, .02, -1); road.receiveShadow = true; scene.add(road);
+  // white dashed centre line
+  const NX = 16;
+  const dashIM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.3, .28).rotateX(-Math.PI / 2),
+    S(0xffffff, { emissive: 0x444444 }), NX);
+  dashIM.frustumCulled = false;
+  for (let i = 0; i < NX; i++) set(dashIM, i, -20 + i * (40 / (NX - 1)), .035, -1);
+  scene.add(dashIM);
+  // light grey cobble sidewalks along both edges of the road (+ thin darker cobble lines)
+  const sideIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .1, 1), S(0xd9d4c7), 2);
+  sideIM.receiveShadow = true; sideIM.frustumCulled = false;
+  set(sideIM, 0, 0, .05, -2.85, 44, 1, .9);
+  set(sideIM, 1, 0, .05, .55, 44, 1, .9);
+  scene.add(sideIM);
+  const cobIM = new THREE.InstancedMesh(new THREE.PlaneGeometry(44, .07).rotateX(-Math.PI / 2), S(0xb9b3a4), 4);
+  cobIM.frustumCulled = false;
+  [[-2.85, -.33], [-2.85, .33], [.55, -.33], [.55, .33]].forEach(([z, o], i) => set(cobIM, i, 0, .105, z + o));
+  scene.add(cobIM);
+
+  // seaside promenade: a warm paved walk along the beach
+  const prom = new THREE.Mesh(new THREE.BoxGeometry(44, .1, 3.2), S(0xefe3c8));
+  prom.position.set(0, .05, -8.7); prom.receiveShadow = true; scene.add(prom);
+
+  // lamp posts with warm glowing bulbs along the promenade
+  const LAMPX = [-16, -8, 0, 8, 16];
+  const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.07, .1, 2.3, 8), S(0x3c3c46), LAMPX.length);
+  const bulbIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.2, 10, 8),
+    S(0xfff0b0, { emissive: 0xffc94d, emissiveIntensity: 1.4 }), LAMPX.length);
+  poleIM.frustumCulled = bulbIM.frustumCulled = false;
+  LAMPX.forEach((x, i) => { set(poleIM, i, x, 1.15, -9.8); set(bulbIM, i, x, 2.4, -9.8); });
+  scene.add(poleIM, bulbIM);
+
+  // benches facing the sea (backs on the landward side)
+  const BENCHX = [-12.5, -4.5, 3.5, 11.5];
+  const seatIM = new THREE.InstancedMesh(new RoundedBoxGeometry(1.8, .16, .6, 2, .06), S(0xb98a5a), BENCHX.length);
+  const backIM = new THREE.InstancedMesh(new RoundedBoxGeometry(1.8, .5, .12, 2, .05), S(0xb98a5a), BENCHX.length);
+  seatIM.frustumCulled = backIM.frustumCulled = false;
+  BENCHX.forEach((x, i) => { set(seatIM, i, x, .5, -9.4); set(backIM, i, x, .82, -9.14); });
+  scene.add(seatIM, backIM);
+
+  // little flower gardens in the park strip behind the second row of houses
+  const GARDENS = [[-12, 6.6], [-4, 6.6], [4, 6.6], [12, 6.6]];
+  const garIM = new THREE.InstancedMesh(new RoundedBoxGeometry(3.4, .12, 2.2, 2, .05), S(0x6cc04a, { roughness: .8 }), GARDENS.length);
+  garIM.frustumCulled = false;
+  GARDENS.forEach(([x, z], i) => set(garIM, i, x, .05, z));
+  scene.add(garIM);
+  const FLOWERS = [0xff8fb8, 0xffffff, 0xff5566, 0xffd23f];
+  const flIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.14, 6, 5), S(0xffffff), GARDENS.length * 4);
+  flIM.frustumCulled = false;
+  GARDENS.forEach(([x, z], i) => {
+    for (let k = 0; k < 4; k++) {
+      set(flIM, i * 4 + k, x + (k - 1.5) * .7, .22, z + (k % 2 ? .4 : -.4));
+      flIM.setColorAt(i * 4 + k, col.setHex(FLOWERS[(i + k) % FLOWERS.length]));
+    }
+  });
+  flIM.instanceColor.needsUpdate = true;
+  scene.add(flIM);
+}
+
 export function makeCars(THREE, scene, { N, PITCH, HALF, rand, S }) {
   const cars = [];
   const carBodyGeo = new THREE.BoxGeometry(1.3, .45, .7);
