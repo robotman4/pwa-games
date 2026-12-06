@@ -77,12 +77,12 @@ startGame({
     const { scene } = api;
     const T = THREE;
     const rand = mulberry32(1234 + index * 7717);
-    scene.background = new T.Color(0xf7e3c4);
+    scene.background = new T.Color(0xf6ead8);
     // warm afternoon light: replace the engine's cool default lights
     for (const o of [...scene.children]) if (o.isLight) scene.remove(o);
-    scene.add(new T.HemisphereLight(0xfff2dc, 0xc9a06a, 1.1));
-    const sun = new T.DirectionalLight(0xffd9a0, 2.2);
-    sun.position.set(-4, 9, -16); sun.castShadow = true;
+    scene.add(new T.HemisphereLight(0xfff6ea, 0xc9a27a, 1.2));
+    const sun = new T.DirectionalLight(0xffe7c4, 1.8);
+    sun.position.set(-4, 10, 14); sun.castShadow = true; // from the room side, so wall faces get lit
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18 });
     sun.shadow.mapSize.set(1024, 1024);
     scene.add(sun);
@@ -93,34 +93,54 @@ startGame({
     };
 
     // ---------- floor + sunlight ----------
-    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xc98b52, { roughness: .8 }), 0, 0, 0);
+    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xdcae7a, { roughness: .8 }), 0, 0, 0);
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-    const plankMat = std(0xb3763f, { roughness: .9 });
-    const plankGeo = new T.BoxGeometry(.07, .02, ROOM + 6);
-    for (let i = -3; i <= 3; i++) mesh(plankGeo, plankMat, i * 4.2, .012, 0);
+    const plankMat = std(0xcf9a62, { roughness: .9 });
+    const planks = new T.InstancedMesh(new T.BoxGeometry(.07, .02, ROOM + 6), plankMat, 7);
+    const pm = new T.Matrix4();
+    for (let i = 0; i < 7; i++) { pm.identity().setPosition((i - 3) * 4.2, .012, 0); planks.setMatrixAt(i, pm); }
+    scene.add(planks);
     // warm sun patches under the windows
-    const patchMat = new T.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: .32, depthWrite: false });
+    const patchMat = new T.MeshBasicMaterial({ color: 0xfff3c0, transparent: true, opacity: .38, depthWrite: false });
     for (const px of [-5, 3]) {
-      const p = mesh(new T.PlaneGeometry(5, 6.5), patchMat, px, .02, -8);
+      const p = mesh(new T.PlaneGeometry(5.4, 7), patchMat, px, .02, -7.5);
       p.rotation.x = -Math.PI / 2; p.rotation.z = .2;
     }
 
-    // ---------- walls + windows ----------
-    const wallMat = std(0xf6e6c9);
-    const back = mesh(new T.BoxGeometry(ROOM + 2, 5, .6), wallMat, 0, 2.5, -HALF - .3);
+    // ---------- cream-sage walls + wainscot + big window openings with sky & leaves ----------
+    const wallMat = std(0xe9e4cf), wainscotMat = std(0xd3ccb0);
+    const wallSeg = (w, h, x, y) => mesh(new T.BoxGeometry(w, h, .6), wallMat, x, y, -HALF - .3);
+    wallSeg(6.8, 5, -11.1, 2.5); wallSeg(2.6, 5, -1, 2.5); wallSeg(8.8, 5, 10.1, 2.5); // full-height parts
+    for (const wx of [-5, 3]) { wallSeg(5.4, 1.4, wx, .7); wallSeg(5.4, .1, wx, 4.95); } // below/above openings
     mesh(new T.BoxGeometry(.6, 5, ROOM + 2), wallMat, -HALF - .3, 2.5, 0);
     mesh(new T.BoxGeometry(.6, 5, ROOM + 2), wallMat, HALF + .3, 2.5, 0);
-    const frameMat = std(0xe8d9be), glassMat = new T.MeshBasicMaterial({ color: 0xfff3c9 });
+    mesh(new T.BoxGeometry(ROOM + 2, 1.3, .16), wainscotMat, 0, .65, -HALF + .08); // wainscot strips
+    mesh(new T.BoxGeometry(.16, 1.3, ROOM + 2), wainscotMat, -HALF + .08, .65, 0);
+    mesh(new T.BoxGeometry(.16, 1.3, ROOM + 2), wainscotMat, HALF - .08, .65, 0);
+    const frameMat = std(0xfbf7ea);
     for (const wx of [-5, 3]) {
-      mesh(new T.PlaneGeometry(4.6, 3), glassMat, wx, 2.6, -HALF + .02);
-      for (const [ox, oy, w, h] of [[0, 1.6, 5, .3], [0, -1.6, 5, .3], [-2.4, 0, .3, 3.2], [2.4, 0, .3, 3.2], [0, 0, .16, 3], [0, 0, 4.6, .16]])
-        mesh(new T.BoxGeometry(w, h, .18), frameMat, wx + ox, 2.6 + oy, -HALF + .1);
+      for (const [ox, oy, w, h] of [[0, 1.9, 5.8, .3], [0, -1.9, 5.8, .3], [-2.8, 0, .3, 4], [2.8, 0, .3, 4], [0, 0, .16, 3.5], [0, 0, 5.4, .16]])
+        mesh(new T.BoxGeometry(w, h, .18), frameMat, wx + ox, 3.15 + oy, -HALF + .1);
     }
+    // bright sky panels behind the openings + leafy clusters just outside
+    const skyPanel = new T.InstancedMesh(new T.PlaneGeometry(5.4, 3.5), new T.MeshBasicMaterial({ color: 0xfef8dd }), 2);
+    const spm = new T.Matrix4();
+    [-5, 3].forEach((wx, i) => { spm.identity().setPosition(wx, 3.15, -HALF - 1); skyPanel.setMatrixAt(i, spm); });
+    scene.add(skyPanel);
+    const blobs = new T.InstancedMesh(new T.SphereGeometry(.55, 7, 6), std(0x77b25e, { roughness: .8 }), 20);
+    const bmm = new T.Matrix4(), bsc = new T.Vector3();
+    for (let i = 0; i < 20; i++) {
+      const wx = i < 10 ? -5 : 3, side = i % 2 ? 1 : -1;
+      const s = .6 + rand() * .8;
+      bmm.compose(new T.Vector3(wx + side * (.9 + rand() * 1.5), 1.7 + rand() * 3, -HALF - .55), new T.Quaternion(), bsc.setScalar(s));
+      blobs.setMatrixAt(i, bmm);
+    }
+    scene.add(blobs);
 
-    // ---------- braided rug ----------
+    // ---------- flat braided rug (under the coffee table) ----------
     const rugCols = [0xf3e7cf, 0x9fb68f, 0xf3e7cf, 0xdcc9a4];
-    [[4.6, .5], [3.5, .42], [2.5, .34], [1.6, .26]].forEach(([r, tube], i) => {
-      const ring = mesh(new T.TorusGeometry(r, tube, 7, 26), std(rugCols[i], { roughness: .95 }), -4, .07 + tube * .3, -6.5);
+    [[3.6, .22], [2.8, .18], [2, .15], [1.2, .12]].forEach(([r, tube], i) => {
+      const ring = mesh(new T.TorusGeometry(r, tube, 7, 26), std(rugCols[i], { roughness: .95 }), -4, tube * .6, -6.5);
       ring.rotation.x = -Math.PI / 2; ring.receiveShadow = true;
     });
 
@@ -175,18 +195,18 @@ startGame({
     mesh(new T.CylinderGeometry(.3, .42, 1, 10), woodMat, 0, .5, 0, table);
     mesh(new T.CylinderGeometry(.9, 1, .14, 14), woodMat, 0, .07, 0, table);
     mesh(new T.CylinderGeometry(1.15, 1.15, .03, 20), std(0xfff6e8, { roughness: .95 }), 0, 1.18, 0, table); // lace doily
-    mesh(new T.CylinderGeometry(.22, .2, .34, 12), std(0xf5a8bc), -.7, 1.36, .4, table); // mug
-    const handle = mesh(new T.TorusGeometry(.14, .045, 6, 12), std(0xf5a8bc), -.92, 1.36, .4, table);
+    mesh(new T.CylinderGeometry(.24, .22, .38, 12), std(0xf5a8bc), -.7, 1.38, .4, table); // mug
+    const handle = mesh(new T.TorusGeometry(.15, .05, 6, 12), std(0xf5a8bc), -.95, 1.38, .4, table);
     handle.rotation.y = Math.PI / 2;
     mesh(new T.CylinderGeometry(.2, .26, .5, 12), std(0x9fc6d8), .55, 1.44, -.3, table); // vase
     const daisyWhite = std(0xfffdf2), daisyY = std(0xf5c74a);
-    const dGeo = new T.SphereGeometry(.14, 8, 6);
-    for (let i = 0; i < 5; i++) {
-      const a = i / 5 * Math.PI * 2;
+    const dGeo = new T.SphereGeometry(.16, 8, 6);
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2;
       mesh(new T.CylinderGeometry(.02, .02, .5, 5), std(0x6fa05a), .55 + Math.cos(a) * .1, 1.85, -.3 + Math.sin(a) * .1, table);
       const d = mesh(dGeo, daisyWhite, .55 + Math.cos(a) * .14, 2.1, -.3 + Math.sin(a) * .14, table);
       d.scale.y = .45;
-      mesh(new T.SphereGeometry(.06, 6, 5), daisyY, .55 + Math.cos(a) * .14, 2.17, -.3 + Math.sin(a) * .14, table);
+      mesh(new T.SphereGeometry(.07, 6, 5), daisyY, .55 + Math.cos(a) * .14, 2.17, -.3 + Math.sin(a) * .14, table);
     }
     solid(-4, -6.5, 3.2, 3.2);
 
@@ -246,32 +266,62 @@ startGame({
     mesh(new RoundedBoxGeometry(1.7, 1.9, .22, 2, .08), woodMat, 0, 2.2, -.75, chair);
     for (const [lx, lz] of [[-.7, -.7], [.7, -.7], [-.7, .7], [.7, .7]])
       mesh(new T.CylinderGeometry(.09, .11, 1.15, 8), woodMat, lx, .57, lz, chair);
-    mesh(new RoundedBoxGeometry(1.45, .22, 1.45, 2, .08), std(0x9fb68f), 0, 1.35, .05, chair); // cushion
-    mesh(new T.BoxGeometry(1.45, .05, .3), std(0xdbe8d2), 0, 1.47, .05, chair);
-    mesh(new T.BoxGeometry(.3, .05, 1.45), std(0xdbe8d2), 0, 1.47, .05, chair);
+    mesh(new RoundedBoxGeometry(1.45, .22, 1.45, 2, .08), std(0xf2efe0), 0, 1.35, .05, chair); // gingham cushion
+    const gingham = std(0x9fb68f);
+    for (const o of [-.38, .38]) {
+      mesh(new T.BoxGeometry(1.45, .05, .34), gingham, 0, 1.47, .05 + o, chair);
+      mesh(new T.BoxGeometry(.34, .05, 1.45), gingham, o, 1.47, .05, chair);
+    }
     solid(10, 3.5, 2.2, 2.2);
 
     // ---------- knitted pouf ----------
     const pouf = mesh(new T.SphereGeometry(.85, 14, 10), std(0xf0d9b8, { roughness: 1 }), 2.5, .5, 5.5);
     pouf.scale.y = .62;
 
-    // ---------- wicker basket (the goal) ----------
-    const basket = new T.Group(); basket.position.set(BASKET.x, 0, BASKET.z); scene.add(basket);
-    const wicker = std(0xc9a05e, { roughness: 1 });
-    mesh(new T.CylinderGeometry(.95, .75, .7, 14, 1, true), wicker, 0, .35, 0, basket);
-    mesh(new T.CylinderGeometry(.75, .75, .06, 14), wicker, 0, .06, 0, basket);
-    const rim = mesh(new T.TorusGeometry(.95, .1, 7, 18), std(0xb08745, { roughness: 1 }), 0, .7, 0, basket);
+    // ---------- big wicker basket (the goal): woven torus rings + paw sign ----------
+    const basket = new T.Group(); basket.position.set(BASKET.x, 0, BASKET.z); basket.rotation.y = -.4; scene.add(basket);
+    const wicker = std(0xd8b071, { roughness: 1 }), wickerDark = std(0xc2985a, { roughness: 1 });
+    mesh(new T.CylinderGeometry(1.2, 1.15, .1, 16), wickerDark, 0, .07, 0, basket); // base
+    const ringRows = 4;
+    const rings = new T.InstancedMesh(new T.TorusGeometry(1, .13, 6, 20), wicker, ringRows);
+    const rm = new T.Matrix4();
+    for (let i = 0; i < ringRows; i++) {
+      const s = 1.16 + i * .17;
+      rm.makeRotationX(Math.PI / 2).setPosition(0, .26 + i * .26, 0);
+      rm.scale(new T.Vector3(s, s, s));
+      rings.setMatrixAt(i, rm);
+    }
+    rings.castShadow = true; basket.add(rings);
+    const ribs = new T.InstancedMesh(new T.CylinderGeometry(.07, .07, 1.05, 5), wickerDark, 12);
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2;
+      rm.identity().setPosition(Math.cos(a) * 1.42, .58, Math.sin(a) * 1.42);
+      ribs.setMatrixAt(i, rm);
+    }
+    basket.add(ribs);
+    const rim = mesh(new T.TorusGeometry(1.82, .16, 7, 22), wickerDark, 0, 1.06, 0, basket);
     rim.rotation.x = Math.PI / 2;
+    // paw-print sign hanging on the front
+    const sign = new T.Group(); sign.position.set(0, .62, 1.62); sign.rotation.x = -.12; basket.add(sign);
+    mesh(new RoundedBoxGeometry(1.15, .8, .12, 2, .05), std(0xfbf3dd), 0, 0, 0, sign);
+    const pawMat = std(0xa87c48);
+    const pad = mesh(new T.SphereGeometry(.2, 8, 6), pawMat, 0, -.12, .08, sign); pad.scale.set(1.15, .85, .35);
+    for (const [tx, ty] of [[-.26, .16], [0, .24], [.26, .16]]) {
+      const toe = mesh(new T.SphereGeometry(.1, 7, 6), pawMat, tx, ty, .08, sign); toe.scale.z = .4;
+    }
     // bouncing arrow hints where to deliver
     const arrow = mesh(new T.ConeGeometry(.35, .7, 8), std(0xf5c74a), BASKET.x, 2.2, BASKET.z);
     arrow.rotation.x = Math.PI; arrow.visible = false;
     const basketGlow = mesh(new T.TorusGeometry(1.25, .06, 6, 22), new T.MeshBasicMaterial({ color: 0xf5c74a, transparent: true, opacity: .6 }), BASKET.x, .06, BASKET.z);
     basketGlow.rotation.x = -Math.PI / 2; basketGlow.visible = false;
 
-    // ---------- the kitten ----------
+    // ---------- the kitten (big + cute, head turns toward the nearest ball) ----------
     const cat = makeKitten();
-    cat.object.scale.setScalar(1.3);
+    cat.object.scale.setScalar(1.6);
     scene.add(cat.object);
+    // find the head group inside the toy so we can steer it
+    let head = null;
+    cat.object.traverse(o => { if (o.isGroup && Math.abs(o.position.y - .66) < .001 && Math.abs(o.position.z - .36) < .001) head = o; });
     const pos = new T.Vector3(0, 0, 5);
     let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0;
     const fwd = new T.Vector3();
@@ -281,7 +331,7 @@ startGame({
     // dust puffs behind the paws
     const puffMat = new T.MeshBasicMaterial({ color: 0xfff6e8, transparent: true, opacity: 0, depthWrite: false });
     const puffs = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 4; i++) {
       const p = mesh(new T.SphereGeometry(.18, 7, 6), puffMat.clone());
       p.visible = false; p.userData.t = -1; puffs.push(p);
     }
@@ -351,8 +401,11 @@ startGame({
       hud();
     }
 
+    const PILE = [[.55, .62, .3], [-.55, .62, -.4], [.1, .62, -.65], [-.2, .62, .6],
+      [.5, 1.25, -.15], [-.45, 1.25, .2], [0, 1.8, 0], [0, .62, 0]];
     function deliverBall(b) {
       b.delivered = true; delivered++;
+      b.slot = PILE[Math.min(delivered - 1, PILE.length - 1)];
       api.burst(b.mesh.position.clone().setY(1), [b.color, 0xffd23f, 0xffffff], 26);
       api.melody([440, 554, 659, 880], .09); // happy rising meow
       b.reel = 1; // yarn reels in
@@ -417,6 +470,23 @@ startGame({
       cat.object.position.set(pos.x, pos.y, pos.z);
       cat.object.rotation.y = yaw;
       cat.update(dt, moveAmt);
+      // turn the head toward the nearest ball (or the butterfly) — very cute
+      if (head) {
+        let lx = null, lz = null, ly = 0, bd2 = 1e9;
+        for (const b of balls) {
+          if (b.delivered) continue;
+          const d = Math.hypot(b.x - pos.x, b.z - pos.z);
+          if (d < bd2) { bd2 = d; lx = b.x; lz = b.z; ly = b.mesh.position.y; }
+        }
+        if (butterflyLife > 0) { lx = butterfly.position.x; lz = butterfly.position.z; ly = butterfly.position.y; }
+        if (lx !== null) {
+          let a = Math.atan2(lx - pos.x, lz - pos.z) - yaw;
+          while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2;
+          a = Math.max(-1, Math.min(1, a));
+          head.rotation.y += (a - head.rotation.y) * Math.min(dt * 6, 1);
+          head.rotation.x += ((ly < .9 ? .22 : 0) - head.rotation.x) * Math.min(dt * 6, 1);
+        }
+      }
       hist.push([pos.x, pos.z]); if (hist.length > 260) hist.shift();
       // dust puffs behind the paws while running
       puffT -= dt;
@@ -440,10 +510,11 @@ startGame({
       const spd = level.ballSpeed || 2;
       for (const b of balls) {
         if (b.delivered) {
-          // settle into the basket, yarn reels in
-          b.mesh.position.x += (BASKET.x - b.mesh.position.x) * Math.min(dt * 6, 1);
-          b.mesh.position.z += (BASKET.z - b.mesh.position.z) * Math.min(dt * 6, 1);
-          b.mesh.position.y += (BALL_R + .35 - b.mesh.position.y) * Math.min(dt * 6, 1);
+          // settle into a pile inside the basket, yarn reels in
+          const s = b.slot, k = Math.min(dt * 6, 1);
+          b.mesh.position.x += (BASKET.x + s[0] - b.mesh.position.x) * k;
+          b.mesh.position.z += (BASKET.z + s[2] - b.mesh.position.z) * k;
+          b.mesh.position.y += (s[1] - b.mesh.position.y) * k;
           if (b.tube && b.reel > 0) {
             b.reel -= dt * 2.5;
             b.tube.material.opacity = Math.max(0, b.reel);
@@ -457,8 +528,8 @@ startGame({
           const bx = pos.x - f.x * 1.6, bz = pos.z - f.z * 1.6;
           b.mesh.position.set(bx, BALL_R + .15 + Math.sin(api.time * 3) * .07, bz);
           b.mesh.rotation.x += dt * 5; b.mesh.rotation.z += dt * 2;
-          // delivery: walk into the basket
-          if (Math.hypot(pos.x - BASKET.x, pos.z - BASKET.z) < 1.6) { deliverBall(b); continue; }
+          // delivery: drop it into the basket when close to the rim
+          if (Math.hypot(pos.x - BASKET.x, pos.z - BASKET.z) < 2.7) { deliverBall(b); continue; }
           continue;
         }
         // hidden balls nap under the sofa and peek out when you come close
@@ -516,17 +587,18 @@ startGame({
       for (const b of balls) {
         if (!b.caught || b.delivered) continue;
         const pts = [b.mesh.position.clone()];
-        for (let i = 2; i < hist.length; i += 4) {
+        for (let i = 2; i < hist.length; i += 2) {
           pts.push(new T.Vector3(hist[hist.length - i][0], .08, hist[hist.length - i][1]));
-          if (i > 120) break;
+          if (i > 140) break;
         }
         if (pts.length < 3) continue;
         const curve = new T.CatmullRomCurve3(pts);
-        const geo = new T.TubeGeometry(curve, Math.min(pts.length * 2, 48), .06, 5, false);
+        const geo = new T.TubeGeometry(curve, Math.min(pts.length * 3, 96), .06, 7, false);
+        const soft = new T.Color(b.color).lerp(new T.Color(0xffffff), .18);
         if (!b.tube) {
-          b.tube = new T.Mesh(geo, std(b.color, { roughness: .9, transparent: true }));
+          b.tube = new T.Mesh(geo, std(soft, { roughness: .9, transparent: true }));
           scene.add(b.tube);
-        } else { b.tube.geometry.dispose(); b.tube.geometry = geo; }
+        } else { b.tube.geometry.dispose(); b.tube.geometry = geo; b.tube.material.color.copy(soft); }
       }
     }
 
@@ -583,7 +655,7 @@ startGame({
         updateBalls(dt);
         updateTrails(dt);
         updateExtras(dt);
-        api.follow(cat.object, new T.Vector3(0, 10, 8.5));
+        api.follow(cat.object, new T.Vector3(0, 6.5, 9), .07);
       },
       autoplay() {
         // stuck watch: if we barely moved in the last second, jump to a random clear waypoint
@@ -605,6 +677,7 @@ startGame({
         if (carrying) {
           const dx = BASKET.x - pos.x, dz = BASKET.z - pos.z;
           const d = Math.hypot(dx, dz) || 1;
+          if (d < 2.6) return { x: 0, y: 0, action: false }; // stand at the rim, drop it in
           return steer(dx / d, dz / d, BASKET.x, BASKET.z);
         }
         // pick the nearest free ball (hysteresis keeps the same target)

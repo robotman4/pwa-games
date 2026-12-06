@@ -2,7 +2,7 @@
 // roof clutter — all instanced to keep draw calls low.
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 
-export function buildHouseDetails(THREE, scene, level, { wins, fboxes, awns, doors, tanks, ants }) {
+export function buildHouseDetails(THREE, scene, level, { wins, fboxes, awns, doors, tanks, ants, parapets = [], chimneys = [] }) {
   const S = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, ...o });
   const ob = new THREE.Object3D(), tmpC = new THREE.Color();
   const faceRY = face => [0, Math.PI, Math.PI / 2, -Math.PI / 2][face];
@@ -77,4 +77,27 @@ export function buildHouseDetails(THREE, scene, level, { wins, fboxes, awns, doo
       ob.position.set(x, y + .8, z); ob.updateMatrix(); knobIM.setMatrixAt(i, ob.matrix);
     });
     scene.add(tankIM, antIM, knobIM);
+    // parapet rims around flat-roof shops (tinted like the shop's trim color)
+    if (parapets.length) {
+      const parIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .42, .18), S(0xffffff), parapets.length);
+      parIM.castShadow = true; parIM.frustumCulled = false;
+      parapets.forEach(([x, y, z, ry, sx, tint], i) => {
+        ob.rotation.set(0, ry, 0); ob.scale.set(sx, 1, 1); ob.position.set(x, y, z); ob.updateMatrix();
+        parIM.setMatrixAt(i, ob.matrix); parIM.setColorAt(i, tmpC.setHex(tint));
+      });
+      scene.add(parIM);
+    }
+    // brick chimneys with a little cap on the pitched roofs
+    if (chimneys.length) {
+      const chIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.5, .95, .5), S(0xffffff), chimneys.length);
+      const capIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.66, .16, .66), S(0x8d6e63), chimneys.length);
+      chIM.castShadow = true; chIM.frustumCulled = capIM.frustumCulled = false;
+      chimneys.forEach(([x, y, z, tint], i) => {
+        ob.rotation.set(0, 0, 0); ob.scale.setScalar(1);
+        ob.position.set(x, y, z); ob.updateMatrix(); chIM.setMatrixAt(i, ob.matrix);
+        chIM.setColorAt(i, tmpC.setHex(tint));
+        ob.position.set(x, y + .55, z); ob.updateMatrix(); capIM.setMatrixAt(i, ob.matrix);
+      });
+      scene.add(chIM, capIM);
+    }
 }

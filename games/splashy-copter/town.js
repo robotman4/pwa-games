@@ -23,10 +23,13 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   }
   scene.add(roadIM);
 
-  // white dashed center lines
+  // white dashed center lines (skipped near intersections, so they never form a "+")
   const dashGeo = new THREE.PlaneGeometry(.28, 1.3).rotateX(-Math.PI / 2);
+  const CROSS = [...Array(N + 1)].map((_, i) => LINE(i));
+  const nearCross = t => CROSS.some(L => Math.abs(t - L) < 4.4);
   const dashes = [];
   for (let i = 0; i <= N; i++) for (let t = -HALF - 2; t <= HALF + 2; t += 2.6) {
+    if (nearCross(t)) continue;
     dashes.push([LINE(i), t, 0], [t, LINE(i), 1]);
   }
   const dashIM = new THREE.InstancedMesh(dashGeo, S(0xffffff, { emissive: 0x444444 }), dashes.length);
@@ -157,26 +160,21 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
     spots.push([x, z]);
   }
   const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .24, 1, 8), S(0x8d6e63), TREES);
-  const crownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0xffffff), TREES * 6);
+  const crownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x6cc04a, { roughness: .8 }), TREES * 6);
   trunkIM.frustumCulled = crownIM.frustumCulled = false;
-  const GREENS = [0x4faf4a, 0x6fc25a, 0x3f9440];
   spots.forEach(([x, z], i) => {
     const s = .85 + Math.random() * .5;
     dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
     dummy.position.set(x, .5 * s, z); dummy.scale.set(s, s, s); dummy.updateMatrix();
     trunkIM.setMatrixAt(i, dummy.matrix);
-    const g1 = GREENS[i % GREENS.length], g2 = GREENS[(i + 1) % GREENS.length];
-    crownIM.setColorAt(i * 6, col.setHex(g1));
     for (let k = 0; k < 6; k++) {
       const a = k / 5 * Math.PI * 2, top = k === 5;
       dummy.position.set(x + (top ? 0 : Math.cos(a) * .55 * s), (1.35 + (top ? .55 : Math.sin(a * 1.7) * .18)) * s,
         z + (top ? 0 : Math.sin(a) * .55 * s));
       dummy.scale.setScalar((top ? .78 : .55 + Math.random() * .15) * s);
       dummy.updateMatrix(); crownIM.setMatrixAt(i * 6 + k, dummy.matrix);
-      if (!top) crownIM.setColorAt(i * 6 + k, col.setHex(g2));
     }
   });
-  crownIM.instanceColor.needsUpdate = true;
   scene.add(trunkIM, crownIM);
 
   // ---------- flower bushes ----------
