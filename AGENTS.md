@@ -80,6 +80,10 @@ Keep only ONE music instance alive (module-level variable; stop the old one in b
 < 400k triangles per frame (the test checks it; iPads choke above). Anything instanced many times must be low-poly: spheres 10×8,
 cylinders/cones 6–8 segments, capsules (2, 6). 300 flowers × a 2,000-triangle flower = 600k: too much.
 
+## Pacing and controls (player feedback)
+Each level should take a calm player 1–2 minutes (par ~60–120 s); worlds must be big enough for that. Controls must be gentle:
+smoothed steering, turn rates ≤ ~1.8 rad/s, gentle acceleration. Small kids can't handle twitchy controls.
+
 ## Camera rule
 Use a simple lead-follow: `api.follow(focusObj, offset, .07)` where focusObj sits at the player + 30% toward the current goal
 (capped ~2.5 units). Never build accumulating "nudge"/integrator framing — it drifts and pushes the player off screen.
