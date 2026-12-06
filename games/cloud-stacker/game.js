@@ -143,18 +143,18 @@ function build(api, level, index) {
 
   // ---- instanced scenery ----
   const inst = {
-    cloud: new Instances(sphGeo, cloudMat, 300),
-    rock: new Instances(sphGeo, rockMat, 200),
-    grass: new Instances(boxGeo, grassMat, 20),
-    leaf: new Instances(sphGeo, leafMat, 150),
-    trunk: new Instances(new THREE.CylinderGeometry(1, 1.2, 1, 8), trunkMat, 30),
-    house: new Instances(boxGeo, mat(0xffffff, { roughness: .6 }), 8),
-    roof: new Instances(new THREE.ConeGeometry(1, 1, 4), mat(0xffffff, { roughness: .6 }), 8),
-    vine: new Instances(heartGeo, leafMat, 80),   // heart leaves, grow slowly on old bricks
-    flower: new Instances(sphGeo, mat(0xffffff), 24),
+    cloud: new Instances(sphGeo, cloudMat, 700),
+    rock: new Instances(sphGeo, rockMat, 450),
+    grass: new Instances(boxGeo, grassMat, 40),
+    leaf: new Instances(sphGeo, leafMat, 220),
+    trunk: new Instances(new THREE.CylinderGeometry(1, 1.2, 1, 8), trunkMat, 45),
+    house: new Instances(boxGeo, mat(0xffffff, { roughness: .6 }), 10),
+    roof: new Instances(new THREE.ConeGeometry(1, 1, 4), mat(0xffffff, { roughness: .6 }), 10),
+    vine: new Instances(heartGeo, leafMat, 150),   // heart leaves, grow slowly on old bricks
+    flower: new Instances(sphGeo, mat(0xffffff), 40),
   };
-  // big soft cloud sea below + puffs around
-  for (let i = 0; i < 13; i++) cloudPuffs(inst.cloud, -17 + i * 2.8 + Math.random(), -3.5 - Math.random() * 2, -4 - Math.random() * 8, 1.4 + Math.random() * 1.4);
+  // big soft cloud sea below + puffs around (spans the whole 22-column sky)
+  for (let i = 0; i < 20; i++) cloudPuffs(inst.cloud, -22 + i * 2.3 + Math.random(), -3.5 - Math.random() * 2, -4 - Math.random() * 8, 1.4 + Math.random() * 1.4);
   // background clouds drift gently across the sky (animated in driftClouds())
   const bgPuffs = [], bgClusters = [];
   for (let i = 0; i < 8; i++) {
@@ -186,10 +186,12 @@ function build(api, level, index) {
       inst.roof.add(x1 + w * .7, rowY(r) + .55, -6, .95, .8, .95, Math.PI / 4, 0xe2574c);
     }
   };
-  farIsland(-9, -7, 1, { trees: 2, house: true });
-  farIsland(9, 11, 4, { trees: 1 });
-  farIsland(-6, -5, 8, { trees: 1 });
-  farIsland(12, 13, 10, { trees: 2 });
+  farIsland(-15, -13, 1, { trees: 2, house: true });
+  farIsland(13, 15, 4, { trees: 1 });
+  farIsland(-9, -8, 8, { trees: 1 });
+  farIsland(16, 17, 10, { trees: 2 });
+  farIsland(-6, -5, 12, { trees: 1, house: true });
+  farIsland(6, 7, 13, { trees: 1 });
   // warm sun glow
   const sunBall = new THREE.Mesh(sphGeo, new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
   sunBall.position.set(-14, 16, -30); sunBall.scale.setScalar(2.2); scene.add(sunBall);
@@ -230,8 +232,8 @@ function build(api, level, index) {
   const aStem = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .5, 8), aM); aStem.position.y = .45; arrow.add(aStem);
   arrow.position.set(gcx, rowY(goalStand) + 1.6, 0); scene.add(arrow);
 
-  // ---- level 11 & 12 dressing: dusk sun / night sky + smiley moon / cloud pillar + checkpoint ----
-  let nightFx = null, moonFx = null, cpFlag = null, cpDone = false;
+  // ---- level 11 & 12 dressing: dusk sun / night sky + smiley moon / cloud pillar / rest islands ----
+  let nightFx = null, moonFx = null;
   if (level.dusk) {
     // golden-pink sunset: the sun sits low on the horizon, big and warm
     sunBall.position.set(-15, 3.5, -30); sunBall.scale.setScalar(3.4);
@@ -243,18 +245,22 @@ function build(api, level, index) {
     moonFx = addSmileMoon(scene, gcx + 2.4, rowY(goalStand) + 2.2, -4);   // the big smiling moon up top
   }
   if (level.pillar !== undefined) {
-    // a floating cloud pillar in the middle of the gap: the last bridge pieces really rest on it
-    top[level.pillar] = 4;
+    // a floating cloud pillar in the middle of the gap: bridge pieces really rest on it
+    const pt = Math.max(4, level.goalUp - 3);
+    top[level.pillar] = pt;
     const px = colX(level.pillar);
-    for (let y = rowY(4) - .5; y > -3.2; y -= .85) cloudPuffs(inst.cloud, px + (Math.random() - .5) * .3, y, 0, .5 + Math.random() * .2);
+    for (let y = rowY(pt) - .5; y > -3.2; y -= .85) cloudPuffs(inst.cloud, px + (Math.random() - .5) * .3, y, 0, .5 + Math.random() * .2);
   }
-  if (level.checkpoint !== undefined) {
-    // gold checkpoint flag on the mid-staircase + a little cloud island under that tread
-    cloudPuffs(inst.cloud, colX(level.checkpoint), rowY(2) - .3, 0, .55);
-    cpFlag = makeFlag(0xffc93c, 0xff4d5a, .8);
-    cpFlag.visible = false;   // pops up when the first brick lands on the checkpoint column
-    scene.add(cpFlag);
-  }
+  // rest islands: small cloud islands + gold flags part-way up the staircase.
+  // Each pops up when its first brick lands, and the builder celebrates on reaching it.
+  const rests = (level.rests || []).map(col => {
+    const row = dir > 0 ? col - level.kid : level.kid - col;   // staircase row at this column
+    cloudPuffs(inst.cloud, colX(col), rowY(row) - .35, 0, .6);
+    const flag = makeFlag(0xffc93c, 0xff4d5a, .8);
+    flag.visible = false;
+    scene.add(flag);
+    return { col, flag, done: false };
+  });
 
   for (const k of ['cloud', 'rock', 'grass', 'leaf', 'trunk', 'house', 'roof', 'vine', 'flower']) inst[k].done(scene);
 
@@ -528,7 +534,7 @@ function build(api, level, index) {
     lightRows(vp.cells);
     // juice: a gentle bell in harmony with the music + a soft low "tock", pastel burst
     if (!music && api.audio) music = startMusic(api.audio, { mood: musicMoodFor(index) });
-    music.note(.7);
+    if (music) music.note(.7);
     tock(api.audio);
     api.burst(new THREE.Vector3(colX(vp.cells[0][0]), rowY(vp.row) + .8, .6), PASTELS, 8);
     updateStars(); planWalk();
@@ -544,8 +550,8 @@ function build(api, level, index) {
   }
   activePlace = place;   // Space/Enter on the keyboard places the piece
   function updateStars() {
-    const par = level.par / 6;
-    api.setStars(used <= par ? 3 : used <= par + 3 ? 2 : 1);
+    // fewer pieces = more stars: the perfect build is exactly goalUp flat steps
+    api.setStars(used <= level.goalUp ? 3 : used <= level.goalUp + 3 ? 2 : 1);
   }
   updateStars();
 
@@ -617,13 +623,17 @@ function build(api, level, index) {
           api.sfx('star'); starPop(K.x, K.row * H + 1.5);
           riseNotes();   // a little two-note rise, in harmony with the music
         }
-        // checkpoint (level 11): a small celebration when the builder reaches the gold flag mid-climb
-        if (!cpDone && level.checkpoint !== undefined && K.col === level.checkpoint && cpFlag) {
-          cpDone = true; kid.cheer(); kid.wave(); api.sfx('star');
-          api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xfff3c4].concat(PASTELS), 16);
-          starPop(K.x, K.row * H + 1.5);
-          winArpeggio(api.audio);
-          K.pause = Math.max(K.pause, .6);   // a moment to enjoy it, then on to the second flag
+        // rest island: a small celebration when the builder reaches a rest column mid-climb
+        for (const r of rests) {
+          if (!r.done && K.col === r.col) {
+            r.done = true; kid.cheer(); kid.wave(); api.sfx('star');
+            api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xfff3c4].concat(PASTELS), 16);
+            starPop(K.x, K.row * H + 1.5);
+            winArpeggio(api.audio);
+            inst.flower.add(K.x, K.row * H + .06, .35, .07, .07, .07, 0, 0xffd23f);
+            inst.flower.mesh.instanceMatrix.needsUpdate = true;
+            K.pause = Math.max(K.pause, .6);   // a moment to enjoy it, then on to the next flag
+          }
         }
         if (!K.path.length) planWalk();
       }
@@ -730,9 +740,9 @@ function build(api, level, index) {
       b.rotation.z = -i * Math.PI / 2; blades.add(b);
     }
     windmill.add(blades); windmill.userData = { blades };
-    windmill.position.set(colX(13), rowY(6), -4); scene.add(windmill);
-    inst.grass.add(colX(13), rowY(5.4), -4, 2.4, H, 1.6);
-    inst.rock.add(colX(13), rowY(5) - .6, -4, 1); inst.rock.add(colX(13) + .7, rowY(5) - 1.1, -4, .6);
+    windmill.position.set(colX(13), rowY(9), -5); scene.add(windmill);
+    inst.grass.add(colX(13), rowY(8.4), -5, 2.4, H, 1.6);
+    inst.rock.add(colX(13), rowY(8) - .6, -5, 1); inst.rock.add(colX(13) + .7, rowY(8) - 1.1, -5, .6);
     inst.grass.mesh.instanceMatrix.needsUpdate = true; inst.rock.mesh.instanceMatrix.needsUpdate = true;
   }
   if (level.castle) {
@@ -763,7 +773,7 @@ function build(api, level, index) {
       if (birdT < 0) {   // a bird sets off across the sky
         birdT = 14 + Math.random() * 18;
         birdDir = Math.random() < .5 ? 1 : -1;
-        birdX = birdDir > 0 ? -21 : 21; birdY = 7 + Math.random() * 6;
+        birdX = birdDir > 0 ? -20 : 20; birdY = 8 + Math.random() * 8;
         bird.position.set(birdX, birdY, -7); bird.visible = true; chirpT = .3;
       }
     } else {
@@ -775,7 +785,7 @@ function build(api, level, index) {
       bW1.rotation.z = flap; bW2.rotation.z = -flap;
       chirpT -= dt;
       if (chirpT < 0) { chirpT = 2.5 + Math.random() * 2.5; soft(api.audio, { f0: 2300, f1: 3100, t: .07, v: .015 }); }
-      if ((birdDir > 0 && birdX > 22) || (birdDir < 0 && birdX < -22)) bird.visible = false;
+      if ((birdDir > 0 && birdX > 21) || (birdDir < 0 && birdX < -21)) bird.visible = false;
     }
   }
 
@@ -871,14 +881,18 @@ function build(api, level, index) {
     }
   }
 
-  // ---- autoplay: the perfect-builder bot ----
+  // ---- autoplay: the calm-builder bot ----
   // Fills only the hint cell with one flat 2-brick step toward the goal: a clean,
-  // colorful staircase in exactly goalUp pieces (that's what par is set to).
+  // colorful staircase in exactly goalUp pieces. It builds at a gentle, human-ish
+  // cadence (par / 1.1 / goalUp seconds per piece) and never lays a step more than
+  // two rows ahead of the climbing kid, so the staircase grows with the climb.
+  const botGap = THREE.MathUtils.clamp(level.par / 1.1 / level.goalUp, 2, 12);
   let botT = -1;
   function botTick() {
-    if (won || api.time - botT < .55) return;
+    if (won || api.time - botT < botGap) return;
     const h = nextHint();
     if (!h) return;
+    if (h.r > K.row + 2) return;   // wait for the climber — the stairs grow with the kid
     if (placeCells('I2', 0, dir > 0 ? h.c : h.c - 1)) botT = api.time;
     else botT = api.time - .3;   // blocked (shouldn't happen) — retry soon
   }
@@ -980,20 +994,20 @@ function build(api, level, index) {
       if (driftCloud) driftCloud.position.x = Math.sin(t * .35) * 3;
       if (nightFx) nightFx.update(t);
       if (moonFx) moonFx.update(t);
-      if (cpFlag) {
-        // the checkpoint flag pops up with the first brick on its column and rides the staircase up
-        if (!cpFlag.visible && top[level.checkpoint] >= 0) cpFlag.visible = true;
-        if (cpFlag.visible) {
-          cpFlag.position.set(colX(level.checkpoint) + .28, rowY(top[level.checkpoint]) + H / 2 - .06, .5);
-          cpFlag.userData.cloth.rotation.y = Math.sin(t * 3) * .3;
+      if (windmill) windmill.userData.blades.rotation.z -= dt * 2;
+      for (const r of rests) {
+        // the rest flag pops up with the first brick on its column and rides the staircase up
+        if (!r.flag.visible && top[r.col] >= 0) r.flag.visible = true;
+        if (r.flag.visible) {
+          r.flag.position.set(colX(r.col) + .28, rowY(top[r.col]) + H / 2 - .06, .5);
+          r.flag.userData.cloth.rotation.y = Math.sin(t * 3) * .3;
         }
       }
-      if (windmill) windmill.userData.blades.rotation.z -= dt * 2;
       if (butterfly) {
         const u = butterfly.userData; u.t += dt;
         u.w1.rotation.y = Math.sin(u.t * 18) * .7; u.w2.rotation.y = -Math.sin(u.t * 18) * .7;
         if (!u.landed) {
-          const tgt = new THREE.Vector3(colX(THREE.MathUtils.clamp(K.col + dir, 0, 9)) + .4, K.row * H + 1.3, .8);
+          const tgt = new THREE.Vector3(colX(THREE.MathUtils.clamp(K.col + dir, 0, COLS - 1)) + .4, K.row * H + 1.3, .8);
           butterfly.position.lerp(tgt, dt * 1.5);
           butterfly.position.y += Math.sin(u.t * 8) * .015;
           if (butterfly.position.distanceTo(tgt) < .3) u.landed = true;
