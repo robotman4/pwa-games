@@ -20,18 +20,21 @@ export function makeHills(scene) {
   blob(scene, false, ...parts);
 }
 
-// ----- big fluffy clouds: pure white with a little emissive glow, ONE merged mesh -----
+// ----- big fluffy clouds: pure white (unlit MeshBasic so they never look beige),
+// with a light blue-grey underside layer for volume — two merged meshes total -----
 export function makeClouds(scene) {
-  const parts = [];
+  const top = [], bot = [];
   [[-45, 26, -55, 1.2], [38, 30, -70, 1.4], [8, 34, -90, 1.6], [-68, 27, -18, 1.1], [62, 25, -28, 1.2],
     [-18, 31, 55, 1.3], [55, 28, 40, 1]].forEach(([x, y, z, s]) => {
     for (let k = 0; k < 5; k++) {
       const r = (1.6 + Math.random()) * s;
-      parts.push([SPH_LO, 0xffffff, x + (k - 2) * 1.7 * s, y + (k % 2) * .8 * s, z + (Math.random() - .5) * 1.5, r, r * .72, r]);
+      const cx = x + (k - 2) * 1.7 * s, cy = y + (k % 2) * .8 * s, cz = z + (Math.random() - .5) * 1.5;
+      top.push({ geo: SPH_LO, color: 0xffffff, mat: M4(cx, cy, cz, r, r * .72, r) });
+      bot.push({ geo: SPH_LO, color: 0xe8f0fa, mat: M4(cx, cy - r * .3, cz, r * .96, r * .55, r * .96) }); // shaded belly
     }
   });
-  const m = blob(scene, false, ...parts);
-  m.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, emissive: 0xffffff, emissiveIntensity: .3 });
+  const basic = new THREE.MeshBasicMaterial({ vertexColors: true });
+  scene.add(mergeMesh(top, basic), mergeMesh(bot, basic));
 }
 
 // ----- round cauliflower trees: trunk IM + crown-sphere IM (2 greens) + apple IM -----
@@ -133,63 +136,125 @@ export function makePebbles(scene, road, rnd, dum) {
   IM.count = n; scene.add(IM);
 }
 
-// ----- big yellow buttercup clusters hugging the road edge near the start (foreground) -----
-export function makeBigFlowers(scene, road, rnd) {
-  const IM = new THREE.InstancedMesh(SPH_TINY, new THREE.MeshStandardMaterial({ roughness: .7 }), 72);
+// ----- tiny buttercup flowers: 5 petal spheres around an orange center on a green stem,
+// ~0.25 across. One InstancedMesh for petals, one for centers, one for stems — 3 draw calls total. -----
+function flowerMeshes(scene, centers, rnd) {
+  const n = centers.length;
+  const petals = new THREE.InstancedMesh(SPH_TINY, new THREE.MeshStandardMaterial({ roughness: .6 }), n * 5);
+  const middles = new THREE.InstancedMesh(SPH_TINY, mat(0xff8a1e), n);
+  const stems = new THREE.InstancedMesh(CYL, mat(0x3f9a3a), n);
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   const C = [0xffd21e, 0xffe84a, 0xffc400, 0xffdd33];
-  // walk the first stretch of road, drop clusters of 6 big blossoms on both sides
-  let fi = 0, s = 2;
-  const at = (d) => { // point + normal at distance d along the first segments
-    let acc = 0;
-    for (let i = 0; i < road.length - 1; i++) {
-      const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
-      if (acc + len >= d) { const t = (d - acc) / len; return { x: x1 + dx * t, z: z1 + dz * t, nx: -dz / len, nz: dx / len }; }
-      acc += len;
+  let pi = 0;
+  centers.forEach(([x, z, s]) => {
+    const h = .16 * s;
+    dummy.rotation.set(0, 0, 0);
+    dummy.position.set(x, h / 2, z); dummy.scale.set(.018 * s, h, .018 * s); dummy.updateMatrix();
+    stems.setMatrixAt(pi, dummy.matrix);
+    dummy.position.set(x, h + .02 * s, z); dummy.scale.setScalar(.035 * s); dummy.updateMatrix();
+    middles.setMatrixAt(pi, dummy.matrix);
+    for (let k = 0; k < 5; k++) { // 5 tiny petals in a ring
+      const a = k / 5 * Math.PI * 2;
+      dummy.position.set(x + Math.cos(a) * .07 * s, h + .015 * s, z + Math.sin(a) * .07 * s);
+      dummy.scale.set(.045 * s, .028 * s, .045 * s); dummy.updateMatrix();
+      petals.setMatrixAt(pi * 5 + k, dummy.matrix);
+      petals.setColorAt(pi * 5 + k, col.set(C[(rnd() * C.length) | 0]));
     }
-    return null;
-  };
-  while (fi < 72 && s < 26) {
-    const p = at(s); if (!p) break;
+    pi++;
+  });
+  [petals, middles, stems].forEach(im => { im.instanceMatrix.needsUpdate = true; scene.add(im); });
+  if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+}
+
+// ----- buttercups: field clusters + a foreground cluster hugging the road edge near the start -----
+export function makeFlowers(scene, rnd, nearRoad, road) {
+  const centers = [];
+  // field clusters
+  for (let p = 0; p < 14; p++) {
+    const x = (rnd() - .5) * 80, z = -rnd() * 78 + 8;
+    if (nearRoad(x, z)) continue;
+    for (let k = 0; k < 10; k++) centers.push([x + (rnd() - .5) * 3.5, z + (rnd() - .5) * 3.5, .8 + rnd() * .5]);
+  }
+  // big roadside cluster near the start (both sides of the first stretch)
+  let s = 2;
+  while (s < 26) {
+    const p = pathAt(road, s); if (!p) break;
     for (const side of [-1, 1]) {
-      if (fi >= 72) break;
       const cx = p.x + p.nx * side * (3.6 + rnd()), cz = p.z + p.nz * side * (3.6 + rnd());
-      for (let k = 0; k < 6 && fi < 72; k++, fi++) {
-        dummy.position.set(cx + (rnd() - .5) * 1.6, .3 + rnd() * .2, cz + (rnd() - .5) * 1.6);
-        dummy.scale.setScalar(.3 + rnd() * .18); dummy.updateMatrix();
-        IM.setMatrixAt(fi, dummy.matrix);
-        IM.setColorAt(fi, col.set(C[(rnd() * C.length) | 0]));
-      }
+      for (let k = 0; k < 7; k++) centers.push([cx + (rnd() - .5) * 1.8, cz + (rnd() - .5) * 1.8, 1 + rnd() * .5]);
     }
     s += 2.6 + rnd() * 2;
   }
-  IM.count = fi; IM.instanceMatrix.needsUpdate = true;
-  if (IM.instanceColor) IM.instanceColor.needsUpdate = true;
-  scene.add(IM);
+  flowerMeshes(scene, centers, rnd);
+}
+function pathAt(road, d) { // point + normal at distance d along the road
+  let acc = 0;
+  for (let i = 0; i < road.length - 1; i++) {
+    const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+    if (acc + len >= d) { const t = (d - acc) / len; return { x: x1 + dx * t, z: z1 + dz * t, nx: -dz / len, nz: dx / len }; }
+    acc += len;
+  }
+  return null;
 }
 
-// ----- yellow buttercup flowers in clusters -----
-export function makeFlowers(scene, rnd, nearRoad) {
-  const flowerMat = new THREE.MeshStandardMaterial({ roughness: .8 });
-  const flowers = new THREE.InstancedMesh(SPH_TINY, flowerMat, 120);
-  const dummy = new THREE.Object3D();
-  const C = [0xffd21e, 0xffe84a, 0xffd21e, 0xffc400, 0xffffff, 0xff9d2e];
-  let fi = 0;
-  for (let p = 0; p < 14 && fi < 120; p++) {
-    const x = (rnd() - .5) * 80, z = -rnd() * 78 + 8;
-    if (nearRoad(x, z)) continue;
-    for (let k = 0; k < 9 && fi < 120; k++, fi++) {
-      dummy.position.set(x + (rnd() - .5) * 3.5, .18, z + (rnd() - .5) * 3.5);
-      dummy.scale.setScalar(.13 + rnd() * .1); dummy.updateMatrix();
-      flowers.setMatrixAt(fi, dummy.matrix);
-      flowers.setColorAt(fi, new THREE.Color(C[(rnd() * C.length) | 0]));
+// ----- bumpy dirt shortcut: pick the sharpest road corner and cut it with a dirt path.
+// Returns the waypoint list, or null when no corner is sharp enough. -----
+export function findDirtShortcut(road) {
+  let bi = -1, bestTurn = 1.15;
+  for (let i = 1; i < road.length - 1; i++) {
+    const [ax, az] = road[i - 1], [bx, bz] = road[i], [cx, cz] = road[i + 1];
+    const v1x = ax - bx, v1z = az - bz, v2x = cx - bx, v2z = cz - bz;
+    const l1 = Math.hypot(v1x, v1z) || 1, l2 = Math.hypot(v2x, v2z) || 1;
+    const turn = Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1z * v2z) / (l1 * l2))));
+    if (turn > bestTurn) { bestTurn = turn; bi = i; }
+  }
+  if (bi < 1) return null;
+  const A = road[bi - 1], B = road[bi], C = road[bi + 1];
+  // bow the path a little toward the corner so it stays shorter than the road
+  return [A, [(A[0] + C[0]) / 2 * .72 + B[0] * .28, (A[1] + C[1]) / 2 * .72 + B[1] * .28], C];
+}
+
+// ----- bumpy dirt shortcut path itself -----
+export function makeDirtPath(scene, pts) {
+  const dum = new THREE.Object3D();
+  const im = new THREE.InstancedMesh(BOX, mat(0xa8763e), pts.length - 1);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
+    dum.position.set((x1 + x2) / 2, .07, (z1 + z2) / 2); dum.rotation.set(0, a, 0);
+    dum.scale.set(3.4, .14, len + 3.4); dum.updateMatrix(); im.setMatrixAt(i, dum.matrix);
+  }
+  scene.add(im);
+  // little bumps & ruts so it reads as "rough"
+  const bumps = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+    for (let k = 0; k < 4; k++) {
+      const t = rndB();
+      bumps.push([x1 + (x2 - x1) * t + (rndB() - .5) * 2, .1, z1 + (z2 - z1) * t + (rndB() - .5) * 2, .25 + rndB() * .3]);
     }
   }
-  flowers.count = fi; flowers.instanceMatrix.needsUpdate = true;
-  if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
-  scene.add(flowers);
+  const bim = new THREE.InstancedMesh(SPH_LO, mat(0x8f6234), bumps.length);
+  bumps.forEach(([x, y, z, r], i) => {
+    dum.rotation.set(0, 0, 0); dum.position.set(x, y, z); dum.scale.set(r, r * .45, r); dum.updateMatrix();
+    bim.setMatrixAt(i, dum.matrix);
+  });
+  scene.add(bim);
+  const segs = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+    segs.push({ x1, z1, dx: x2 - x1, dz: z2 - z1, l2: (x2 - x1) ** 2 + (z2 - z1) ** 2 || 1 });
+  }
+  return { check(x, z) {
+    for (const s of segs) {
+      const t = Math.max(0, Math.min(1, ((x - s.x1) * s.dx + (z - s.z1) * s.dz) / s.l2));
+      if (Math.hypot(x - (s.x1 + s.dx * t), z - (s.z1 + s.dz * t)) < 2) return true;
+    }
+    return false;
+  } };
 }
+let seedB = 31; const rndB = () => (seedB = (seedB * 16807) % 2147483647) / 2147483647;
 
 // ----- red dairy barn with white X-trim doors + two grey silos with blue domes -----
 export function makeBarn(scene, x, z) {

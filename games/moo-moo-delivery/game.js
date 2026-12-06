@@ -1,132 +1,13 @@
 import { startGame, THREE } from '../../shared/engine.js';
-import { BOX, SPH, CYL, CONE, CONE12, TOR, mat, put, mergeMesh, blob, M4, makeItem, itemParts, GLOW } from './art.js';
+import { BOX, SPH, SPH_TINY, CYL, CONE, CONE12, TOR, RBOX, mat, put, mergeMesh, blob, M4, makeItem, itemParts, GLOW } from './art.js';
 import { makeTruck } from './truck.js';
-import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeBigFlowers,
+import { makeFamily } from './family.js';
+import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
   makeBarn, makeCow, makePin, makeChevrons, roadPath } from './scenery.js';
+import { levels } from './levels.js';
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾' };
 const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a };
-
-// ---------- level data ----------
-// house: [x, z] with orders; road: points; streams/bridges: crossings; sheep: wandering.
-const levels = [
-  {
-    par: 20, dairy: [0, 0],
-    road: [[0, 0], [0, -24]],
-    houses: [{ pos: [0, -30], orders: ['milk'] }],
-  },
-  {
-    par: 35, dairy: [0, 0],
-    road: [[0, 0], [0, -14], [-8, -22], [-8, -32], [0, -40], [10, -40]],
-    houses: [
-      { pos: [-12, -30], orders: ['milk'] },
-      { pos: [15, -44], orders: ['eggs'] },
-    ],
-  },
-  {
-    par: 50, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [8, -18], [8, -30], [-6, -38], [-14, -48], [-6, -58], [8, -62]],
-    houses: [
-      { pos: [12, -20], orders: ['milk'] },
-      { pos: [-2, -44], orders: ['eggs'] },
-      { pos: [13, -68], orders: ['hay'] },
-    ],
-  },
-  {
-    par: 55, dairy: [0, 0],
-    road: [[0, 0], [0, -10], [-9, -18], [-9, -30], [4, -38], [12, -48], [4, -60]],
-    houses: [
-      { pos: [-14, -20], orders: ['milk'] },
-      { pos: [1, -44], orders: ['eggs'] },
-      { pos: [15, -62], orders: ['hay'] },
-    ],
-    sheep: [[-4, -20], [8, -32], [-2, -50], [8, -55]],
-  },
-  {
-    par: 70, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [10, -20], [10, -32], [0, -40], [0, -52], [10, -60], [20, -60], [26, -50]],
-    houses: [
-      { pos: [-15, -22], orders: ['milk'] },
-      { pos: [4, -60], orders: ['eggs'] },
-      { pos: [32, -56], orders: ['hay'] },
-      { pos: [22, -70], orders: ['milk'] },
-    ],
-    sheep: [[-6, -18], [14, -28], [4, -58], [16, -66], [-8, -40]],
-    streams: [[8, -46, -8, -46]], // little blue stream crossing the road
-    bridges: [[0, -46]], // wooden bridge deck over the stream
-  },
-  {
-    par: 75, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [10, -20], [10, -34], [2, -42], [-8, -52], [-8, -64], [2, -72], [12, -72]],
-    houses: [
-      { pos: [15, -22], orders: ['milk'] },
-      { pos: [-2, -48], orders: ['eggs'] },
-      { pos: [-13, -66], orders: ['hay'] },
-      { pos: [17, -76], orders: ['milk'] },
-    ],
-    sheep: [[5, -26], [-2, -46], [6, -68]],
-    mud: [[10, -27, 3.5], [2, -42, 4], [-8, -58, 3.5]], // sticky mud: slow
-  },
-  {
-    par: 85, dairy: [0, 0],
-    road: [[0, 0], [0, -14], [-10, -22], [-10, -36], [-2, -46], [-2, -60], [8, -68], [18, -76], [28, -76]],
-    houses: [
-      { pos: [-15, -24], orders: ['milk'] },
-      { pos: [-14, -50], orders: ['eggs'] },
-      { pos: [4, -62], orders: ['hay'] },
-      { pos: [20, -82], orders: ['milk'] },
-      { pos: [34, -72], orders: ['eggs'] },
-    ],
-    sheep: [[-5, -28], [-14, -42], [2, -66], [22, -72]],
-    streams: [[-18, -29, -2, -29], [-10, -53, 6, -53]],
-    bridges: [[-10, -29], [-2, -53]],
-  },
-  {
-    par: 90, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [12, -20], [12, -34], [2, -42], [2, -56], [12, -64], [24, -64], [30, -52]],
-    houses: [
-      { pos: [17, -22], orders: ['milk'] },
-      { pos: [-4, -44], orders: ['eggs'] },
-      { pos: [-2, -60], orders: ['hay'] },
-      { pos: [16, -70], orders: ['milk'] },
-      { pos: [36, -50], orders: ['eggs'] },
-    ],
-    // duck families crossing the road, back and forth (bump one → it quacks & flutters)
-    ducks: [[[8, -27], [16, -27]], [[-2, -49], [6, -49]]],
-  },
-  {
-    par: 100, dairy: [0, 0],
-    road: [[0, 0], [0, -10], [8, -16], [8, -28], [0, -34], [0, -46], [8, -52], [8, -66], [-2, -74], [-2, -88], [8, -94]],
-    houses: [
-      { pos: [13, -18], orders: ['milk'] },
-      { pos: [-6, -30], orders: ['eggs'] },
-      { pos: [-6, -42], orders: ['hay'] },
-      { pos: [14, -58], orders: ['milk'] },
-      { pos: [-8, -80], orders: ['eggs'] },
-      { pos: [14, -96], orders: ['hay'] },
-    ],
-    sheep: [[3, -22], [3, -40], [3, -58], [-7, -68], [3, -86]],
-    narrow: true, // fences hug both sides of the road
-  },
-  {
-    par: 120, dairy: [0, 0], evening: true, // warm sunset sky, glowing house windows
-    road: [[0, 0], [0, -14], [10, -22], [10, -36], [0, -44], [-10, -52], [-10, -66], [0, -74], [10, -82], [22, -88], [32, -88]],
-    houses: [
-      { pos: [15, -24], orders: ['milk'] },
-      { pos: [5, -50], orders: ['eggs'] },
-      { pos: [-17, -50], orders: ['hay'] },
-      { pos: [-4, -70], orders: ['milk'] },
-      { pos: [16, -84], orders: ['eggs'] },
-      { pos: [28, -94], orders: ['hay'] },
-      { pos: [38, -82], orders: ['milk'] },
-    ],
-    sheep: [[5, -28], [5, -40], [-14, -44], [-6, -80], [16, -78]],
-    mud: [[10, -29, 3.5], [-10, -64, 3]],
-    streams: [[-16, -57, -4, -57]],
-    bridges: [[-10, -57]],
-    ducks: [[[-5, -8], [5, -8]], [[-15, -63], [-5, -63]]],
-  },
-];
 
 startGame({
   id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚚', action: '📯', levels,
@@ -211,6 +92,7 @@ startGame({
     const { ring: dairyRing } = makeBarn(scene, level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14);
 
     // ----- houses with order bubbles -----
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const HOUSE_COLORS = [0xff8844, 0x66aaff, 0xffcc44, 0xcc77ee, 0x55ddaa, 0xff6688, 0x88dd33];
     const houses = level.houses.map((h, i) => {
       const g = new THREE.Group(); g.position.set(h.pos[0], 0, h.pos[1]); scene.add(g);
@@ -225,29 +107,27 @@ startGame({
         const wg = mergeMesh([[-1.5, 1.8], [1.5, 1.8]].map(([wx, wy]) => ({ geo: BOX, color: 0xffdd66, mat: M4(wx, wy, 2.02, 1.1, .9, .12) })));
         wg.material = GLOW; inner.add(wg);
       }
-      // family: 2 round figures by the door (one merged mesh each)
-      const family = [];
-      [[-1.2, 0xffddbb], [1.2, 0xeeaa77]].forEach(([fx, fc], j) => {
-        const f = new THREE.Group(); f.position.set(fx, 0, 2.8);
-        blob(f, false, [SPH, fc, 0, .7, 0, .55, .7, .5], [SPH, fc, 0, 1.5, 0, .35]);
-        g.add(f); family.push(f);
-      });
       // ring in front of the house
       const ringDir = new THREE.Vector2(-h.pos[0] - level.dairy[0], -h.pos[1] - level.dairy[1]);
       ringDir.normalize();
       const ringPos = new THREE.Vector3(h.pos[0] + ringDir.x * 5.5, .3, h.pos[1] + ringDir.y * 5.5);
       const ring = new THREE.Mesh(TOR, mat(0xffee33));
       ring.rotation.x = -Math.PI / 2; ring.position.copy(ringPos); ring.scale.setScalar(1.7); scene.add(ring);
-      // floating order bubble: white rounded panel with the item inside
+      // cute chibi family by the door: parent + little kid, facing the road/ring
+      const family = makeFamily(scene, h.pos[0], h.pos[1] + 2.8, Math.atan2(ringDir.x, ringDir.y), rnd);
+      // floating order bubble: white rounded panel with the item icons, clearly readable
       const bubble = new THREE.Group(); bubble.position.set(h.pos[0], 8.5, h.pos[1]); bubble.scale.setScalar(1.5); scene.add(bubble);
+      const bw = h.orders.length * 1.4 + .9;
       const puffs = blob(bubble, false,
-        [SPH, 0xffffff, 0, 0, 0, 1.8, 1.4, .9], [SPH, 0xffffff, -1.3, -.3, 0, 1, 1, 1], [SPH, 0xffffff, 1.3, -.3, 0, 1, 1, 1]);
+        [RBOX(bw, 1.9, .3, .14), 0xffffff, 0, .1, 0], // rounded white panel
+        [RBOX(bw - .35, 1.5, .34, .12), 0xcfe8ff, 0, .1, .02], // pale blue inner card so icons pop
+        [SPH, 0xffffff, -.55, -1.15, 0, .32], [SPH, 0xffffff, .05, -1.55, 0, .2]); // little speech tail
       const orderMeshes = h.orders.map((t, j) => {
-        const item = makeItem(t); item.scale.setScalar(.8);
+        const item = makeItem(t); item.scale.setScalar(1);
         item.position.x = (j - (h.orders.length - 1) / 2) * 1.3;
         bubble.add(item); return item;
       });
-      return { g, ring, ringPos, bubble, puffs, orderMeshes, orders: h.orders.slice(), remaining: h.orders.length, family, done: false, jump: 0, hearts: 0, heartT: 0, px: h.pos[0], pz: h.pos[1] };
+      return { g, ring, ringPos, bubble, puffs, orderMeshes, orders: h.orders.slice(), remaining: h.orders.length, family, done: false, hearts: 0, heartT: 0, px: h.pos[0], pz: h.pos[1] };
     });
 
     // ----- milk truck: starts on the road 6 units in front of the dairy, facing along it -----
@@ -270,16 +150,23 @@ startGame({
       c.scale.setScalar(.5);
       const col = i % 2, row = Math.floor(i / 2);
       c.position.set(col ? .5 : -.5, row >= 2 ? .42 : .02, .1 - (row % 2) * .6);
-      truckObj.bed.add(c); return { type: t, mesh: c, row };
+      truckObj.bed.add(c);
+      return { type: t, mesh: c, row, slosh: 0, ph: Math.random() * 6.28, by: c.position.y };
     });
 
     // ----- wooden rail fences along the road -----
     makeFences(scene, road, level.narrow);
 
     // ----- cauliflower trees & hay bales -----
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const nearRoad = (x, z) => road.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 6) ||
-      houses.some(h => Math.hypot(x - h.px, z - h.pz) < 9);
+    const nearRoad = (x, z) => {
+      for (let i = 0; i < road.length - 1; i++) { // distance to road SEGMENTS, not just points
+        const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+        const dx = x2 - x1, dz = z2 - z1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < 5.5) return true;
+      }
+      return houses.some(h => Math.hypot(x - h.px, z - h.pz) < 9);
+    };
     const treePos = [], balePos = [];
     for (let i = 0; i < 20; i++) {
       const x = (rnd() - .5) * 90, z = -rnd() * 80 + 10;
@@ -374,9 +261,31 @@ startGame({
     const chev = makeChevrons(scene);
     const path = roadPath(road);
 
-    // ----- yellow buttercup flowers: small field ones + big clusters near the camera -----
-    makeFlowers(scene, rnd, nearRoad);
-    makeBigFlowers(scene, road, rnd);
+    // ----- levels 3+: a bumpy dirt shortcut cutting across the sharpest road corner -----
+    // (a decision: the short rough dirt way vs the long smooth road — smooth keeps the milk calm)
+    const dirtPaths = [];
+    if (index >= 2) {
+      const dp = findDirtShortcut(road);
+      if (dp) dirtPaths.push(makeDirtPath(scene, dp));
+    }
+    const onDirt = (x, z) => dirtPaths.some(d => d.check(x, z));
+
+    // ----- optional golden apples on side paths: collecting one calms every crate instantly -----
+    const apples = [];
+    if (index >= 1) {
+      [[.3, 1], [.62, -1]].forEach(([f, side]) => {
+        const p = path.at(path.total * f);
+        const x = p.x - p.dz * side * 6, z = p.z + p.dx * side * 6;
+        const a = new THREE.Group(); a.position.set(x, .55, z); scene.add(a);
+        blob(a, false, // golden apple + stem + leaf, one draw call
+          [SPH, 0xffc820, 0, 0, 0, .32, .3, .32], [CYL, 0x7a5230, 0, .3, 0, .035, .16, .035],
+          [SPH, 0x55cc44, .13, .34, 0, .13, .04, .07]);
+        apples.push({ mesh: a, taken: false, ph: Math.random() * 6 });
+      });
+    }
+
+    // ----- yellow buttercup flowers: field clusters + roadside clusters near the start -----
+    makeFlowers(scene, rnd, nearRoad, road);
 
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
@@ -388,6 +297,20 @@ startGame({
     const nextHouse = () => houses.find(h => !h.done);
     let hud = '';
     let roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0;
+    let prevSpeed = 0, delivTotal = 0, delivPerfect = 0;
+    const milkDrops = []; // white drops flying out of the bed when slosh is high
+    const MILK_MAT = mat(0xffffff);
+    const rings = []; // golden sparkle rings on perfect deliveries
+    function goldRing(pos) {
+      const m = new THREE.Mesh(TOR, new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true }));
+      m.rotation.x = -Math.PI / 2; m.position.set(pos.x, .5, pos.z); m.scale.setScalar(.4); scene.add(m);
+      rings.push({ mesh: m, life: 1 });
+    }
+    const dropMilk = () => {
+      const m = put(scene, SPH_TINY, MILK_MAT, 0, 0, 0, .09);
+      m.position.copy(truck.localToWorld(new THREE.Vector3((Math.random() - .5) * 1.4, 2.1, 1.7)));
+      milkDrops.push({ mesh: m, life: 1, vx: (Math.random() - .5) * 2.5, vy: 1.5 + Math.random() * 1.5, vz: (Math.random() - .5) * 2.5 });
+    };
 
     // low chase camera behind the truck, looking far ahead down the road
     const camDesired = new THREE.Vector3(), lookPt = new THREE.Vector3();
@@ -418,11 +341,12 @@ startGame({
     const inPuddle = (x, z) => puddles.some(p => Math.hypot(x - p.x, z - p.z) < p.r);
     const inMud = (x, z) => (level.mud || []).some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr);
 
-    // delivery: hop the crate in an arc to the house bubble
+    // delivery: hop the crate in an arc to the house bubble; quality depends on its slosh
     function deliver(house) {
       const want = house.orders[0];
       const idx = Math.max(0, remaining.findIndex(c => c.type === want));
       const [item] = remaining.splice(idx, 1);
+      delivTotal++;
       truckObj.bed.remove(item.mesh); scene.add(item.mesh);
       item.mesh.position.copy(truckObj.bed.localToWorld(new THREE.Vector3(0, .5, 0)));
       flying.push({ mesh: item.mesh, from: item.mesh.position.clone(), to: new THREE.Vector3(house.px, 6, house.pz), t: 0, house });
@@ -430,14 +354,28 @@ startGame({
       house.orders = house.orders.slice(0, house.remaining);
       house.bubble.children.slice().forEach(o => { if (o !== house.puffs) house.bubble.remove(o); }); // drop old item meshes, keep the puffs
       house.orders.forEach((t, j) => {
-        const it = makeItem(t); it.scale.setScalar(.8);
+        const it = makeItem(t); it.scale.setScalar(1);
         it.position.x = (j - (house.orders.length - 1) / 2) * 1.3;
         house.bubble.add(it);
       });
-      house.jump = 1;
-      house.hearts = 5; house.heartT = 0; // family keeps waving & hearts float up for a few seconds
-      api.sfx('pick');
-      api.burst(house.ringPos.clone().setY(1), [0xffcc00, 0xff8844, 0xffffff], 24);
+      if (!house.remaining) { house.bubble.visible = false; house.ring.visible = false; } // order complete: retire the bubble & ring
+      if (item.slosh < .4) { // PERFECT delivery: golden sparkle ring + 3-note jingle
+        delivPerfect++;
+        goldRing(house.ringPos);
+        api.burst(house.ringPos.clone().setY(1), [0xffd700, 0xffee88, 0xffffff], 40);
+        api.melody([659, 784, 988], .12);
+      } else if (item.slosh > .7) { // wobbly crate: family still smiles, milk splats on the ground
+        put(scene, SPH, mat(0xf4f8ff), house.ringPos.x, .17, house.ringPos.z, 1.3, .03, 1); // milk puddle
+        api.burst(house.ringPos.clone().setY(1), 0xffffff, 12);
+        api.sfx('pop');
+      } else { // normal delivery
+        api.sfx('pick');
+        api.burst(house.ringPos.clone().setY(1), [0xffcc00, 0xff8844, 0xffffff], 24);
+      }
+      house.hearts = 5; house.heartT = 0; // family keeps cheering & waving, hearts float up
+      house.family.cheer();
+      const pct = delivPerfect / delivTotal; // 3★: ≥70% perfect & ≤1 bump, 2★: ≥40% perfect
+      api.setStars(pct >= .7 && api.hits <= 1 ? 3 : pct >= .4 ? 2 : 1);
       if (mooCd <= 0) { moo(); mooCd = 1; }
       hud = remaining.map(c => EMOJI[c.type]).join('');
       api.setHud(hud);
@@ -490,7 +428,7 @@ startGame({
           while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
           heading += Math.max(-5 * dt, Math.min(5 * dt, d));
           let maxSpeed = 9.5;
-          if (!onRoad(truck.position.x, truck.position.z)) maxSpeed *= .62;
+          if (!onRoad(truck.position.x, truck.position.z) && !onDirt(truck.position.x, truck.position.z)) maxSpeed *= .62;
           if (inPuddle(truck.position.x, truck.position.z)) { maxSpeed *= .7; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x8a6a40, 4); }
           if (inMud(truck.position.x, truck.position.z)) { maxSpeed *= .45; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x6a4526, 4); }
           speed += (maxSpeed - speed) * Math.min(1, dt * 4);
@@ -505,8 +443,32 @@ startGame({
         truck.rotation.z = roll;
         const nowOn = onRoad(truck.position.x, truck.position.z);
         if (nowOn !== wasOnRoad) { bumpT = .5; wasOnRoad = nowOn; } // jolt when leaving/returning to the road
-        if (api.hits > prevHits) { bumpT = .5; prevHits = api.hits; } // jolt on a bump into sheep/ducks/rocks
+        if (api.hits > prevHits) { bumpT = .5; prevHits = api.hits; crates.forEach(c => { c.slosh = Math.min(1, c.slosh + .45); }); } // jolt + slosh on a bump
         bumpT = Math.max(0, bumpT - dt);
+
+        // --- "Don't spill the milk!": slosh grows with rough driving, calms on the smooth road ---
+        const onDirtNow = onDirt(truck.position.x, truck.position.z);
+        const yawRate = Math.abs(dh) / Math.max(dt, 1e-4);
+        const decel = (prevSpeed - speed) / Math.max(dt, 1e-4);
+        let sloshAdd = 0;
+        if (!nowOn && !onDirtNow) sloshAdd += dt * .3;             // driving off the road
+        if (onDirtNow) sloshAdd += dt * .55;                       // bumpy dirt shortcut
+        if (inMud(truck.position.x, truck.position.z)) sloshAdd += dt * .4;
+        if (prevSpeed > 6.5 && decel > 5) sloshAdd += dt * 1.1;    // hard braking at full speed
+        if (yawRate > 1.1 && speed > 6.5) sloshAdd += dt * .9;     // sharp turn at full speed
+        const calm = sloshAdd === 0 && nowOn ? dt * .45 : 0;       // smooth road slowly calms
+        let maxSlosh = 0;
+        crates.forEach(c => {
+          c.slosh = Math.max(0, Math.min(1, c.slosh + sloshAdd - calm));
+          maxSlosh = Math.max(maxSlosh, c.slosh);
+          c.mesh.rotation.x = Math.sin(api.time * 7 + c.ph) * .2 * c.slosh;   // crates wobble more the more they slosh
+          c.mesh.rotation.z = Math.cos(api.time * 9.3 + c.ph) * .2 * c.slosh;
+          c.mesh.position.y = c.by + Math.abs(Math.sin(api.time * 11 + c.ph)) * .07 * c.slosh;
+          if (c.slosh > .55 && Math.random() < dt * 7 * c.slosh) dropMilk();  // milk drops splash out
+        });
+        truckObj.cans.rotation.z = Math.sin(api.time * 8.5) * .07 * maxSlosh; // the silver milk cans sway too
+        truckObj.cans.rotation.x = Math.cos(api.time * 7.2) * .05 * maxSlosh;
+        prevSpeed = speed;
         truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0)
           + Math.abs(Math.sin(bumpT * 14)) * bumpT * .4; // extra bob on bumps
         wheels.forEach(({ w, r }) => { w.rotation.x -= speed * dt / r; });
@@ -529,6 +491,19 @@ startGame({
         // mud bubbles pulse
         mudBubbles.forEach(b => { b.m.scale.y = b.r * (1 + Math.sin(api.time * 3 + b.ph) * .5); });
 
+        // milk drops fly out of the bed & fall
+        for (let i = milkDrops.length - 1; i >= 0; i--) {
+          const d = milkDrops[i]; d.life -= dt * 1.1; d.vy -= dt * 9;
+          d.mesh.position.x += d.vx * dt; d.mesh.position.y += d.vy * dt; d.mesh.position.z += d.vz * dt;
+          if (d.life <= 0 || d.mesh.position.y < .1) { scene.remove(d.mesh); milkDrops.splice(i, 1); }
+        }
+        // golden sparkle rings expand & fade on perfect deliveries
+        for (let i = rings.length - 1; i >= 0; i--) {
+          const r = rings[i]; r.life -= dt * 1.4;
+          r.mesh.scale.setScalar(.4 + (1 - r.life) * 4); r.mesh.material.opacity = Math.max(0, r.life);
+          if (r.life <= 0) { scene.remove(r.mesh); r.mesh.material.dispose(); rings.splice(i, 1); }
+        }
+
         // hearts float up & fade
         for (let i = hearts.length - 1; i >= 0; i--) {
           const ht = hearts[i]; ht.life -= dt; ht.mesh.position.y += dt * 1.6;
@@ -545,22 +520,20 @@ startGame({
             h.done = true;
             deliver(h);
           }
-          if (h.jump > 0 || h.hearts > 0) { // family jumps & waves
-            h.jump -= dt; h.hearts -= dt;
-            h.family.forEach((f, j) => {
-              f.position.y = Math.abs(Math.sin(api.time * 10 + j)) * .6;
-              f.rotation.z = Math.sin(api.time * 12) * .3;
-            });
-            if (h.hearts > 0) { // little hearts float up from the house
-              h.heartT -= dt;
-              if (h.heartT <= 0) {
-                h.heartT = .4;
-                const hm = put(scene, SPH, 0xff3355, h.px + (Math.random() - .5) * 3, 3.5, h.pz + (Math.random() - .5) * 3, .22);
-                hm.castShadow = false;
-                hearts.push({ mesh: hm, life: 2 });
-              }
+          // cute chibi family: looks at the truck, waves when near, cheers on delivery.
+          // Hidden & frozen when the truck is far away (draw-call budget).
+          const fd = Math.hypot(truck.position.x - h.px, truck.position.z - h.pz);
+          h.family.group.visible = fd < 24;
+          if (h.family.group.visible) h.family.update(dt, truck.position);
+          if (h.hearts > 0) { // little hearts float up from the house
+            h.hearts -= dt; h.heartT -= dt;
+            if (h.heartT <= 0) {
+              h.heartT = .4;
+              const hm = put(scene, SPH, 0xff3355, h.px + (Math.random() - .5) * 3, 3.5, h.pz + (Math.random() - .5) * 3, .22);
+              hm.castShadow = false;
+              hearts.push({ mesh: hm, life: 2 });
             }
-          } else h.family.forEach(f => { f.position.y = 0; f.rotation.z = 0; });
+          }
         });
 
         // flying items
@@ -600,6 +573,19 @@ startGame({
 
         // --- dairy ring pulse ---
         dairyRing.rotation.z = api.time * .5;
+
+        // --- golden apples: bob & spin; driving through one calms every crate instantly ---
+        apples.forEach(a => {
+          if (a.taken) return;
+          a.mesh.position.y = .55 + Math.sin(api.time * 3 + a.ph) * .12;
+          a.mesh.rotation.y = api.time * 1.5;
+          if (truck.position.distanceTo(a.mesh.position) < 2.4) {
+            a.taken = true; scene.remove(a.mesh);
+            crates.forEach(c => { c.slosh = 0; c.mesh.rotation.x = c.mesh.rotation.z = 0; c.mesh.position.y = c.by; });
+            api.burst(a.mesh.position.clone(), [0xffd700, 0xffee88], 30);
+            api.melody([784, 1047], .09); api.sfx('pick'); // crunchy sparkle!
+          }
+        });
 
         // --- sheep ---
         mooCd -= dt; baaCd -= dt;
@@ -698,10 +684,22 @@ startGame({
         truckShadow.rotation.y = heading;
       },
       autoplay() {
-        // steer toward the next house's ring; input is camera-relative, so
-        // convert the world direction into the truck's frame (up = straight ahead)
+        // Drive along the road points (smooth driving = calm cargo = perfect deliveries),
+        // then hop to the ring of the next house. Input is camera-relative:
+        // convert the world direction into the truck's frame (up = straight ahead).
         const nh = nextHouse(); if (!nh) return { x: 0, y: 0, action: false };
-        let dx = nh.ringPos.x - truck.position.x, dz = nh.ringPos.z - truck.position.z;
+        let tx = nh.ringPos.x, tz = nh.ringPos.z;
+        const dRing = Math.hypot(truck.position.x - tx, truck.position.z - tz);
+        if (dRing > 9) {
+          const sT = path.project(truck.position.x, truck.position.z);
+          const sR = path.project(tx, tz);
+          let s = sT + 3; // follow the road until a road point is close to the ring
+          while (s < sR && Math.hypot(path.at(s).x - tx, path.at(s).z - tz) > 7) s += 3;
+          const p = path.at(Math.min(s, sR));
+          // only take the road if it really brings us closer; otherwise cut straight over
+          if (sT < sR && Math.hypot(p.x - tx, p.z - tz) < dRing - 2) { tx = p.x; tz = p.z; }
+        }
+        let dx = tx - truck.position.x, dz = tz - truck.position.z;
         const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
         return {
           x: dx * Math.cos(heading) - dz * Math.sin(heading),

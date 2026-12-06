@@ -46,7 +46,7 @@ export function makeTruck() {
     { geo: CYL, color: 0xc2c9d1, mat: M4(cx, 2.58, 1.35, .13, .2, .13) },
     { geo: TOR, color: 0xb0b7bf, mat: M4(cx, 2.78, 1.35, .15, .15, .15) },
   ));
-  g.add(mergeMesh(cans, METALMAT));
+  const cansMesh = mergeMesh(cans, METALMAT); g.add(cansMesh);
   // cute cow-face logo on both doors: white circle + black spots + pink nose
   const logo = [];
   [-1, 1].forEach(s => {
@@ -67,5 +67,5 @@ export function makeTruck() {
     });
   // bed group where the delivery crates ride (floor top at y≈1.63)
   const bed = new THREE.Group(); bed.position.set(0, 1.63, .95); g.add(bed);
-  return { group: g, wheels, bed };
+  return { group: g, wheels, bed, cans: cansMesh };
 }
