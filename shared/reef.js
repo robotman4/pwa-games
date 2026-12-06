@@ -33,10 +33,10 @@ function merge(parts) {
 const M = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 
-const SPH = new THREE.SphereGeometry(1, 16, 12);
-const CAP = new THREE.CapsuleGeometry(1, 1, 4, 10);       // radius 1, body 1 → total height 3
-const TUBE = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
-const RIM = new THREE.TorusGeometry(1, .22, 8, 18);
+const SPH = new THREE.SphereGeometry(1, 9, 6);
+const CAP = new THREE.CapsuleGeometry(1, 1, 2, 6);       // radius 1, body 1 → total height 3
+const TUBE = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
+const RIM = new THREE.TorusGeometry(1, .22, 4, 10);
 
 // Staghorn: a recursive tree of capsules with bright round tips.
 function staghorn(seed) {
@@ -47,15 +47,15 @@ function staghorn(seed) {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     parts.push({ g: CAP, m: new THREE.Matrix4().compose(mid, q, new THREE.Vector3(rad, len / 3, rad)), shade: .78 + depth * .05 });
     const tip = base.clone().addScaledVector(dir, len);
-    if (depth >= 3) { parts.push({ g: SPH, m: M(tip.x, tip.y, tip.z, 0, 0, 0, rad * 1.5), shade: 1 }); return; }
-    const kids = depth === 0 ? 3 : 2;
+    if (depth >= 2) { parts.push({ g: SPH, m: M(tip.x, tip.y, tip.z, 0, 0, 0, rad * 1.5), shade: 1 }); return; }
+    const kids = 3;
     for (let k = 0; k < kids; k++) {
       const a = (k / kids) * Math.PI * 2 + r() * 1.2;
       const d = new THREE.Vector3(Math.cos(a) * .9, 1, Math.sin(a) * .9).lerp(dir, .25).normalize();
       grow(tip, d, len * (.72 + r() * .15), rad * .8, depth + 1);
     }
   };
-  grow(new THREE.Vector3(), new THREE.Vector3(0, 1, 0), .55, .075, 0);
+  grow(new THREE.Vector3(), new THREE.Vector3(0, 1, 0), .7, .085, 0);
   return merge(parts);
 }
 // Brain coral: a squashed dome with darker grooves (rings) and a lighter crown.
@@ -80,7 +80,7 @@ function seaFan() {
     parts.push({ g: SPH, m: M(t.x, t.y, t.z, 0, 0, 0, .06), shade: 1 });
   }
   for (let j = 1; j <= 3; j++) {           // thin cross arcs that make the lattice
-    const rr = j * .3, arc = new THREE.TorusGeometry(rr, .022, 5, 18, SPAN * 2);
+    const rr = j * .3, arc = new THREE.TorusGeometry(rr, .022, 3, 10, SPAN * 2);
     parts.push({ g: arc, m: M(0, 0, 0, 0, 0, Math.PI / 2 - SPAN), shade: .9 });
   }
   parts.push({ g: CAP, m: M(0, .1, 0, 0, 0, 0, .05, .07, .05), shade: .75 });   // little stem
