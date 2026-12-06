@@ -361,6 +361,7 @@ startGame({
     const pos = V3(startPos[0], 0, startPos[1]);
     const velDir = V3(0, 0, -1);
     let heading = 0, v = 0, bladePos = pos.clone().add(V3(0, 0, -1.15)), shake = 0, slow = 0;
+    window.__plowPos = pos; // test hook (steering checks)
     plow.root.position.copy(pos);
 
     // camera focus: plow + a little toward the goal
@@ -450,14 +451,24 @@ startGame({
         if (!music && api.audio) music = startMusic(api.audio, { mood: level.mood || 'cozy' });
         const playing = api.playing;
 
-        // ----- plow physics -----
+        // ----- plow physics: camera-relative "go where I point" -----
+        // the camera looks down -z from V3(0,7,9), so stick up = world -z, stick right = world +x
         const ice = isIce(pos.x, pos.z);
         const maxV = 4.6 * (slow > 0 ? .5 : 1);
-        const target = playing ? input.y * maxV : 0;
+        const mag = playing ? Math.min(1, Math.hypot(input.x, input.y)) : 0;
+        let steer = 0;
+        let target = 0;
+        if (mag > .15) {
+          const want = Math.atan2(input.x, input.y); // heading fwd = (sin h, 0, -cos h) → h = atan2(dx, -dz)
+          const diff = wrapA(want - heading);
+          const step = clamp(diff, -2.2 * dt, 2.2 * dt); // turn at most 2.2 rad/s, no snapping
+          heading += step;
+          steer = dt > 0 ? step / dt : 0;
+          // slower while turning around: never drives off sideways at full speed
+          target = maxV * mag * (1 - .6 * Math.min(1, Math.abs(diff) / 1.6));
+        }
         v += clamp(target - v, -7 * dt, 5 * dt);
         if (Math.abs(v) < .02 && target === 0) v = 0;
-        const steer = (playing ? input.x : 0) * 1.8 * (.4 + .6 * Math.min(1, Math.abs(v) / 2.2));
-        heading += steer * dt;
         const fwd = V3(Math.sin(heading), 0, -Math.cos(heading));
         velDir.lerp(fwd, Math.min(1, dt * (ice ? 3 : 9))).normalize();
         pos.addScaledVector(velDir, v * dt);
@@ -740,15 +751,18 @@ startGame({
         const want = Math.atan2(dx, -dz);
         const diff = wrapA(want - heading);
         const ice = isIce(pos.x, pos.z);
-        const x = clamp(diff * 2.2, -1, 1);
         // slow down for corners and near waypoints so the plow doesn't orbit them
-        let y = 1;
+        // (magnitude must stay above the .15 stick threshold so the plow keeps turning)
+        let m = .78; // a calm cruise
         const ad = Math.abs(diff);
-        if (ad > 1.1) y = .12;
-        else if (ad > .45) y = .35;
-        else if (dist < 1.6) y = .6;
-        if (ice) y = Math.min(y, .5);
-        return { x, y, action: false };
+        if (ad > 1.1) m = .25;
+        else if (ad > .45) m = .45;
+        m *= Math.max(.35, Math.min(1, dist / 3)); // ease off when approaching a waypoint
+        if (ice) m = Math.min(m, .35);
+        m = Math.max(.2, m); // always above the .15 stick threshold so the plow keeps turning
+        // stick = world direction to the waypoint (stick up = -z, stick right = +x), scaled by m
+        const ux = dist > .001 ? dx / dist : 0, uz = dist > .001 ? dz / dist : 0;
+        return { x: ux * m, y: -uz * m, action: false };
       },
     };
   },
