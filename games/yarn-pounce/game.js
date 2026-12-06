@@ -1,75 +1,8 @@
 import { startGame, THREE } from '../../shared/engine.js';
 import { makeKitten } from '../../shared/toys.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
-
-// ---------- levels (pure data) ----------
-// ballSpeed: flee speed · zig: zig-zag · hiders: balls nap under the sofa
-const levels = [
-  { par: 30, balls: 2, ballSpeed: 1.8 },
-  { par: 40, balls: 3, ballSpeed: 2.2 },
-  { par: 45, balls: 3, ballSpeed: 2.6, zig: true },
-  { par: 50, balls: 4, ballSpeed: 2.8 },
-  { par: 55, balls: 4, ballSpeed: 3.0, hiders: 1 },
-  { par: 60, balls: 5, ballSpeed: 3.2, zig: true },
-  { par: 65, balls: 5, ballSpeed: 3.4, hiders: 2 },
-  { par: 75, balls: 6, ballSpeed: 3.6, zig: true, hiders: 2 },
-];
-
-const SOFT = [0xf27a9a, 0x6aa6e0, 0xf5c74a, 0xa98ad6, 0x5cc2b8, 0xf2955a];
-const BALL_R = .55, KIT_R = .62, POUNCE_LEN = 3.2, ROOM = 27, HALF = ROOM / 2;
-const BASKET = { x: 7.5, z: 7.5 };
-
-// deterministic per-level RNG so every level plays out the same way each time
-function mulberry32(a) {
-  return () => {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-
-// ---------- collision helpers ----------
-const hitsBox = (x, z, r, b) => {
-  const cx = Math.min(Math.max(x, b.x0), b.x1), cz = Math.min(Math.max(z, b.z0), b.z1);
-  const dx = x - cx, dz = z - cz;
-  return dx * dx + dz * dz < r * r;
-};
-function resolveCircle(pos, r, boxes) {
-  for (const b of boxes) {
-    const cx = Math.min(Math.max(pos.x, b.x0), b.x1), cz = Math.min(Math.max(pos.z, b.z0), b.z1);
-    let dx = pos.x - cx, dz = pos.z - cz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < r * r) {
-      if (d2 > 1e-9) { const d = Math.sqrt(d2); pos.x = cx + dx / d * r; pos.z = cz + dz / d * r; }
-      else {
-        const pl = pos.x - b.x0 + r, pr = b.x1 - pos.x + r, pt = pos.z - b.z0 + r, pb = b.z1 - pos.z + r;
-        const m = Math.min(pl, pr, pt, pb);
-        if (m === pl) pos.x = b.x0 - r; else if (m === pr) pos.x = b.x1 + r;
-        else if (m === pt) pos.z = b.z0 - r; else pos.z = b.z1 + r;
-      }
-    }
-  }
-}
-
-// yarn ball: sphere + thin darker wraps, shared geometries
-const ballGeo = new THREE.SphereGeometry(BALL_R, 16, 12);
-const wrapGeo = new THREE.TorusGeometry(BALL_R * .97, .05, 5, 18);
-function makeYarnBall(scene, color) {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: .85 });
-  const wrap = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(.72), roughness: .9 });
-  const core = new THREE.Mesh(ballGeo, mat); core.castShadow = true; g.add(core);
-  const n = 6 + (Math.random() * 2 | 0);
-  for (let i = 0; i < n; i++) {
-    const w = new THREE.Mesh(wrapGeo, wrap);
-    w.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-    g.add(w);
-  }
-  g.position.y = BALL_R;
-  scene.add(g);
-  return g;
-}
+import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
+import { buildDecor } from './decor.js';
 
 startGame({
   id: 'yarn-pounce', title: 'Yarn Pounce', icon: '🐱', action: '🐾', levels,
@@ -80,7 +13,7 @@ startGame({
     scene.background = new T.Color(0xf6ead8);
     // warm afternoon light: replace the engine's cool default lights
     for (const o of [...scene.children]) if (o.isLight) scene.remove(o);
-    scene.add(new T.HemisphereLight(0xfff6ea, 0xc9a27a, 1.2));
+    scene.add(new T.HemisphereLight(0xfff6ea, 0xd8bc98, 1.35));
     const sun = new T.DirectionalLight(0xffe7c4, 1.8);
     sun.position.set(-4, 10, 14); sun.castShadow = true; // from the room side, so wall faces get lit
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18 });
@@ -93,9 +26,9 @@ startGame({
     };
 
     // ---------- floor + sunlight ----------
-    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xdcae7a, { roughness: .8 }), 0, 0, 0);
+    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xd8b48a, { roughness: .8 }), 0, 0, 0);
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-    const plankMat = std(0xcf9a62, { roughness: .9 });
+    const plankMat = std(0xc9a06e, { roughness: .9 });
     const planks = new T.InstancedMesh(new T.BoxGeometry(.07, .02, ROOM + 6), plankMat, 7);
     const pm = new T.Matrix4();
     for (let i = 0; i < 7; i++) { pm.identity().setPosition((i - 3) * 4.2, .012, 0); planks.setMatrixAt(i, pm); }
@@ -273,10 +206,19 @@ startGame({
       mesh(new T.BoxGeometry(.34, .05, 1.45), gingham, o, 1.47, .05, chair);
     }
     solid(10, 3.5, 2.2, 2.2);
+    // world positions of the chair legs — the yarn trail wraps around them when it passes
+    const legPts = [[-.7, -.7], [.7, -.7], [-.7, .7], [.7, .7]].map(([lx, lz]) => {
+      const a = -.5;
+      return new T.Vector3(10 + lx * Math.cos(a) + lz * Math.sin(a), 0, 3.5 - lx * Math.sin(a) + lz * Math.cos(a));
+    });
 
     // ---------- knitted pouf ----------
     const pouf = mesh(new T.SphereGeometry(.85, 14, 10), std(0xf0d9b8, { roughness: 1 }), 2.5, .5, 5.5);
     pouf.scale.y = .62;
+    solid(2.5, 5.5, 1.7, 1.7);
+
+    // ---------- cozy edge-of-room dressing + ambient fibers/dust ----------
+    const decor = buildDecor(scene, std, mesh, solid, rand);
 
     // ---------- big wicker basket (the goal): woven torus rings + paw sign ----------
     const basket = new T.Group(); basket.position.set(BASKET.x, 0, BASKET.z); basket.rotation.y = -.4; scene.add(basket);
@@ -323,7 +265,7 @@ startGame({
     let head = null;
     cat.object.traverse(o => { if (o.isGroup && Math.abs(o.position.y - .66) < .001 && Math.abs(o.position.z - .36) < .001) head = o; });
     const pos = new T.Vector3(0, 0, 5);
-    let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0;
+    let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0, faceT = 0, idleT = 0, slowT = 0;
     const fwd = new T.Vector3();
     const getFwd = () => fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
     const hist = []; // past positions for the yarn trail
@@ -354,7 +296,7 @@ startGame({
       }
       const meshBall = makeYarnBall(scene, color);
       meshBall.position.set(x, BALL_R * (hidden ? .72 : 1), z);
-      const b = { mesh: meshBall, color, x, z, y: BALL_R * (hidden ? .72 : 1), vy: 0, pop: 0,
+      const b = { mesh: meshBall, color, x, z, y: BALL_R * (hidden ? .72 : 1), vy: 0, pop: 0, onHead: 0,
         vx: 0, vz: 0, caught: false, delivered: false, hidden, hideT: 0, catchT: 0, spin: Math.random() * 6, tube: null, reel: 0 };
       balls.push(b);
     }
@@ -366,7 +308,7 @@ startGame({
     function sparkleRing(x, z) {
       const ring = mesh(new T.TorusGeometry(.6, .08, 6, 22), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .95 }), x, .3, z);
       ring.rotation.x = -Math.PI / 2; ring.userData.t = 0; sparkles.push(ring);
-      api.melody([784, 988, 1318], .07); api.sfx('star');
+      api.melody([784, 1047], .09); api.sfx('star'); // two-tone "mew!" chirp
     }
 
     // ---------- butterfly easter egg ----------
@@ -395,7 +337,12 @@ startGame({
       catches++; if (perfect) perfects++;
       cat.happy(1); api.sfx('pop');
       api.burst(b.mesh.position, b.color, 20);
-      if (perfect) sparkleRing(b.x, b.z);
+      if (perfect) {
+        sparkleRing(b.x, b.z);
+        slowT = .15;            // slow-motion beat so the perfect feels huge
+        faceT = 1.4;            // show the happy face
+        b.onHead = 1 + rand() * .4; // the ball perches on the kitten's head for a moment
+      }
       // star override: mostly-perfect hunting with ≤1 bump = 3 stars
       if (perfects * 2 >= catches && api.hits <= 1) api.setStars(3);
       hud();
@@ -418,7 +365,10 @@ startGame({
       if (cooldown > 0) cooldown -= dt;
       let moving = Math.hypot(input.x, input.y) > .1;
       if (!pounce && cooldown <= 0 && input.actionPressed && !won) {
-        pounce = { phase: 'crouch', t: 0, fx: pos.x, fz: pos.z };
+        // distance to the closest free ball AT LAUNCH decides PERFECT: press from the golden 2.2–3.8 range
+        let d0 = 1e9;
+        for (const b of balls) if (!b.caught && !b.delivered) d0 = Math.min(d0, Math.hypot(b.x - pos.x, b.z - pos.z));
+        pounce = { phase: 'crouch', t: 0, fx: pos.x, fz: pos.z, d0 };
         cat.wiggle(); cat.setStretch(-1);
       }
       if (pounce) {
@@ -439,10 +389,8 @@ startGame({
           // catch a ball mid-air or on landing; PERFECT if it was a long well-timed pounce
           for (const b of balls) {
             if (b.caught || b.delivered) continue;
-            if (Math.hypot(b.x - pos.x, b.z - pos.z) < 1.45 && (k > .5 || pos.y < .4)) {
-              const startDist = Math.hypot(b.x - pounce.fx, b.z - pounce.fz);
-              catchBall(b, startDist >= 2.5 && startDist <= 3.6);
-              if (startDist >= 2.5) { b.vy = 4.5; b.pop = 1; } // ball pops up spinning
+            if (Math.hypot(b.x - pos.x, b.z - pos.z) < 2.2 && (k > .5 || pos.y < .4)) {
+              catchBall(b, pounce.d0 >= 2.2 && pounce.d0 <= 3.8);
             }
           }
           if (Math.hypot(pompom.position.x + tree.position.x - .6 - pos.x, pomWorld.z - pos.z) < 1.4 && pomSwing <= 0) batPompom();
@@ -467,11 +415,24 @@ startGame({
         }
       }
       moveAmt += ((moving ? 1 : 0) - moveAmt) * Math.min(dt * 8, 1);
+      // show the face: turn toward the camera (it sits at +z) when stopping, catching, or winning
+      if (faceT > 0) faceT -= dt;
+      if (moving || pounce) idleT = 0; else idleT += dt;
+      const faceCam = won || faceT > 0 || (!pounce && idleT > .9);
+      if (faceCam) {
+        let dy = -yaw;
+        while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        yaw += dy * Math.min(dt * 4, 1);
+      }
       cat.object.position.set(pos.x, pos.y, pos.z);
       cat.object.rotation.y = yaw;
       cat.update(dt, moveAmt);
       // turn the head toward the nearest ball (or the butterfly) — very cute
       if (head) {
+        if (faceCam) {
+          head.rotation.y += (0 - head.rotation.y) * Math.min(dt * 6, 1);
+          head.rotation.x += (0 - head.rotation.x) * Math.min(dt * 6, 1);
+        }
         let lx = null, lz = null, ly = 0, bd2 = 1e9;
         for (const b of balls) {
           if (b.delivered) continue;
@@ -524,6 +485,23 @@ startGame({
         }
         if (b.caught) {
           b.catchT += dt;
+          // PERFECT: the ball perches on the kitten's head for a moment, then hops off
+          if (b.onHead > 0) {
+            b.onHead -= dt;
+            b.spin += dt * 8;
+            const f = getFwd();
+            b.mesh.position.set(pos.x + f.x * .45, 1.92 + Math.sin(b.spin * 2) * .03, pos.z + f.z * .45);
+            b.mesh.rotation.y += dt * 6; b.mesh.rotation.z += dt * 3;
+            if (b.onHead <= 0) { b.pop = 1; b.vy = 0; b.y = 1.92; }
+            continue;
+          }
+          if (b.pop > 0) { // hopping back down to the floor
+            b.vy -= dt * 12; b.y += b.vy * dt; b.spin += dt * 14;
+            b.mesh.rotation.x += dt * 10;
+            if (b.y <= BALL_R) { b.y = BALL_R; b.pop = 0; b.vy = 0; api.sfx('boing'); api.burst(new T.Vector3(b.x, .3, b.z), 0xffd23f, 8); }
+            b.mesh.position.set(pos.x, b.y, pos.z);
+            continue;
+          }
           const f = getFwd();
           const bx = pos.x - f.x * 1.6, bz = pos.z - f.z * 1.6;
           b.mesh.position.set(bx, BALL_R + .15 + Math.sin(api.time * 3) * .07, bz);
@@ -570,9 +548,11 @@ startGame({
         }
         const sp = Math.hypot(b.vx, b.vz);
         b.spin += sp * dt / BALL_R;
-        b.mesh.position.set(b.x, b.y + Math.sin(b.spin * 3) * .02, b.z);
+        // rolling wobble: a little hop + tilt that grows with speed
+        const wob = Math.min(sp / 2.5, 1);
+        b.mesh.position.set(b.x, b.y + Math.sin(b.spin * 3) * .02 + Math.abs(Math.sin(b.spin * 2.2)) * .06 * wob, b.z);
         b.mesh.rotation.x += b.vz * dt / BALL_R;
-        b.mesh.rotation.z -= b.vx * dt / BALL_R;
+        b.mesh.rotation.z -= b.vx * dt / BALL_R + Math.sin(api.time * 9 + b.spin) * .004 * wob;
         // gentle contact catch
         if (Math.hypot(dx, dz) < KIT_R + BALL_R + .25 && b.pop <= 0) catchBall(b, false);
       }
@@ -599,6 +579,14 @@ startGame({
           b.tube = new T.Mesh(geo, std(soft, { roughness: .9, transparent: true }));
           scene.add(b.tube);
         } else { b.tube.geometry.dispose(); b.tube.geometry = geo; b.tube.material.color.copy(soft); }
+        // yarn wraps around a chair leg when the trail passes one
+        let leg = null;
+        for (const lp of legPts)
+          if (pts.some(p => Math.hypot(p.x - lp.x, p.z - lp.z) < .8)) { leg = lp; break; }
+        if (leg) {
+          if (!b.wrap) { b.wrap = mesh(new T.TorusGeometry(.19, .055, 6, 14), std(soft, { roughness: .9 })); b.wrap.rotation.x = Math.PI / 2; }
+          b.wrap.position.set(leg.x, .38, leg.z); b.wrap.visible = true;
+        } else if (b.wrap) b.wrap.visible = false;
       }
     }
 
@@ -617,6 +605,7 @@ startGame({
         s.scale.setScalar(1 + k * 2.5); s.material.opacity = .95 * (1 - k);
       }
       // butterfly visits now and then; the kitten watches it
+      decor.update(dt, api.time, balls);
       butterflyT -= dt;
       if (butterflyT <= 0 && butterflyLife <= 0) { butterflyLife = 8; butterfly.visible = true; butterflyT = 14 + Math.random() * 10; }
       if (butterflyLife > 0) {
@@ -627,7 +616,7 @@ startGame({
         wings[0].rotation.y = Math.sin(api.time * 18) * .9;
         wings[1].rotation.y = -Math.sin(api.time * 18) * .9;
         if (butterflyLife <= 0) butterfly.visible = false;
-        else if (!pounce && moveAmt < .1 && !won) {
+        else if (!pounce && moveAmt < .1 && !won && faceT <= 0) {
           const tYaw = Math.atan2(butterfly.position.x - pos.x, butterfly.position.z - pos.z);
           let dy = tYaw - yaw;
           while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -644,9 +633,10 @@ startGame({
     }
 
     let botTarget = null, wp = null, wpUntil = 0, chkX = 0, chkZ = 0, chkT = 0;
-    window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKET.x, pos.z - BASKET.z).toFixed(1) : null }; } };
+    window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get perfects() { return perfects; }, get catches() { return catches; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKET.x, pos.z - BASKET.z).toFixed(1) : null }; } };
     return {
       update(dt, input) {
+        if (slowT > 0) { slowT -= dt; dt *= .3; } // slow-motion beat after a PERFECT pounce
         window.__yarn.lastInput = { x: +input.x.toFixed(2), y: +input.y.toFixed(2), a: input.action };
         window.__yarn.trace = window.__yarn.trace || [];
         window.__yarn.trace.push([+api.time.toFixed(2), +pos.x.toFixed(2), +pos.z.toFixed(2), +input.x.toFixed(2), +input.y.toFixed(2), pounce ? pounce.phase : '-', wp ? +wp.x.toFixed(1) : null, wp ? +wp.z.toFixed(1) : null]);
@@ -696,8 +686,7 @@ startGame({
         // close enough: just chase straight in — the contact catch is generous
         if (bd < 2.6) {
           const f = getFwd();
-          const flip = Math.floor(api.time * 5) % 2 === 0;
-          const action = bd > 2.3 && f.x * (best.x - pos.x) / bd + f.z * (best.z - pos.z) / bd > .6 && flip && !pounce && cooldown <= 0;
+          const action = bd > 2.35 && f.x * (best.x - pos.x) / bd + f.z * (best.z - pos.z) / bd > .65 && !pounce && cooldown <= 0;
           return { x: (best.x - pos.x) / bd, y: -(best.z - pos.z) / bd, action };
         }
         return steer(best.x - pos.x, best.z - pos.z, best.x, best.z, best);
@@ -755,8 +744,7 @@ startGame({
       const f = getFwd();
       const facing = f.x * mx + f.z * mz;
       // pounce from ~3 units away (perfect range) when lined up; else keep chasing for the contact catch
-      const flip = Math.floor(api.time * 5) % 2 === 0;
-      const action = target && d > 2.3 && d < 3.8 && facing > .6 && flip && !pounce && cooldown <= 0;
+      const action = target && d > 2.35 && d < 3.7 && facing > .7 && !pounce && cooldown <= 0;
       return { x: mx, y: -mz, action };
     }
   },

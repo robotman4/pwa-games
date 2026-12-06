@@ -211,10 +211,20 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   const tLadder = new THREE.Mesh(new THREE.BoxGeometry(1.5, .1, .3), S(0xcccccc));
   tLadder.position.set(.5, 1.25, 0); truck.add(tLadder);
   const wheelGeo = new THREE.CylinderGeometry(.24, .24, .18, 10).rotateX(Math.PI / 2);
-  const wheelMat = S(0x2a2a30);
-  for (const [wx, wz] of [[.8, .68], [-.8, .68], [.8, -.68], [-.8, -.68]]) {
-    const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(wx, .26, wz); truck.add(w);
-  }
+  const WHEELS = [[.8, .68], [-.8, .68], [.8, -.68], [-.8, -.68]];
+  const wheelIM = new THREE.InstancedMesh(wheelGeo, S(0x2a2a30), 4);
+  wheelIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  wheelIM.frustumCulled = false; scene.add(wheelIM);
+  const tw = new THREE.Object3D(), twm = new THREE.Matrix4();
+  const setWheels = () => {
+    tw.position.copy(truck.position); tw.rotation.set(0, truck.rotation.y, 0); tw.scale.setScalar(1);
+    tw.updateMatrix();
+    WHEELS.forEach(([wx, wz], i) => {
+      twm.makeTranslation(wx, .26, wz).premultiply(tw.matrix);
+      wheelIM.setMatrixAt(i, twm);
+    });
+    wheelIM.instanceMatrix.needsUpdate = true;
+  };
   scene.add(truck);
   // rectangular patrol loop along the roads at x=±4, z=±4
   const LOOP = [[4, 4], [4, -4], [-4, -4], [-4, 4]];
@@ -234,6 +244,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
       const [x, z, r] = truckPos(tt);
       truck.position.set(x, Math.sin(time * 8) * .02, z);
       truck.rotation.y = r;
+      setWheels();
       // fountain water spheres bob up and down
       for (let i = 0; i < 10; i++) {
         const a = i / 10 * Math.PI * 2;

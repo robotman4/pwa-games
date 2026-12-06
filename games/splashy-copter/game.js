@@ -5,6 +5,8 @@ import { buildTown } from './town.js';
 import { buildHouseDetails } from './houses.js';
 import { makeBuildingGhosts } from './ghosts.js';
 import { makeCars, makeBirds } from './streets.js';
+import { buildRooftopDetails } from './rooftops.js';
+import { makeChibi } from '../../shared/toys.js';
 
 // Splashy Copter: fly a cute round red helicopter over a toy city and put out rooftop fires.
 // Grid: 5x5 blocks, pitch 8 (5-wide buildings, 3-wide roads). Copter flies at y = 8.
@@ -38,6 +40,35 @@ const mulberry32 = s => () => {
   let t = Math.imul(s ^ s >>> 15, 1 | s);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
   return ((t ^ t >>> 14) >>> 0) / 4294967296;
+};
+// merge torus arcs into one vertex-colored geometry, so a rainbow is a single draw call
+const mergeArcs = (THREE, arcs) => {
+  let vc = 0, ic = 0;
+  for (const a of arcs) { vc += a.geo.attributes.position.count; ic += a.geo.index.count; }
+  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), col = new Float32Array(vc * 3);
+  const idx = new Uint16Array(ic);
+  const c = new THREE.Color(), v = new THREE.Vector3();
+  let vo = 0, io = 0;
+  for (const a of arcs) {
+    const p = a.geo.attributes.position, nn = a.geo.attributes.normal;
+    c.setHex(a.color);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
+      nor[(vo + i) * 3] = nn.getX(i); nor[(vo + i) * 3 + 1] = nn.getY(i); nor[(vo + i) * 3 + 2] = nn.getZ(i);
+      col[(vo + i) * 3] = c.r; col[(vo + i) * 3 + 1] = c.g; col[(vo + i) * 3 + 2] = c.b;
+    }
+    const ai = a.geo.index;
+    for (let i = 0; i < ai.count; i++) idx[io + i] = ai.getX(i) + vo;
+    vo += p.count; io += ai.count;
+    a.geo.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
 };
 
 startGame({
@@ -97,6 +128,7 @@ startGame({
     const gardenCells = shuffle(openCells).slice(0, 4);
 
     const buildings = [];                    // null on lake/garden cells
+    const roofSpots = [];                    // flat non-fire roofs, for rooftop dressing
     const wins = [], fboxes = [], awns = [], doors = [], tanks = [], ants = [], parapets = [], chimneys = [];
     const ob = new THREE.Object3D(), tmpC = new THREE.Color(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
     const dummy = new THREE.Object3D();
@@ -125,6 +157,7 @@ startGame({
         b.ry = h - .1 + .375 * rsy;
       }
       buildings.push(b);
+      if (type === 'flat' && !fireAt(c, r)) roofSpots.push({ x, z, w, d, h, c, r });
       // rows of windows on all 4 sides, some with flower boxes
       const offs = w > 3.8 ? [-1.25, 1.25] : w > 3.2 ? [-.85, .85] : [0];
       for (let face = 0; face < 4; face++) {
@@ -197,6 +230,7 @@ startGame({
     // buildings between the camera and the copter turn see-through (see ghosts.js)
     const updateGhosting = makeBuildingGhosts(THREE, { scene, bodyGeo, roofGeo, bCount, buildings, S });
     buildHouseDetails(THREE, scene, level, { wins, fboxes, awns, doors, tanks, ants, parapets, chimneys });
+    buildRooftopDetails(THREE, scene, roofSpots, { rand, pick });
 
     // ---------- garden gaps: flower beds + round bushes ----------
     if (gardenCells.length) {
@@ -228,22 +262,13 @@ startGame({
     const duckHeadGeo = new THREE.SphereGeometry(.18, 8, 6);
     const beakGeo = new THREE.ConeGeometry(.08, .22, 6);
     const duckMat = S(0xfff3b0), beakMat = S(0xff9500);
-    const makeDuck = scale => {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(duckBodyGeo, duckMat); body.scale.set(1, .85, 1.2); g.add(body);
-      const head = new THREE.Mesh(duckHeadGeo, duckMat); head.position.set(0, .35, .22); g.add(head);
-      const beak = new THREE.Mesh(beakGeo, beakMat);
-      beak.rotation.x = Math.PI / 2; beak.position.set(0, .33, .42); g.add(beak);
-      g.scale.setScalar(scale);
-      return g;
-    };
 
     // ---------- lakes with ducks (duck parts instanced to keep draw calls low) ----------
     const lakes = [];
     const duckList = [];                        // { x, z, yaw, seed }
-    const duckBodyIM = new THREE.InstancedMesh(duckBodyGeo, duckMat, lakeCells.length * 3);
-    const duckHeadIM = new THREE.InstancedMesh(duckHeadGeo, duckMat, lakeCells.length * 3);
-    const duckBeakIM = new THREE.InstancedMesh(beakGeo, beakMat, lakeCells.length * 3);
+    const duckBodyIM = new THREE.InstancedMesh(duckBodyGeo, duckMat, (lakeCells.length + 1) * 3);
+    const duckHeadIM = new THREE.InstancedMesh(duckHeadGeo, duckMat, (lakeCells.length + 1) * 3);
+    const duckBeakIM = new THREE.InstancedMesh(beakGeo, beakMat, (lakeCells.length + 1) * 3);
     for (const im of [duckBodyIM, duckHeadIM, duckBeakIM]) { im.frustumCulled = false; scene.add(im); }
     for (const [lc, lr] of lakeCells) {
       const [lx, lz] = cellPos(lc, lr);
@@ -336,11 +361,33 @@ startGame({
       scene.add(im);
     }
     const RES_COLS = [0xff8a80, 0x82b3ff, 0xfff176, 0xa5d6a7, 0xffb3ba, 0xd9c9ff, 0xffcc80];
+    // first few rescued residents are real chibi characters who wave at the copter
+    // (capped at 3 for the draw-call budget); the rest are the simple instanced folk
+    const CHIBI_LOOKS = [
+      { shirt: 0xff7aa2, pants: 0x5aa9ff, hat: 0xffd23f, hair: 0x6b3e26 },
+      { skin: 0xf2b98d, shirt: 0x82b3ff, pants: 0x66bb6a, hat: null, hair: 0x2a2a30 },
+      { skin: 0xffe0c0, shirt: 0xa5d6a7, pants: 0xff8a65, hat: 0xffffff, hair: 0xb9824a },
+    ];
     const residents = [];
+    let instRes = 0, chibiN = 0;
     const spawnResidents = f => {
-      for (let k = 0; k < 2 && residents.length < NF * 2; k++) {
-        const i = residents.length;
+      if (chibiN < 3) {
+        const kid = makeChibi(pick(CHIBI_LOOKS));
+        kid.object.traverse(o => { o.castShadow = false; });   // no shadow pass → half the draw calls
+        kid.object.scale.setScalar(.001);
+        kid.object.position.set(f.x + rand(-1.5, 1.5), f.y + .02, f.z + rand(-1.5, 1.5));
+        scene.add(kid.object);
+        residents.push({
+          kid, x: kid.object.position.x, z: kid.object.position.z, y0: f.y + .02,
+          t: 0, ph: rand(0, 6), waveT: rand(.4, 1.2), s: .5,
+        });
+        chibiN++;
+        return;
+      }
+      for (let k = 0; k < 2 && instRes < NF * 2; k++) {
+        const i = instRes++;
         const r = {
+          i,
           x: f.x + rand(-1.6, 1.6), z: f.z + rand(-1.6, 1.6), y0: f.y + .3,
           t: 0, ph: rand(0, 6),
         };
@@ -362,43 +409,75 @@ startGame({
     const shuffled = shuffle(freeCells);
     const catCells = shuffled.slice(0, Math.min(3, shuffled.length - 1));
     const eggCell = shuffled[catCells.length];
+    // ---------- cats sunbathing on a few roofs (parts instanced: 3 draw calls total) ----------
     const catBodyGeo = new THREE.SphereGeometry(.28, 10, 8);
     const catHeadGeo = new THREE.SphereGeometry(.17, 8, 6);
     const catTailGeo = new THREE.CylinderGeometry(.04, .06, .5, 6);
     const CAT_COLS = [0xffa94f, 0x9e9e9e, 0x555555, 0xffffff];
     const cats = catCells.map(([c, r], i) => {
       const b = buildings[r * N + c];
-      const col = CAT_COLS[i % CAT_COLS.length];
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(catBodyGeo, S(col)); body.scale.set(1, .85, 1.3); g.add(body);
-      const head = new THREE.Mesh(catHeadGeo, S(col)); head.position.set(0, .3, .3); g.add(head);
-      const tail = new THREE.Mesh(catTailGeo, S(col)); tail.position.set(0, .25, -.4); tail.rotation.x = -.7; g.add(tail);
       const side = rand(-1.5, 1.5);
       const roofY = b.hasRoof ? b.h + b.roofH * .55 + .24 : b.h + .24;
-      g.position.set(b.x + side, roofY, b.z + rand(-1.5, 1.5));
-      g.rotation.y = rand(0, Math.PI * 2);
-      scene.add(g);
-      return { g, tail, y0: roofY, jumpY: 0, vy: 0, cool: 0, ph: rand(0, 6) };
+      return {
+        x: b.x + side, z: b.z + rand(-1.5, 1.5), y0: roofY, col: CAT_COLS[i % CAT_COLS.length],
+        ry: rand(0, Math.PI * 2), jumpY: 0, vy: 0, cool: 0, ph: rand(0, 6),
+      };
     });
+    const catBodyIM = new THREE.InstancedMesh(catBodyGeo, S(0xffffff), cats.length);
+    const catHeadIM = new THREE.InstancedMesh(catHeadGeo, S(0xffffff), cats.length);
+    const catTailIM = new THREE.InstancedMesh(catTailGeo, S(0xffffff), cats.length);
+    for (const im of [catBodyIM, catHeadIM, catTailIM]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; scene.add(im);
+      cats.forEach((cat, i) => im.setColorAt(i, tmpC.setHex(cat.col)));
+    }
+    const cm = new THREE.Object3D(), clm = new THREE.Object3D(), ctm = new THREE.Matrix4();
+    const writeCat = (ci, cat) => {
+      cm.position.set(cat.x, cat.y0 + cat.jumpY + Math.sin(api.time * 3 + cat.ph) * .02, cat.z);
+      cm.rotation.set(cat.jumpY * .6, cat.ry, 0); cm.scale.setScalar(1); cm.updateMatrix();
+      clm.position.set(0, 0, 0); clm.rotation.set(0, 0, 0); clm.scale.set(1, .85, 1.3); clm.updateMatrix();
+      ctm.multiplyMatrices(cm.matrix, clm.matrix); catBodyIM.setMatrixAt(ci, ctm);
+      clm.position.set(0, .3, .3); clm.rotation.set(0, 0, 0); clm.scale.setScalar(1); clm.updateMatrix();
+      ctm.multiplyMatrices(cm.matrix, clm.matrix); catHeadIM.setMatrixAt(ci, ctm);
+      clm.position.set(0, .25, -.4); clm.rotation.set(-.7, 0, Math.sin(api.time * 4 + cat.ph) * .3); clm.updateMatrix();
+      ctm.multiplyMatrices(cm.matrix, clm.matrix); catTailIM.setMatrixAt(ci, ctm);
+    };
+    cats.forEach((cat, ci) => writeCat(ci, cat));
+    catBodyIM.instanceMatrix.needsUpdate = catHeadIM.instanceMatrix.needsUpdate = catTailIM.instanceMatrix.needsUpdate = true;
+    // sunbathing towels under the cats
+    if (cats.length) {
+      const towelIM = new THREE.InstancedMesh(new THREE.CircleGeometry(.55, 14).rotateX(-Math.PI / 2), S(0xffffff), cats.length);
+      towelIM.frustumCulled = false; scene.add(towelIM);
+      cats.forEach((cat, i) => {
+        dummy.rotation.set(0, rand(0, 3), 0); dummy.scale.setScalar(1);
+        dummy.position.set(cat.x, cat.y0 - .21, cat.z); dummy.updateMatrix();
+        towelIM.setMatrixAt(i, dummy.matrix);
+        towelIM.setColorAt(i, tmpC.setHex(pick([0xff8fb8, 0xffd23f, 0x82b3ff])));
+      });
+      towelIM.instanceColor.needsUpdate = true;
+    }
 
-    // ---------- hidden rubber duck easter egg + rainbow ----------
+    // ---------- hidden rubber duck easter egg (reuses the lake ducks' instanced meshes) ----------
     let eggDuck = null;
     if (eggCell && buildings[eggCell[1] * N + eggCell[0]]) {
       const b = buildings[eggCell[1] * N + eggCell[0]];
-      const g = makeDuck(.6);
-      g.position.set(b.x + rand(-1.5, 1.5), b.h + (b.hasRoof ? b.roofH * .5 : .2), b.z + rand(-1.5, 1.5));
-      g.rotation.y = rand(0, Math.PI * 2);
-      scene.add(g);
-      eggDuck = { x: g.position.x, z: g.position.z, g, found: false };
+      const ex = b.x + rand(-1.5, 1.5), ez = b.z + rand(-1.5, 1.5);
+      const ey = b.h + (b.hasRoof ? b.roofH * .5 : .2) + .12;
+      duckList.push({ x: ex, z: ez, yaw: rand(0, Math.PI * 2), seed: 0, s: .6, fy: ey, spin: true });
+      eggDuck = { x: ex, z: ez, y: ey, found: false };
     }
-    const rainbow = new THREE.Group(); rainbow.visible = false; scene.add(rainbow);
-    for (let i = 0; i < 6; i++) {
-      const arc = new THREE.Mesh(new THREE.TorusGeometry(15 + i * 1.15, .55, 8, 32, Math.PI),
-        new THREE.MeshBasicMaterial({ color: RAINBOW[i] }));
-      rainbow.add(arc);
-    }
-    rainbow.position.set(0, .5, 0);
+    const rainbow = new THREE.Mesh(
+      mergeArcs(THREE, RAINBOW.map((color, i) => ({ geo: new THREE.TorusGeometry(15 + i * 1.15, .55, 8, 32, Math.PI), color }))),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true }));
+    rainbow.visible = false;
+    rainbow.position.set(0, .5, 0); scene.add(rainbow);
     let rainbowT = 0;
+
+    // a small rainbow that pops up in the spray on every PERFECT (6 thin colored arcs, 1 draw)
+    const sprayRainbow = new THREE.Mesh(
+      mergeArcs(THREE, RAINBOW.map((color, i) => ({ geo: new THREE.TorusGeometry(.75 + i * .13, .04, 6, 20, Math.PI), color }))),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, toneMapped: false }));
+    sprayRainbow.visible = false; scene.add(sprayRainbow);
+    let sprayRainbowT = 0;
 
     // ---------- toy cars cruising the streets, birds circling (see streets.js) ----------
     const updateCars = makeCars(THREE, scene, { N, PITCH, HALF, rand, S });
@@ -411,10 +490,10 @@ startGame({
       const px = pick(lines), pz = pick(lines);
       const yellow = S(0xffcc00);
       const tower = new THREE.Mesh(new THREE.BoxGeometry(1, 8.2, 1), yellow);
-      tower.position.set(px, 4.1, pz); tower.castShadow = true; scene.add(tower);
+      tower.position.set(px, 4.1, pz); scene.add(tower);
       const pivot = new THREE.Group(); pivot.position.set(px, 8.3, pz); scene.add(pivot);
       const arm = new THREE.Mesh(new THREE.BoxGeometry(7.4, .5, .5), yellow);
-      arm.position.x = 2; arm.castShadow = true; pivot.add(arm);
+      arm.position.x = 2; pivot.add(arm);
       const weight = new THREE.Mesh(new THREE.BoxGeometry(1.1, .9, .9), S(0x888888));
       weight.position.x = -2.2; pivot.add(weight);
       const cable = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, 2.4, 4), S(0x444444));
@@ -422,20 +501,22 @@ startGame({
       crane = { px, pz, pivot, ph: rand(0, 6) };
     }
 
-    // ---------- hot-air balloons (levels 9-10): touch → bump + boing, bounce away ----------
+    // ---------- hot-air balloons (levels 9-10): touch → bump + boing, bounce away (instanced) ----------
     const balloons = [];
-    for (let i = 0; i < (level.balloons || 0); i++) {
-      const g = new THREE.Group();
-      const env = new THREE.Mesh(new THREE.SphereGeometry(1.15, 14, 12), S(RAINBOW[i % RAINBOW.length]));
-      env.scale.y = 1.15; g.add(env);
-      const basket = new THREE.Mesh(new THREE.BoxGeometry(.5, .4, .5), S(0x8d6e63));
-      basket.position.y = -1.7; g.add(basket);
+    const NB = level.balloons || 0;
+    const envIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1.15, 14, 12), S(0xffffff), Math.max(1, NB));
+    const basketIM = new THREE.InstancedMesh(new RoundedBoxGeometry(.5, .4, .5, 2, .08), S(0x8d6e63), Math.max(1, NB));
+    for (const im of [envIM, basketIM]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; scene.add(im); }
+    for (let i = 0; i < NB; i++) {
       const y0 = rand(6.5, 9);
-      g.position.set(rand(-BOUND + 4, BOUND - 4), y0, rand(-BOUND + 4, BOUND - 4));
-      scene.add(g);
+      envIM.setColorAt(i, tmpC.setHex(RAINBOW[i % RAINBOW.length]));
       const a = rand(0, Math.PI * 2), sp = rand(.5, 1);
-      balloons.push({ g, x: g.position.x, z: g.position.z, y0, vx: Math.cos(a) * sp, vz: Math.sin(a) * sp, ph: rand(0, 6), cool: 0 });
+      balloons.push({
+        i, x: rand(-BOUND + 4, BOUND - 4), z: rand(-BOUND + 4, BOUND - 4), y0,
+        vx: Math.cos(a) * sp, vz: Math.sin(a) * sp, ph: rand(0, 6), cool: 0, ry: rand(0, 6),
+      });
     }
+    if (envIM.instanceColor) envIM.instanceColor.needsUpdate = true; // null when the level has no balloons
 
     // ---------- copter ----------
     const { copter, rollG, rotorG, tailRotor, pilot, nozzle } = makeCopter(THREE);
@@ -477,44 +558,45 @@ startGame({
     const drawJet = () => {
       nozzle.getWorldPosition(jA);
       jB.set(ring.position.x, ring.position.y + .12, ring.position.z);
-      jC.lerpVectors(jA, jB, .5); jC.y += 1.4;                      // arc high in the middle
+      jC.lerpVectors(jA, jB, .5); jC.y += 1.7;                      // arc high in the middle
       const curve = new THREE.QuadraticBezierCurve3(jA.clone(), jC.clone(), jB.clone());
       jet.geometry.dispose();
-      jet.geometry = new THREE.TubeGeometry(curve, 12, .13 + Math.sin(api.time * 22) * .025, 6);
+      jet.geometry = new THREE.TubeGeometry(curve, 12, .2 + Math.sin(api.time * 22) * .045, 6);
       jet.visible = true;
     };
 
-    // ---------- splash droplets at the stream end (reused pool) ----------
+    // ---------- splash droplets at the stream end (one instanced mesh, sparkly) ----------
     const dropGeo = new THREE.SphereGeometry(.16, 8, 6);
-    const dropMat = S(0x44aaff, { emissive: 0x113366 });
+    const dropIM = new THREE.InstancedMesh(dropGeo, S(0xffffff, { emissive: 0x336699 }), 14);
+    dropIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    dropIM.frustumCulled = false; scene.add(dropIM);
     const drops = [];
-    for (let i = 0; i < 12; i++) {
-      const d = new THREE.Mesh(dropGeo, dropMat); d.visible = false; scene.add(d);
-      drops.push({ m: d, v: new THREE.Vector3(), alive: false });
+    for (let i = 0; i < 14; i++) {
+      drops.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), alive: false, ph: i * 1.7 });
+      dropIM.setColorAt(i, tmpC.setHex(i % 2 ? 0xffffff : 0x66bbff));   // sparkly white + blue
+      dropIM.setMatrixAt(i, zeroM);
     }
+    dropIM.instanceColor.needsUpdate = true;
     let dropCount = 0;
     const spawnDrop = () => {
       const d = drops.find(x => !x.alive); if (!d) return;
-      d.alive = true; d.m.visible = true;
-      d.m.position.set(ring.position.x + rand(-.7, .7), ring.position.y + rand(.05, .4), ring.position.z + rand(-.7, .7));
+      d.alive = true;
+      d.p.set(ring.position.x + rand(-.7, .7), ring.position.y + rand(.05, .4), ring.position.z + rand(-.7, .7));
       d.v.set(rand(-1.4, 1.4), rand(1.5, 3.2), rand(-1.4, 1.4));
-      d.ty = surfaceY(d.m.position.x, d.m.position.z);   // splash on roof or ground
+      d.ty = surfaceY(d.p.x, d.p.z);   // splash on roof or ground
     };
 
-    // ---------- puddle rings on roofs (fade after splashes) ----------
-    const puddleGeo = new THREE.TorusGeometry(.45, .07, 6, 20);
+    // ---------- puddle rings on roofs (one instanced mesh, rings grow + shrink away) ----------
+    const puddleGeo = new THREE.TorusGeometry(.45, .07, 6, 20).rotateX(Math.PI / 2);
+    const puddleIM = new THREE.InstancedMesh(puddleGeo,
+      new THREE.MeshBasicMaterial({ color: 0x88ddff, transparent: true, opacity: .75 }), 5);
+    puddleIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    puddleIM.frustumCulled = false; scene.add(puddleIM);
     const puddles = [];
-    for (let i = 0; i < 5; i++) {
-      const m = new THREE.Mesh(puddleGeo, new THREE.MeshBasicMaterial({ color: 0x88ddff, transparent: true, opacity: 0 }));
-      m.rotation.x = Math.PI / 2; m.visible = false; scene.add(m);
-      puddles.push({ m, t: 0, alive: false });
-    }
+    for (let i = 0; i < 5; i++) { puddleIM.setMatrixAt(i, zeroM); puddles.push({ x: 0, y: 0, z: 0, t: 0, alive: false }); }
     const spawnPuddle = (x, y, z) => {
       const p = puddles.find(p => !p.alive); if (!p) return;
-      p.alive = true; p.t = 0; p.m.visible = true;
-      p.m.position.set(x, y + .03, z);
-      p.m.scale.setScalar(1);
-      p.m.material.opacity = .7;
+      p.alive = true; p.t = 0; p.x = x; p.y = y; p.z = z;
     };
 
     // duck instance helpers (used by the bobbing code below)
@@ -523,6 +605,11 @@ startGame({
     // ---------- state ----------
     const vel = new THREE.Vector3();
     let won = false, celebrate = 0, fwT = 0;
+    // victory happy loop + the pilot waving at fires
+    let loopT = 0, pilotWaveT = 2;
+    const LOOP_DUR = 1.8;
+    const loopStart = new THREE.Vector3(), loopDir = new THREE.Vector3(0, 0, 1);
+    const honk = when => { blip(370, 370, .2, 'square', .16, when); blip(466, 466, .2, 'square', .13, when + .02); };
     const tmp = new THREE.Vector3();
     const TANK_MAX = 5, TANK_USE = TANK_MAX / 4;         // ~4 s of spraying
     let tank = level.tank ? TANK_MAX : Infinity;
@@ -550,6 +637,17 @@ startGame({
 
     return {
       update(dt, input) {
+        if (loopT > 0) {
+          // happy victory loop: a little vertical circle, nose pitching all the way round
+          loopT = Math.max(0, loopT - dt);
+          const a = (1 - loopT / LOOP_DUR) * Math.PI * 2, R = 2.6;
+          copter.position.x = loopStart.x + loopDir.x * Math.sin(a) * R;
+          copter.position.z = loopStart.z + loopDir.z * Math.sin(a) * R;
+          copter.position.y = FLY_H + (1 - Math.cos(a)) * R * .85;
+          copter.rotation.x = -a;
+          if (loopT === 0) copter.rotation.x = 0;
+          vel.set(0, 0, 0);
+        } else {
         // --- movement: gentle easing, smooth turn, tilt ---
         const target = tmp.set(input.x * SPEED, 0, -input.y * SPEED);
         vel.lerp(target, 1 - Math.pow(.02, dt));           // smooth accel/decel
@@ -570,6 +668,7 @@ startGame({
         }
         copter.rotation.z = THREE.MathUtils.lerp(copter.rotation.z, -vel.x * .02, 6 * dt);
         copter.rotation.x = THREE.MathUtils.lerp(copter.rotation.x, vel.z * .02, 6 * dt);
+        }
         // barrel roll from a tap
         if (rollT > 0) {
           rollT = Math.max(0, rollT - dt);
@@ -607,9 +706,9 @@ startGame({
         ring.material.color.lerp(overLake ? ringBright : ringBase, Math.min(1, 10 * dt));
         // ducks bob on the water (instanced)
         duckList.forEach((d, di) => {
-          dm.position.set(d.x, .25 + Math.sin(api.time * 2.5 + d.seed) * .07, d.z);
-          dm.rotation.set(0, d.yaw, Math.sin(api.time * 2 + d.seed) * .1);
-          dm.scale.setScalar(1); dm.updateMatrix();
+          dm.position.set(d.x, d.fy ?? .25 + Math.sin(api.time * 2.5 + d.seed) * .07, d.z);
+          dm.rotation.set(0, d.spin ? api.time * .5 : d.yaw, d.spin ? 0 : Math.sin(api.time * 2 + d.seed) * .1);
+          dm.scale.setScalar(d.s ?? 1); dm.updateMatrix();
           bd.position.set(0, 0, 0); bd.rotation.set(0, 0, 0); bd.scale.set(1, .85, 1.2); bd.updateMatrix();
           tm.multiplyMatrices(dm.matrix, bd.matrix); duckBodyIM.setMatrixAt(di, tm);
           hd.position.set(0, .35, .22); hd.rotation.set(0, 0, 0); hd.scale.setScalar(1); hd.updateMatrix();
@@ -621,6 +720,13 @@ startGame({
 
         // --- arrow above the nearest burning fire (or over a lake when tank is empty) ---
         const lit = fires.filter(f => !f.out);
+        // the pilot waves at a fire he's about to splash
+        pilotWaveT -= dt;
+        if (lit.length && pilotWaveT <= 0) {
+          let nd = Infinity;
+          for (const f of lit) nd = Math.min(nd, Math.hypot(f.x - copter.position.x, f.z - copter.position.z));
+          if (nd < 8) { pilot.wave(); pilotWaveT = 2.4; }
+        }
         const tankEmpty = level.tank && tank <= 0;
         if (tankEmpty && lakes.length) {
           let best = lakes[0], bd = Infinity;
@@ -643,22 +749,30 @@ startGame({
         } else arrow.visible = false;
 
         // --- spraying water ---
-        const spraying = input.action && (!level.tank || tank > 0);
+        const spraying = loopT <= 0 && input.action && (!level.tank || tank > 0);
         if (level.tank && spraying) tank = Math.max(0, tank - dt * TANK_USE);
         if (spraying) { spawnDrop(); drawJet(); } else jet.visible = false;
         for (const d of drops) {
           if (!d.alive) continue;
           d.v.y -= 14 * dt;
-          d.m.position.addScaledVector(d.v, dt);
-          if (d.m.position.y < d.ty + .1) {
-            d.alive = false; d.m.visible = false;
-            const sx = d.m.position.x, sz = d.m.position.z;
-            if (++dropCount % 6 === 0) api.burst(d.m.position, [0xffffff, 0xbfefff], 3);   // tiny splash
+          d.p.addScaledVector(d.v, dt);
+          dummy.rotation.set(0, 0, 0);
+          dummy.position.copy(d.p);
+          dummy.scale.setScalar(.7 + Math.sin(api.time * 25 + d.ph) * .35);   // twinkle
+          dummy.updateMatrix();
+          dropIM.setMatrixAt(drops.indexOf(d), dummy.matrix);
+          dropIM.instanceMatrix.needsUpdate = true;
+          if (d.p.y < d.ty + .1) {
+            d.alive = false;
+            dropIM.setMatrixAt(drops.indexOf(d), zeroM);
+            dropIM.instanceMatrix.needsUpdate = true;
+            const sx = d.p.x, sz = d.p.z;
+            if (++dropCount % 6 === 0) api.burst(d.p, [0xffffff, 0xbfefff], 3);   // tiny splash
             if (d.ty > .06) spawnPuddle(sx, d.ty, sz);                                     // puddle ring on the roof
             // spray a cat → it jumps and meows (funny, no penalty)
             for (const cat of cats) {
               if (cat.cool <= 0 && cat.jumpY === 0 &&
-                Math.abs(sx - cat.g.position.x) < 1.4 && Math.abs(sz - cat.g.position.z) < 1.4) {
+                Math.abs(sx - cat.x) < 1.4 && Math.abs(sz - cat.z) < 1.4) {
                 cat.vy = 4.5; cat.cool = 1.6;
                 blip(850, 480, .25, 'triangle', .16);            // meow slide
                 blip(600, 900, .12, 'triangle', .1, .22);
@@ -666,13 +780,15 @@ startGame({
             }
           }
         }
-        for (const p of puddles) {
-          if (!p.alive) continue;
+        puddles.forEach((p, pi) => {
+          if (!p.alive) return;
           p.t += dt;
-          p.m.material.opacity = Math.max(0, .7 * (1 - p.t / .9));
-          p.m.scale.setScalar(1 + p.t * .8);
-          if (p.t > .9) { p.alive = false; p.m.visible = false; }
-        }
+          dummy.rotation.set(0, 0, 0); dummy.position.set(p.x, p.y + .03, p.z);
+          dummy.scale.setScalar(p.t > .65 ? Math.max(0, (.9 - p.t) * 4) * (1 + p.t * .8) : 1 + p.t * .8);
+          dummy.updateMatrix(); puddleIM.setMatrixAt(pi, dummy.matrix);
+          puddleIM.instanceMatrix.needsUpdate = true;
+          if (p.t > .9) { p.alive = false; puddleIM.setMatrixAt(pi, zeroM); }
+        });
 
         // --- fires ---
         let left = 0;
@@ -740,6 +856,7 @@ startGame({
                 api.burst(new THREE.Vector3(f.x, f.y + 1.2, f.z), [0xffd700, 0xfff3a0, 0xffffff], 34);
                 api.sfx('star');
                 api.melody([880, 1175, 1568], .08);        // PERFECT splash chime
+                sprayRainbowT = 1.5; sprayRainbow.visible = true;   // rainbow in the spray!
               } else {
                 api.burst(new THREE.Vector3(f.x, f.y + 1.2, f.z), [0x66ccff, 0xffffff], 26);
                 api.sfx('splash');
@@ -756,38 +873,55 @@ startGame({
         }
         flameOuter.instanceMatrix.needsUpdate = flameInner.instanceMatrix.needsUpdate = smoke.instanceMatrix.needsUpdate = true;
 
-        // residents bob + wave their little hands
+        // residents: chibi folk wave at the copter, simple folk bounce + wave
         if (residents.length) {
-          residents.forEach((r, i) => {
+          let instDirty = false;
+          for (const r of residents) {
             r.t += dt;
             const pop = Math.min(1, r.t * 3);
-            const y = r.y0 + pop * .25 + (r.t > .35 ? Math.abs(Math.sin(api.time * 6 + r.ph)) * .18 : 0);
-            const s = .3 + pop * .7;
-            dummy.rotation.set(0, 0, 0);
-            dummy.position.set(r.x, y, r.z); dummy.scale.setScalar(s);
-            dummy.updateMatrix(); resMesh.setMatrixAt(i, dummy.matrix);
-            for (let k = 0; k < 2; k++) {
-              const side = k ? 1 : -1;
-              dummy.position.set(r.x + side * .34, y + .1 + Math.sin(api.time * 9 + r.ph + k * Math.PI) * .14, r.z);
-              dummy.scale.setScalar(pop);
-              dummy.updateMatrix(); handMesh.setMatrixAt(i * 2 + k, dummy.matrix);
+            if (r.kid) {
+              const hop = r.t > .35 ? Math.abs(Math.sin(api.time * 6 + r.ph)) * .1 : 0;
+              r.kid.object.scale.setScalar(Math.max(.001, r.s * pop));
+              r.kid.object.position.y = r.y0 + hop;
+              r.kid.lookAt(copter.position);
+              r.kid.update(dt, 0);
+              r.waveT -= dt;
+              if (r.waveT <= 0) {
+                r.kid.wave();
+                const near = copter.position.distanceToSquared(tmp.set(r.x, r.y0, r.z)) < 144;
+                r.waveT = near ? rand(1.6, 3) : 6;
+              }
+            } else {
+              const y = r.y0 + pop * .25 + (r.t > .35 ? Math.abs(Math.sin(api.time * 6 + r.ph)) * .18 : 0);
+              const s = .3 + pop * .7;
+              dummy.rotation.set(0, 0, 0);
+              dummy.position.set(r.x, y, r.z); dummy.scale.setScalar(s);
+              dummy.updateMatrix(); resMesh.setMatrixAt(r.i, dummy.matrix);
+              for (let k = 0; k < 2; k++) {
+                const side = k ? 1 : -1;
+                dummy.position.set(r.x + side * .34, y + .1 + Math.sin(api.time * 9 + r.ph + k * Math.PI) * .14, r.z);
+                dummy.scale.setScalar(pop);
+                dummy.updateMatrix(); handMesh.setMatrixAt(r.i * 2 + k, dummy.matrix);
+              }
+              instDirty = true;
             }
-          });
-          resMesh.instanceMatrix.needsUpdate = handMesh.instanceMatrix.needsUpdate = true;
+          }
+          if (instDirty) resMesh.instanceMatrix.needsUpdate = handMesh.instanceMatrix.needsUpdate = true;
         }
 
-        // cats: idle tail sway, jump physics after a spray
-        for (const cat of cats) {
+        // cats: idle tail sway + breathing bob, jump physics after a spray
+        let catsDirty = false;
+        cats.forEach((cat, ci) => {
           cat.cool = Math.max(0, cat.cool - dt);
           if (cat.jumpY > 0 || cat.vy > 0) {
             cat.vy -= 12 * dt;
             cat.jumpY += cat.vy * dt;
             if (cat.jumpY <= 0) { cat.jumpY = 0; cat.vy = 0; }
-            cat.g.rotation.x = cat.jumpY * .6;             // happy little flip
           }
-          cat.g.position.y = cat.y0 + cat.jumpY + Math.sin(api.time * 3 + cat.ph) * .02;
-          cat.tail.rotation.z = Math.sin(api.time * 4 + cat.ph) * .3;
-        }
+          writeCat(ci, cat);
+          catsDirty = true;
+        });
+        if (catsDirty) catBodyIM.instanceMatrix.needsUpdate = catHeadIM.instanceMatrix.needsUpdate = catTailIM.instanceMatrix.needsUpdate = true;
 
         // hidden duck easter egg: fly over it → squeak + rainbow for 3 s
         if (eggDuck && !eggDuck.found &&
@@ -797,14 +931,23 @@ startGame({
           blip(1200, 1900, .09, 'square', .09);
           blip(1900, 1300, .1, 'square', .09, .1);
           api.melody([523, 587, 659, 784, 880, 1047, 880, 1047], .1);
-          api.burst(new THREE.Vector3(eggDuck.x, eggDuck.g.position.y + 1, eggDuck.z), RAINBOW, 20);
+          api.burst(new THREE.Vector3(eggDuck.x, eggDuck.y + 1, eggDuck.z), RAINBOW, 20);
         }
         if (rainbowT > 0) {
           rainbowT -= dt;
           rainbow.position.y = .5 + Math.sin(api.time) * .3;
           if (rainbowT <= 0) rainbow.visible = false;
         }
-        if (eggDuck) eggDuck.g.rotation.y += dt * .5;
+        // PERFECT spray rainbow: pops up over the ring, fades after a moment
+        if (sprayRainbowT > 0) {
+          sprayRainbowT -= dt;
+          sprayRainbow.position.set(ring.position.x, ring.position.y + .25, ring.position.z);
+          sprayRainbow.rotation.y = Math.atan2(copter.position.x - ring.position.x, copter.position.z - ring.position.z);
+          const k = Math.min(1, sprayRainbowT / .5);
+          sprayRainbow.scale.setScalar(.85 + (1 - k) * .35);
+          sprayRainbow.material.opacity = .9 * k;
+          if (sprayRainbowT <= 0) sprayRainbow.visible = false;
+        }
 
         // building happy bounce (squash the instanced body + roof)
         let bounceDirty = false;
@@ -841,15 +984,21 @@ startGame({
         }
 
         // --- balloons: drift, bump → boing + bounce away ---
+        let balDirty = false;
         for (const bl of balloons) {
           bl.cool = Math.max(0, bl.cool - dt);
           bl.x += bl.vx * dt; bl.z += bl.vz * dt;
           if (Math.abs(bl.x) > BOUND - 2) { bl.vx *= -1; bl.x = THREE.MathUtils.clamp(bl.x, -BOUND + 2, BOUND - 2); }
           if (Math.abs(bl.z) > BOUND - 2) { bl.vz *= -1; bl.z = THREE.MathUtils.clamp(bl.z, -BOUND + 2, BOUND - 2); }
-          bl.g.position.set(bl.x, bl.y0 + Math.sin(api.time * .8 + bl.ph) * .5, bl.z);
-          bl.g.rotation.y += dt * .3;
+          bl.ry += dt * .3;
+          const by = bl.y0 + Math.sin(api.time * .8 + bl.ph) * .5;
+          dummy.rotation.set(0, bl.ry, 0); dummy.scale.set(1, 1.15, 1);
+          dummy.position.set(bl.x, by, bl.z); dummy.updateMatrix(); envIM.setMatrixAt(bl.i, dummy.matrix);
+          dummy.scale.setScalar(1); dummy.position.y = by - 1.7; dummy.updateMatrix();
+          basketIM.setMatrixAt(bl.i, dummy.matrix);
+          balDirty = true;
           const dx = bl.x - copter.position.x, dz = bl.z - copter.position.z;
-          if (bl.cool <= 0 && Math.hypot(dx, dz) < 2.4 && Math.abs(bl.g.position.y - copter.position.y) < 2.6 && api.hit()) {
+          if (bl.cool <= 0 && Math.hypot(dx, dz) < 2.4 && Math.abs(by - copter.position.y) < 2.6 && api.hit()) {
             api.sfx('boing');
             api.burst(copter.position, [RAINBOW[0], 0xffffff], 12);
             const len = Math.hypot(dx, dz) || 1;
@@ -857,6 +1006,7 @@ startGame({
             bl.cool = 1.2;
           }
         }
+        if (balDirty) envIM.instanceMatrix.needsUpdate = basketIM.instanceMatrix.needsUpdate = true;
 
         // toy cars cruise along the roads (decoration only)
         updateCars(dt);
@@ -873,14 +1023,19 @@ startGame({
         }
 
         updateGhosting(copter.position, api.camera, bodyIM, roofIM);
-        api.follow(copter, new THREE.Vector3(0, 20, 13), .06);
+        api.follow(copter, new THREE.Vector3(0, 16, 14), .06);
         if (!lit.length && fires.length && !won) {
           won = true;
           // steady-aim rating: 3★ if most fires were put out PERFECTLY with few bumps
           const pRatio = NF ? perfects / NF : 0, bumps = api.hits;
           api.setStars(pRatio >= .6 && bumps <= 1 ? 3 : (pRatio >= .3 || bumps <= 3) ? 2 : 1);
-          if (levelIndex === levels.length - 1) { celebrate = 2; fwT = 0; }
-          else setTimeout(() => api.win(), 400);
+          // happy victory loop + fireworks + the fire truck honks (all levels!)
+          loopT = LOOP_DUR;
+          loopStart.copy(copter.position);
+          loopDir.set(Math.sin(copter.rotation.y), 0, Math.cos(copter.rotation.y));
+          celebrate = levelIndex === levels.length - 1 ? 3.2 : 2.4; fwT = 0;
+          honk(0); honk(.5);
+          pilot.cheer();
         }
       },
 

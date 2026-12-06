@@ -22,6 +22,7 @@ export function makeCopter(THREE) {
     new THREE.MeshStandardMaterial({ color: 0xcfefff, transparent: true, opacity: .35, roughness: .1, metalness: .1 }));
   canopy.scale.set(1, .92, 1.05); canopy.position.set(0, .32, .92); rollG.add(canopy);
   const pilot = makeChibi({ shirt: 0xd9342b, hat: 0xffc83d });
+  pilot.object.traverse(o => { o.castShadow = false; });   // shadows would double the draw calls
   pilot.object.scale.setScalar(.45);
   pilot.object.position.set(0, -.42, .9);
   pilot.object.rotation.x = -.12;
@@ -65,12 +66,13 @@ export function makeCopter(THREE) {
     }
     bladeGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   }
-  const bladeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4 });
+  // semi-transparent while spinning fast, so the little pilot stays visible from above
+  const bladeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, transparent: true, opacity: .5, depthWrite: false });
   const rotorG = new THREE.Group(); rotorG.position.y = 1.05; rollG.add(rotorG);
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(.11, .13, .5, 8), M(0x888890));
   mast.position.y = .82; rollG.add(mast);
   const hub = new THREE.Mesh(new THREE.SphereGeometry(.16, 10, 8), yellow); rotorG.add(hub);
-  const blade1 = new THREE.Mesh(bladeGeo, bladeMat); blade1.castShadow = true; rotorG.add(blade1);
+  const blade1 = new THREE.Mesh(bladeGeo, bladeMat); rotorG.add(blade1);
   const blade2 = new THREE.Mesh(bladeGeo, bladeMat); blade2.rotation.y = Math.PI / 2; rotorG.add(blade2);
 
   // fire-shield emblem (yellow shield with a red dot) on both sides
