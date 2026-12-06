@@ -1,7 +1,8 @@
 // The milk truck: the real 3D model (models/truck.glb, a cute vintage milk truck with a
 // loaded crate bed). The model is cloned, measured with Box3 and fitted to the size of the
-// old shape-built truck. The model's wheels are part of the mesh (they don't spin), so the
-// returned `wheels` array stays empty — the game code that spins them keeps working.
+// old shape-built truck. Task 018: the baked-in wheels blur into the body at game size, so
+// four chunky cartoon tires (dark rubber + cream hubcap + dark center) are added on top of
+// the model's 4 wheel spots; they spin with speed and the fronts turn with the steering.
 import { THREE } from '../../shared/engine.js';
 
 const TRUCK_LEN = 4.4;    // length of the old shape-built truck (local units); the model is fitted to it
@@ -63,9 +64,28 @@ export function makeTruck(model) {
   const bed = new THREE.Group();
   bed.position.set(0, BED_TOP * f - box.min.y, BED_MID_Z * f - (box.min.z + box.max.z) / 2);
   g.add(bed);
-  // the model's wheels don't spin: keep `wheels` as an empty array so the game loop still works
-  const wheels = [];
+  // ---- task 018: four real tires over the model's baked wheels (front axle ≈ z -1.45,
+  // rear axle ≈ z +1.05, measured from the model's Box3 after grounding) ----
+  const TIRE = new THREE.CylinderGeometry(.47, .47, .4, 16);          // chunky, few segments
+  const HUB = new THREE.CylinderGeometry(.2, .2, .07, 12);
+  const HUBC = new THREE.CylinderGeometry(.07, .07, .1, 8);
+  const RUBBER = new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: .9 });
+  const CREAM = new THREE.MeshStandardMaterial({ color: 0xf1e4c4, roughness: .5 });
+  const DARK = new THREE.MeshStandardMaterial({ color: 0x17171b, roughness: .6 });
+  const wheels = [], steer = [];
+  function tire(side, z, front) {
+    const steerG = new THREE.Group();
+    steerG.position.set(side * 1.03, .47, z); // slightly wider than the baked wheels → sticks out a bit
+    const w = new THREE.Group(); // spins with speed (w.rotation.x)
+    const t = new THREE.Mesh(TIRE, RUBBER); t.rotation.z = Math.PI / 2;
+    const h = new THREE.Mesh(HUB, CREAM); h.rotation.z = Math.PI / 2; h.position.x = side * .2;
+    const c = new THREE.Mesh(HUBC, DARK); c.rotation.z = Math.PI / 2; c.position.x = side * .21;
+    w.add(t, h, c); steerG.add(w); g.add(steerG);
+    wheels.push({ w, r: .47 });
+    if (front) steer.push(steerG); // game.js turns these with steerS
+  }
+  for (const s of [-1, 1]) { tire(s, -1.45, true); tire(s, 1.05, false); }
   // the milk cans are baked into the model: dummy object so the slosh sway in game.js still runs
   const cans = new THREE.Object3D(); g.add(cans);
-  return { group: g, wheels, bed, cans };
+  return { group: g, wheels, steer, bed, cans };
 }

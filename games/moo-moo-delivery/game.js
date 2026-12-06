@@ -389,15 +389,18 @@ startGame({
       milkDrops.push({ mesh: m, life: 1, vx: (Math.random() - .5) * 2.5, vy: 1.5 + Math.random() * 1.5, vz: (Math.random() - .5) * 2.5 });
     };
 
-    // low 3/4 chase camera behind the truck (Task 016): eye ~3.5, ~7.5 back & a bit to the side,
-    // looking at a point ~4 ahead — like the reference picture. Pure lead-follow, no accumulating nudge.
-    const camDesired = new THREE.Vector3(), lookPt = new THREE.Vector3();
-    function chase() {
-      const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      const rx = -fz, rz = fx; // truck's right side
-      camDesired.set(truck.position.x - fx * 7.5 + rx * 2.6, 3.5, truck.position.z - fz * 7.5 + rz * 2.6);
-      api.camera.position.lerp(camDesired, .07);
-      lookPt.set(truck.position.x + fx * 4 + rx * 1.2, 1.3, truck.position.z + fz * 4 + rz * 1.2);
+    // centered chase camera (Task 018): directly behind the truck along a smoothed heading
+    // (turns ≤ 2.5 rad/s, no snapping) so the truck always sits in the horizontal center of
+    // the screen, in the lower half. Eye ~3.5 up, ~7.5 back, look ~4 ahead (kept from 016).
+    const lookPt = new THREE.Vector3();
+    let camH = heading; // smoothed camera heading
+    function chase(dt) {
+      let dh = heading - camH; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      const maxT = 2.5 * dt;
+      camH += Math.abs(dh) < maxT ? dh : Math.sign(dh) * maxT;
+      const fx = -Math.sin(camH), fz = -Math.cos(camH);
+      api.camera.position.set(truck.position.x - fx * 7.5, 3.5, truck.position.z - fz * 7.5);
+      lookPt.set(truck.position.x + fx * 4, 1.3, truck.position.z + fz * 4);
       api.camera.lookAt(lookPt);
       // (no shadow-map follow: the truck's quantized glTF geometry poisons the depth pass;
       //  the painted blob shadow under the truck is the soft shadow instead)
@@ -405,8 +408,8 @@ startGame({
     // place the camera right away so the first frame is already behind the truck
     {
       const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      api.camera.position.set(truck.position.x - fx * 7.5 - fz * 2.6, 3.5, truck.position.z - fz * 7.5 + fx * 2.6);
-      api.camera.lookAt(truck.position.x + fx * 4 - fz * 1.2, 1.3, truck.position.z + fz * 4 + fx * 1.2);
+      api.camera.position.set(truck.position.x - fx * 7.5, 3.5, truck.position.z - fz * 7.5);
+      api.camera.lookAt(truck.position.x + fx * 4, 1.3, truck.position.z + fz * 4);
     }
 
     // how much of a point is on road? distance to the actual (smooth) road curve
@@ -579,6 +582,7 @@ startGame({
         truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (Math.abs(speed) > .5 ? 1 : 0)
           + Math.abs(Math.sin(bumpT * 14)) * bumpT * .4; // extra bob on bumps
         wheels.forEach(({ w, r }) => { w.rotation.x -= speed * dt / r; });
+        truckObj.steer.forEach(sg => { sg.rotation.y = -steerS * .4; }); // fronts turn with the wheel
 
         // small dust puffs trailing behind the wheels, only while driving
         puffT -= dt;
@@ -847,7 +851,7 @@ startGame({
           }
         } else hat.visible = false;
 
-        chase();
+        chase(dt);
         truckShadow.position.set(truck.position.x, .16, truck.position.z);
         truckShadow.rotation.y = heading;
       },
