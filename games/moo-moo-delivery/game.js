@@ -2,8 +2,10 @@ import { startGame, THREE } from '../../shared/engine.js';
 import { BOX, SPH, SPH_TINY, CYL, CONE12, TOR, RBOX, mat, put, mergeMesh, blob, M4, makeItem, GLOW } from './art.js';
 import { makeTruck } from './truck.js';
 import { makeFamily } from './family.js';
-import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
+import { makeHills, makeClouds, makeFences, makePebbles, makeDirtPath, findDirtShortcut,
   makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad, addRoadsideLandmarks } from './scenery.js';
+import { makeFade, makeGround, makeTreeLayout, makeLushTrees, makeGrass, makeFlowerFields, makeBushesRocks,
+  makeWater, makeStoneBridge, makeBackdrop, makeRoadsideStream } from './lush.js';
 import { makeSeason, makePines } from './seasons.js';
 import { themeFor, addMood, makeSkyDome } from './themes.js';
 import { RoomEnvironment } from '../../shared/vendor/RoomEnvironment.js';
@@ -68,43 +70,50 @@ startGame({
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const inB = (m = 6) => [B.x0 + m + rnd() * (B.x1 - B.x0 - 2 * m), B.z0 + m + rnd() * (B.z1 - B.z0 - 2 * m)];
     const roadD = (x, z) => roadDist(road, x, z); // distance to the road (for keeping hills off it)
+    const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
+    const dairyPos = [level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14];
+    const farmPos = [dairyPos, ...level.houses.map(h => h.pos)];
+    const fade = makeFade(); // hides trees/rocks/bushes standing between the chase cam & the truck
 
-    // ----- ground: one big plane covering the whole world (warm grass with subtle patchy variation) -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(B.x1 - B.x0 + 400, B.z1 - B.z0 + 400, 24, 24),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2);
-    {
-      const n = ground.geometry.attributes.position.count, col = new Float32Array(n * 3);
-      const base = new THREE.Color(theme.ground), tc = new THREE.Color();
-      const gp = ground.geometry.attributes.position; // plane-local coords for the patch waves
-      for (let i = 0; i < n; i++) {
-        tc.copy(base).offsetHSL((rnd() - .5) * .03, (rnd() - .5) * .08, (rnd() - .5) * .06); // slight warm variation
-        // broad sun-bleached patches: slow waves that lighten & desaturate the grass (task 017)
-        const px = gp.getX(i), pz = gp.getY(i);
-        const patch = Math.sin(px * .055 + pz * .04) * Math.sin(pz * .085 - px * .03);
-        if (patch > .2) tc.offsetHSL(.012, -.1 * patch, .05 * patch);
-        col[i * 3] = tc.r; col[i * 3 + 1] = tc.g; col[i * 3 + 2] = tc.b;
-      }
-      ground.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    }
-    ground.receiveShadow = true; scene.add(ground);
+    // ----- ground: one big plane with soft rolling hills (lush.js); flat on roads & farms -----
+    const { groundH } = makeGround(scene, theme, B, road, farmPos.map(([fx, fz]) => [fx, fz, 9, 22]), rnd);
 
     // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
-    const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
     const dum = new THREE.Object3D();
     const curve = roadCurve(road);
     makeRoad(scene, curve, undefined, level.winter);
 
-    // ----- rolling hills, ponds, clouds -----
-    makeHills(scene, level.winter, level.season === 'autumn', B, roadD);
+    // ----- rolling hills, ponds, clouds, painted far-hills backdrop -----
+    makeHills(scene, level.winter, level.season === 'autumn', B, roadD, groundH);
     makeClouds(scene, B, rnd);
+    makeBackdrop(scene, B, theme, rnd);
 
-    // ----- streams + bridges -----
+    // ----- turquoise streams + stone arch bridges (lush.js) -----
     const streams = level.streams || (level.stream ? [level.stream] : []);
     const bridges = level.bridges || (level.bridge ? [level.bridge] : []);
-    const waterParts = streams.map(([x1, z1, x2, z2]) => [BOX, 0x4aa8e8, (x1 + x2) / 2, .02, (z1 + z2) / 2, 5, .06, Math.hypot(x2 - x1, z2 - z1), 0, Math.atan2(x2 - x1, z2 - z1), 0]);
-    bridges.forEach(([bx, bz]) => waterParts.push([BOX, 0x9a6a3a, bx, .12, bz, 5, .2, 7], [BOX, 0x7a5230, bx - 2.4, .5, bz, .2, .8, 7], [BOX, 0x7a5230, bx + 2.4, .5, bz, .2, .8, 7]));
-    if (waterParts.length) blob(scene, false, ...waterParts);
+    const waterLines = [], bankLines = [];
+    streams.forEach(([x1, z1, x2, z2]) => {
+      waterLines.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, dx: x2 - x1, dz: z2 - z1, len: Math.hypot(x2 - x1, z2 - z1) + 10, wide: 5 });
+      bankLines.push({ x1, z1, x2, z2 });
+    });
+    if (!streams.length) { // no crossing in this level: a stream beside the road with rocks
+      const rs = makeRoadsideStream(curve, rnd);
+      waterLines.push(rs.water); bankLines.push(rs.bank);
+    }
+    makeWater(scene, waterLines);
+    bridges.forEach(([bx, bz]) => {
+      // orient the bridge along the ROAD at the crossing point (the stream runs underneath)
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < road.length - 1; i++) {
+        const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+        const dx = x2 - x1, dz = z2 - z1, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((bx - x1) * dx + (bz - z1) * dz) / l2));
+        const d = (bx - x1 - dx * t) ** 2 + (bz - z1 - dz * t) ** 2;
+        if (d < bd) { bd = d; best = i; }
+      }
+      const [x1, z1] = road[best], [x2, z2] = road[best + 1];
+      makeStoneBridge(scene, bx, bz, x2 - x1, z2 - z1);
+    });
 
     // ----- mud patches: brown flat discs with bubbly spheres, slow the truck -----
     const mudBubbles = [];
@@ -119,7 +128,7 @@ startGame({
     });
 
     // ----- dairy (start): the real barn model, delivery ring right in front of its door -----
-    const { ring: dairyRing } = makeBarn(scene, level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14, barnModel);
+    const { ring: dairyRing } = makeBarn(scene, dairyPos[0], dairyPos[1], barnModel);
 
     // ----- houses with order bubbles -----
     const houses = level.houses.map((h, i) => {
@@ -182,7 +191,7 @@ startGame({
     // ----- wooden rail fences beside the road (posts + rails follow the curve, never on the road) -----
     makeFences(scene, curve, level.narrow);
 
-    // ----- cauliflower trees & hay bales -----
+    // ----- puffy orchard trees (3 instanced variants on the hills) & hay bales -----
     const nearRoad = (x, z) => {
       for (let i = 0; i < road.length - 1; i++) { // distance to road SEGMENTS, not just points
         const [x1, z1] = road[i], [x2, z2] = road[i + 1];
@@ -192,18 +201,10 @@ startGame({
       }
       return houses.some(h => Math.hypot(x - h.px, z - h.pz) < 9);
     };
-    const treePos = [], balePos = [];
-    for (let i = 0; i < 30 && treePos.length < 55; i++) { // cauliflower-tree clusters across the whole world
-      const [ccx, ccz] = inB(6);
-      if (nearRoad(ccx, ccz)) continue;
-      const n = 3 + (rnd() * 5 | 0);
-      for (let k = 0; k < n && treePos.length < 55; k++) {
-        const x = ccx + (rnd() - .5) * 12, z = ccz + (rnd() - .5) * 12;
-        if (!nearRoad(x, z)) treePos.push([x, z]);
-      }
-    }
-    if (level.winter) makePines(scene, treePos, rnd);
-    else makeTrees(scene, treePos, rnd, level.season === 'autumn' ? [0xe87820, 0xd4431f, 0xe8b820] : null);
+    const treePos = makeTreeLayout(road, farmPos, B, rnd); // 150–230 trees: hill orchards, farm clusters, shade trees
+    const balePos = [];
+    if (level.winter) makePines(scene, treePos, rnd, groundH, fade);
+    else makeLushTrees(scene, treePos, rnd, level.season === 'autumn' ? [0xd4821f, 0xc9581f, 0xe8a820, 0xb8562a] : null, groundH, fade);
     if (!level.winter) { // golden hay bales scattered along the journey (they'd vanish in the snow)
       const baleN = Math.max(8, Math.min(18, Math.round(curve.getLength() / 40)));
       for (let i = 0; i < baleN; i++) {
@@ -226,8 +227,8 @@ startGame({
     const landmarks = addRoadsideLandmarks(scene, curve, rnd, B, nearRoad,
       index === 1 ? ['windmill'] : index === 2 ? ['pond'] : index === 7 ? ['field'] : []);
 
-    // ----- rocks, pebbles, puddles -----
-    makeRocks(scene, rnd, nearRoad, B);
+    // ----- bushes & rocks along the road and streams, pebbles, puddles -----
+    makeBushesRocks(scene, road, bankLines, B, rnd, groundH, fade, level.winter ? [0xe8f0f6, 0xdde8f0, 0xf2f7fb] : null, bridges);
     makePebbles(scene, road, rnd, dum);
     const puddles = [];
     const puddleParts = [];
@@ -361,8 +362,9 @@ startGame({
       });
     }
 
-    // ----- yellow buttercup flowers: field clusters + roadside clusters near the start -----
-    if (!level.winter && level.season !== 'autumn') makeFlowers(scene, rnd, nearRoad, road, B); // autumn: fallen leaves instead (in makeSeason)
+    // ----- lush ground cover: grass tufts along the road & fences, buttercup flower fields -----
+    if (!level.winter) makeGrass(scene, road, B, rnd, groundH, 4600);
+    if (!level.winter && level.season !== 'autumn') makeFlowerFields(scene, road, B, rnd, groundH, 1500); // autumn: fallen leaves instead (in makeSeason)
 
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
@@ -373,7 +375,7 @@ startGame({
     let puffT = 0;
     const nextHouse = () => houses.find(h => !h.done);
     let hud = '';
-    let steerS = 0, roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0;
+    let steerS = 0, roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0, fadeT = 0;
     let prevSpeed = 0, delivTotal = 0, delivPerfect = 0, finaleT = 0; // finaleT: winter fireworks before the win screen
     const milkDrops = []; // white drops flying out of the bed when slosh is high
     const MILK_MAT = mat(0xffffff);
@@ -389,9 +391,9 @@ startGame({
       milkDrops.push({ mesh: m, life: 1, vx: (Math.random() - .5) * 2.5, vy: 1.5 + Math.random() * 1.5, vz: (Math.random() - .5) * 2.5 });
     };
 
-    // centered chase camera (Task 018): directly behind the truck along a smoothed heading
-    // (turns ≤ 2.5 rad/s, no snapping) so the truck always sits in the horizontal center of
-    // the screen, in the lower half. Eye ~3.5 up, ~7.5 back, look ~4 ahead (kept from 016).
+    // centered chase camera (Task 019): straight behind the truck along a smoothed heading
+    // (turns ≤ 2.5 rad/s, no snapping), pulled back & up so the truck takes ~1/4 of the screen
+    // and the road ahead is clearly visible: eye 4.5 up, 10 back, look 6 ahead.
     const lookPt = new THREE.Vector3();
     let camH = heading; // smoothed camera heading
     function chase(dt) {
@@ -399,17 +401,15 @@ startGame({
       const maxT = 2.5 * dt;
       camH += Math.abs(dh) < maxT ? dh : Math.sign(dh) * maxT;
       const fx = -Math.sin(camH), fz = -Math.cos(camH);
-      api.camera.position.set(truck.position.x - fx * 7.5, 3.5, truck.position.z - fz * 7.5);
-      lookPt.set(truck.position.x + fx * 4, 1.3, truck.position.z + fz * 4);
+      api.camera.position.set(truck.position.x - fx * 10, 4.5, truck.position.z - fz * 10);
+      lookPt.set(truck.position.x + fx * 6, 1.4, truck.position.z + fz * 6);
       api.camera.lookAt(lookPt);
-      // (no shadow-map follow: the truck's quantized glTF geometry poisons the depth pass;
-      //  the painted blob shadow under the truck is the soft shadow instead)
     }
     // place the camera right away so the first frame is already behind the truck
     {
       const fx = -Math.sin(heading), fz = -Math.cos(heading);
-      api.camera.position.set(truck.position.x - fx * 7.5, 3.5, truck.position.z - fz * 7.5);
-      api.camera.lookAt(truck.position.x + fx * 4, 1.3, truck.position.z + fz * 4);
+      api.camera.position.set(truck.position.x - fx * 10, 4.5, truck.position.z - fz * 10);
+      api.camera.lookAt(truck.position.x + fx * 6, 1.4, truck.position.z + fz * 6);
     }
 
     // how much of a point is on road? distance to the actual (smooth) road curve
@@ -852,6 +852,8 @@ startGame({
         } else hat.visible = false;
 
         chase(dt);
+        fadeT -= dt; // throttle the occlusion guard: hide anything blocking the view of the truck
+        if (fadeT <= 0) { fadeT = .15; fade.update(api.camera.position, truck.position); }
         truckShadow.position.set(truck.position.x, .16, truck.position.z);
         truckShadow.rotation.y = heading;
       },

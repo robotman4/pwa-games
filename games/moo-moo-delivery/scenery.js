@@ -6,7 +6,7 @@ import { BOX, SPH, SPH_LO, SPH_TINY, DOME, CYL, CONE, CONE12, TOR, ARC, RBOX, ma
 
 // ----- rolling hills + ponds: merged into ONE mesh. Hills ring the whole (big) world;
 // when nearRoad is given, hills that would sit on the road are skipped. -----
-export function makeHills(scene, snow, autumn, B, nearRoad) {
+export function makeHills(scene, snow, autumn, B, nearRoad, groundH) {
   const G = snow ? [0xeef4fb, 0xe2ecf8, 0xf6faff] : autumn ? [0xc9b25a, 0xbda74e, 0xd6bf62] : [0x9cc45a, 0x8fb84e, 0xa9ce68]; // warm yellow-green grass (task 017)
   const FAR = snow ? [0xc9d8ea, 0xc0d0e4, 0xd2dcec] : [0x84b895, 0x7fae9b, 0x93c2a4];
   const parts = [];
@@ -18,12 +18,12 @@ export function makeHills(scene, snow, autumn, B, nearRoad) {
     .forEach(([fx, fz], i) => {
       const x = hx(fx), z = hz(fz), r = 13 + (i * 37) % 9, h = 4 + (i * 53) % 4;
       if (nearRoad && nearRoad(x, z) < 15) return;
-      parts.push([SPH_LO, G[i % 3], x, 0, z, r, h, r * .8]);
+      parts.push([SPH_LO, G[i % 3], x, groundH ? groundH(x, z) : 0, z, r, h, r * .8]);
     });
   // distant bluish-green hills far beyond the world for depth
   [[cx - w, cz - d * .3], [cx, cz - d - 60], [cx + w, cz - d * .3], [cx - w * .8, cz + d], [cx + w * .8, cz + d],
     [cx - w, cz + d * .4], [cx + w, cz + d * .4], [cx, cz + d + 70]]
-    .forEach(([x, z], i) => parts.push([SPH_LO, FAR[i % 3], x, 0, z, 26 + (i % 3) * 5, 8 + (i % 3) * 1.5, 20]));
+    .forEach(([x, z], i) => parts.push([SPH_LO, FAR[i % 3], x, groundH ? groundH(x, z) : 0, z, 26 + (i % 3) * 5, 8 + (i % 3) * 1.5, 20]));
   // a couple of ponds out in the fields
   parts.push([SPH_LO, snow ? 0xbfe0f0 : 0x4aa8e8, hx(.2), .02, hz(.3), 5, .06, 3.6]);
   parts.push([SPH_LO, snow ? 0xbfe0f0 : 0x4aa8e8, hx(.85), .02, hz(.78), 4, .06, 3]);

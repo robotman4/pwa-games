@@ -174,7 +174,7 @@ function makeSnowfall(scene, truck) {
 }
 
 // ---------- winter: snowy pine trees — trunk IM + 3 cone layers IM + snow-shelf IM ----------
-export function makePines(scene, treePos, rnd) {
+export function makePines(scene, treePos, rnd, groundH, fade) {
   const GREENS = [0x2e6e46, 0x357a4e, 0x2a5f40];
   const dum = new THREE.Object3D(), col = new THREE.Color();
   const trunkIM = new THREE.InstancedMesh(CYL, mat(0x6b4a2e), treePos.length);
@@ -183,15 +183,19 @@ export function makePines(scene, treePos, rnd) {
   let fi = 0;
   treePos.forEach(([x, z], i) => {
     const h = 1 + rnd() * .5;
+    const Y = groundH ? groundH(x, z) : 0; // pines stand on the rolling hills too
     dum.rotation.set(0, 0, 0);
-    dum.position.set(x, .6 * h, z); dum.scale.set(.24, 1.2 * h, .24); dum.updateMatrix();
+    dum.position.set(x, Y + .6 * h, z); dum.scale.set(.24, 1.2 * h, .24); dum.updateMatrix();
     trunkIM.setMatrixAt(i, dum.matrix);
+    if (fade) fade.add(trunkIM, i, x, z, dum.matrix);
     [[1.5, 2.2, 1.0], [1.15, 1.8, 2.4], [.8, 1.5, 3.6]].forEach(([r, ch, y], k) => { // stacked cones
-      dum.position.set(x, y * h, z); dum.scale.set(r, ch * h, r); dum.updateMatrix();
+      dum.position.set(x, Y + y * h, z); dum.scale.set(r, ch * h, r); dum.updateMatrix();
       folIM.setMatrixAt(fi, dum.matrix);
       folIM.setColorAt(fi, col.set(GREENS[(i + k) % 3]));
-      dum.position.set(x, (y - ch * .32) * h, z); dum.scale.set(r * 1.14, ch * .5 * h, r * 1.14); dum.updateMatrix();
+      if (fade) fade.add(folIM, fi, x, z, dum.matrix);
+      dum.position.set(x, Y + (y - ch * .32) * h, z); dum.scale.set(r * 1.14, ch * .5 * h, r * 1.14); dum.updateMatrix();
       snowIM.setMatrixAt(fi, dum.matrix); // snow shelf under each layer
+      if (fade) fade.add(snowIM, fi, x, z, dum.matrix);
       fi++;
     });
   });
