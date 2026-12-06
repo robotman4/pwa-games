@@ -114,20 +114,32 @@ export function makeOctopus(color = 0xff8fc7) {
 // ---------- glowing cave: dark rock ring, emissive coral, light pools, entrance rays ----------
 export function addCave(scene, cx, cz, rng, avoid) {
   const R = 15;
-  // rock ring with a gap at the entrance (facing +Z)
-  const rocks = [];
+  // warm purple-grey rocks with lighter tops (never black), all rounded spheres
+  const rockM = mat(0x6f6a8a, { roughness: .9 }), capM = mat(0x928cb2, { roughness: .85 });
+  const rocks = [], caps = [];
+  const addRock = (x, z, s, sy) => {
+    rocks.push({ p: [x, s * .35, z], s: [s, sy, s], r: [0, rng() * TAU, 0] });
+    const o = rng() * TAU; // a lighter rounded cap peeking over the top
+    caps.push({ p: [x + Math.cos(o) * s * .25, sy * 1.18, z + Math.sin(o) * s * .25], s: [s * .55, sy * .42, s * .55], r: [0, rng() * TAU, 0] });
+  };
+  // rock ring with a gap at the entrance (facing +Z). Tall rocks stay on the FAR side (z < center)
+  // and the left/right edges; anything on the camera side (+Z) stays low (< 2.5 high) so it
+  // never sits between the chase camera and the play area.
   for (let i = 0; i < 14; i++) {
     const a = i / 14 * TAU;
     if (Math.abs(((a - Math.PI / 2 + Math.PI * 3) % TAU) - Math.PI) < .6) continue; // entrance gap (facing +Z)
-    const s = 2.6 + rng() * 2.2;
-    rocks.push({ p: [cx + Math.cos(a) * (R + rng() * 2), s * .35, cz + Math.sin(a) * (R + rng() * 2)], s: [s, s * .8, s], r: [0, rng() * TAU, 0] });
+    const dx = Math.cos(a), dz = Math.sin(a), d = R + rng() * 2;
+    const nearCam = dz > .15; // between the camera and the cave: keep it a low pebble
+    const s = nearCam ? 1.2 + rng() * .7 : 2.6 + rng() * 2.2;
+    addRock(cx + dx * d, cz + dz * d, s, nearCam ? s * .55 : s * .8);
   }
-  for (let i = 0; i < 6; i++) { // a few boulders inside
+  for (let i = 0; i < 6; i++) { // a few small boulders inside
     const a = rng() * TAU, d = 4 + rng() * 8, s = .8 + rng() * 1.2;
     const bx = cx + Math.cos(a) * d, bz = cz + Math.sin(a) * d;
-    if (avoid.every(p => Math.hypot(p[0] - bx, p[1] - bz) > 3.5)) rocks.push({ p: [bx, s * .3, bz], s: [s, s * .75, s], r: [0, rng() * TAU, 0] });
+    if (avoid.every(p => Math.hypot(p[0] - bx, p[1] - bz) > 3.5)) addRock(bx, bz, s, s * .75);
   }
-  instances(scene, geo.sph, mat(0x46586e, { roughness: .9 }), rocks);
+  instances(scene, geo.sph, rockM, rocks);
+  instances(scene, geo.sph, capM, caps);
 
   // glowing coral: stalks (emissive standard) + bright tips (basic) per color, floor glow pools
   const cols = [0x35f0d0, 0xff5fd0, 0x9dff5f];
@@ -148,7 +160,7 @@ export function addCave(scene, cx, cz, rng, avoid) {
   });
   cols.forEach((c, i) => {
     if (!stalkLists[i].length) return;
-    instances(scene, geo.cap, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .55, roughness: .5 }), stalkLists[i]);
+    instances(scene, geo.cap, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .8, roughness: .5 }), stalkLists[i]);
     instances(scene, geo.sph, basic(light(c, .25)), tips.filter((_, j) => j % 3 === i));
   });
   instances(scene, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),

@@ -48,9 +48,11 @@ function makeFish(color, s = 1) {
 }
 
 // ---------- the submarine ----------
-function makeSub() {
+function makeSub(cave = false) {
   const sub = new THREE.Group(), hull = new THREE.Group(); sub.add(hull);
-  const Y = mat(0xffd23f), O = mat(0xff8a3d), metal = mat(0x9fb2bd, { roughness: .35 });
+  // in the cave the sub gets its own slightly-glowing yellow so it never turns olive
+  const Y = cave ? new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffd23f, emissiveIntensity: .38, roughness: .45 }) : mat(0xffd23f);
+  const O = mat(0xff8a3d), metal = mat(0x9fb2bd, { roughness: .35 });
   const add = (ge, m, p, sc = [1, 1, 1], rot) => { const me = new THREE.Mesh(ge, m); me.position.set(...p); me.scale.set(...sc); if (rot) me.rotation.set(...rot); me.castShadow = true; hull.add(me); return me; };
   add(geo.sphHi, Y, [0, 0, 0], [1.15, .9, 1.45]);                          // fat round hull
   add(geo.sphHi, Y, [0, -.06, -1.2], [.72, .58, .62]);                     // nose bump
@@ -244,17 +246,18 @@ startGame({
       if (o.isHemisphereLight) { o.color.set(0xffffff); o.groundColor.set(0x9fd8d0); o.intensity = 1.1; }
       if (o.isDirectionalLight) { o.color.set(0xffffff); o.intensity = 1.6; o.position.set(0, 40, 5); }
     });
-    if (level.cave) { // the glowing cave: darker water, only the coral and homes light the way
-      scene.background = new THREE.Color(0x16324e);
-      scene.fog = new THREE.Fog(0x16324e, 20, 60);
+    if (level.cave) { // the glowing cave: duskier water, but still bright enough that the
+      // yellow sub stays yellow and the corals pop (hemi ≈ level 1, emissive corals do the rest)
+      scene.background = new THREE.Color(0x2a6187);
+      scene.fog = new THREE.Fog(0x2a6187, 28, 72);
       scene.traverse(o => {
-        if (o.isHemisphereLight) o.intensity = .45;
-        if (o.isDirectionalLight) o.intensity = .5;
+        if (o.isHemisphereLight) { o.intensity = .95; o.groundColor.set(0x7f97ad); } // neutral cool bounce: the yellow sub stays yellow
+        if (o.isDirectionalLight) o.intensity = .95;
       });
     }
 
     // ----- actors -----
-    const { sub, hull, prop, pilot } = makeSub();
+    const { sub, hull, prop, pilot } = makeSub(level.cave);
     sub.position.set(level.start[0], CRUISE_Y, level.start[1]);
     scene.add(sub);
 

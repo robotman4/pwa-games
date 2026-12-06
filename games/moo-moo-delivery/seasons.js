@@ -5,6 +5,40 @@ import { THREE } from '../../shared/engine.js';
 import { BOX, SPH, SPH_TINY, CYL, CONE12, mat, mergeMesh, M4, blob, put, VCMAT } from './art.js';
 
 const AUTUMN = [0xe87820, 0xd4431f, 0xe8b820, 0xc9581f];
+const LEAF_GROUND = [0xc96a1e, 0xa8562a, 0xb8801e, 0x8a5a28]; // fallen leaves: orange & browns
+
+const distToRoad = (x, z, road) => {
+  let best = 1e9;
+  for (let i = 0; i < road.length - 1; i++) {
+    const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+    const dx = x2 - x1, dz = z2 - z1;
+    const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)));
+  }
+  return best;
+};
+
+// ---------- autumn: small orange/brown fallen leaves scattered on the ground (1 draw call) ----------
+function makeGroundLeaves(scene, road, rnd) {
+  const N = 110;
+  const im = new THREE.InstancedMesh(BOX, new THREE.MeshStandardMaterial({ roughness: .85 }), N);
+  const dum = new THREE.Object3D(), col = new THREE.Color();
+  let n = 0;
+  for (let i = 0; i < N * 2 && n < N; i++) { // keep them off the dirt road
+    const x = (rnd() - .5) * 84, z = 10 - rnd() * 92;
+    if (distToRoad(x, z, road) < 4.2) continue;
+    dum.position.set(x, .05, z);
+    dum.rotation.set(0, rnd() * 3.14, 0);
+    dum.scale.set(.2 + rnd() * .12, .03, .15 + rnd() * .08);
+    dum.updateMatrix(); im.setMatrixAt(n, dum.matrix);
+    im.setColorAt(n, col.set(LEAF_GROUND[(rnd() * LEAF_GROUND.length) | 0]));
+    n++;
+  }
+  im.count = n;
+  im.instanceMatrix.needsUpdate = true;
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  scene.add(im);
+}
 
 // ---------- autumn: gentle falling leaves, recycled over the play field (1 draw call) ----------
 function makeFallingLeaves(scene) {
@@ -45,6 +79,11 @@ function makePumpkins(scene, road, rnd) {
       const t = rnd(), s = (rnd() < .5 ? -1 : 1) * (3.3 + rnd() * .8);
       spots.push([x1 + dx * t - dz / len * s, z1 + dz * t + dx / len * s, .4 + rnd() * .35, rnd() * 3]);
     }
+  }
+  for (let i = 0; i < 90 && spots.length < 23; i++) { // a few plump pumpkins out in the open fields
+    const x = (rnd() - .5) * 74, z = 8 - rnd() * 86;
+    if (distToRoad(x, z, road) < 6) continue;
+    spots.push([x, z, .45 + rnd() * .4, rnd() * 3]);
   }
   const dum = new THREE.Object3D();
   const bodyIM = new THREE.InstancedMesh(SPH, new THREE.MeshStandardMaterial({ roughness: .55 }), spots.length);
@@ -222,6 +261,7 @@ export function makeSeason(scene, level, road, rnd) {
   if (level.season === 'autumn') {
     const leaves = makeFallingLeaves(scene);
     makePumpkins(scene, road, rnd);
+    makeGroundLeaves(scene, road, rnd);
     const piles = makeLeafPiles(scene, road, rnd);
     return { update(dt, api, truck) { leaves.update(dt, api.time); piles.update(truck, api); } };
   }

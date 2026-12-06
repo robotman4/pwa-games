@@ -19,18 +19,18 @@ startGame({
   build(api, level, index) {
     if (music) { music.stop(); music = null; } // only ONE music instance alive
     const { scene } = api;
-    scene.background = new THREE.Color(level.evening ? 0xff9950 : level.winter ? 0xbcd4e8 : 0x9fd3f5);
+    scene.background = new THREE.Color(level.evening ? 0xff9950 : level.winter ? 0xbcd4e8 : level.season === 'autumn' ? 0xf4d8a4 : 0x9fd3f5);
     // warm golden-hour light: low sun + blue sky / grass-green bounce
     scene.traverse(o => {
       if (o.isDirectionalLight) {
-        o.color.set(level.evening ? 0xffa050 : level.winter ? 0xeef2ff : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
+        o.color.set(level.evening ? 0xffa050 : level.winter ? 0xeef2ff : level.season === 'autumn' ? 0xffe0a8 : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
         o.position.set(30, level.evening ? 9 : 14, 22);
         // NOTE: real shadow maps are off — the engine disposes all materials on every level
         // load, which forces the software renderer to recompile the shadow shader variants
         // (~1 s freeze per level on slow GPUs). We paint soft blob shadows instead.
         o.castShadow = false;
       } else if (o.isHemisphereLight) {
-        o.color.set(level.evening ? 0xffc890 : level.winter ? 0xdfe9ff : 0xbfe3ff); o.groundColor.set(level.winter ? 0xdfe8f2 : 0x9bc46a); o.intensity = 1.5;
+        o.color.set(level.evening ? 0xffc890 : level.winter ? 0xdfe9ff : 0xbfe3ff); o.groundColor.set(level.winter ? 0xdfe8f2 : level.season === 'autumn' ? 0xbfb05a : 0x9bc46a); o.intensity = 1.5;
       }
     });
     // soft painted blob shadow (one shared geometry + material, very cheap)
@@ -43,7 +43,7 @@ startGame({
     };
 
     // ----- ground -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(level.winter ? 0xeef3fa : 0x86cc57));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(level.winter ? 0xeef3fa : level.season === 'autumn' ? 0xa8b85a : 0x86cc57));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
     // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
@@ -54,7 +54,7 @@ startGame({
     makeRoad(scene, curve, undefined, level.winter);
 
     // ----- rolling hills, ponds, clouds -----
-    makeHills(scene, level.winter);
+    makeHills(scene, level.winter, level.season === 'autumn');
     makeClouds(scene);
 
     // ----- streams + bridges -----
@@ -301,7 +301,7 @@ startGame({
     }
 
     // ----- yellow buttercup flowers: field clusters + roadside clusters near the start -----
-    if (!level.winter) makeFlowers(scene, rnd, nearRoad, road);
+    if (!level.winter && level.season !== 'autumn') makeFlowers(scene, rnd, nearRoad, road); // autumn: fallen leaves instead (in makeSeason)
 
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();

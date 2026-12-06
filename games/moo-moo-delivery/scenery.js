@@ -5,8 +5,8 @@ import { THREE } from '../../shared/engine.js';
 import { BOX, SPH, SPH_LO, SPH_TINY, DOME, CYL, CONE, CONE12, TOR, ARC, RBOX, mat, M4, mergeMesh, blob, makeItem, VCMAT } from './art.js';
 
 // ----- rolling hills + ponds: merged into ONE mesh -----
-export function makeHills(scene, snow) {
-  const G = snow ? [0xeef4fb, 0xe2ecf8, 0xf6faff] : [0x8fcf5a, 0x7cc04e, 0xa6d86b];
+export function makeHills(scene, snow, autumn) {
+  const G = snow ? [0xeef4fb, 0xe2ecf8, 0xf6faff] : autumn ? [0xc9b25a, 0xbda74e, 0xd6bf62] : [0x8fcf5a, 0x7cc04e, 0xa6d86b];
   const FAR = snow ? [0xc9d8ea, 0xc0d0e4, 0xd2dcec] : [0x84b895, 0x7fae9b, 0x93c2a4];
   const parts = [];
   [[-52, -25, 18, 5.5], [46, -35, 16, 4.5], [-46, -75, 20, 6], [50, -80, 18, 5.5], [-28, -115, 22, 6.5],
