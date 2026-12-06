@@ -1,1 +1,1 @@
-{"name":"pwa-games","private":true,"type":"module","scripts":{"test":"node tools/test.mjs","index":"node tools/index.mjs"},"devDependencies":{"playwright":"^1.65.2"}}
+{"name":"pwa-games","private":true,"type":"module","scripts":{"test":"node tools/test.mjs","index":"node tools/index.mjs"},"devDependencies":{"@gltf-transform/cli":"^4.5.1","playwright":"^1.65.2","three":"^0.187.0"}}

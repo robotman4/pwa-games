@@ -8,12 +8,16 @@ import { makeSeason, makePines } from './seasons.js';
 import { themeFor, addMood } from './themes.js';
 import { levels, roadDist, roadBounds } from './levels.js';
 import { startMusic } from '../../shared/music.js';
+import { loadModel } from '../../shared/models.js';
 import { makeSkyEvent, makeSecretStar, makeGoldenTrail, makePartyHat, RAINBOW, GOLD } from './surprise.js';
 
 let music = null; // the one background-music instance (module-level, stopped in build())
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾', apple: '🍎', pumpkin: '🎃', cocoa: '☕', present: '🎁' };
 const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a, apple: 0xf4d8a8, pumpkin: 0xf8c880, cocoa: 0xf0e0d0, present: 0xffd0dd };
+
+// the real 3D milk-truck model, loaded once before the game starts (cached by loadModel)
+const truckModel = await loadModel('./models/truck.glb');
 
 startGame({
   id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚚', action: '📯', levels,
@@ -126,7 +130,7 @@ startGame({
     });
 
     // ----- milk truck: starts on the road 6 units in front of the dairy, facing along it -----
-    const truckObj = makeTruck();
+    const truckObj = makeTruck(truckModel);
     const truck = truckObj.group;
     truck.position.set(level.road[0][0] + d0.x * 6, 0, level.road[0][1] + d0.y * 6);
     truck.scale.setScalar(1.3); scene.add(truck);
