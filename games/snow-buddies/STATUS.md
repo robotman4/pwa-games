@@ -1,5 +1,13 @@
 # Snow Buddies — status
-phase: develop
-iteration: 2
+phase: published (polish from feedback)
+iteration: 3
 ## Log
 - Task 001: first playable version. Snowplow clears a grid of snow tiles; flood-fill connects each animal to its home and it hops home along the cleared path. 5 levels (corners → snowballs → frozen pond + ice sliding → village square with heart fireworks easter egg). BFS autoplay bot. Cozy music, snowfall, chimney smoke, instanced trees/lamps/tiles. ~100–145 draw calls, <100k tris. Test PASS.- Task 002: readable & cozy. Blue-white ground (0xe6eef8) + soft drifts vs. fluffy white 0.5-tall snow mounds with twinkling sparkles; cleared path = warm cobblestones (0xc9a27a/0xb38b63) with snow dusting at edges. Tall trees/lamps/cottages fade to 30% when between camera and plow (per-instance color fade / material opacity). Plow: yellow 0xffd23f curved blade + dark cutting edge, chunky wheels with tread bumps, open cab with visible chibi driver, two-sided snow spray. Village: cottages with round windows, wreath doors, colored shutters, icicles, chimney smoke, red-roofed barn with silo, snow-capped fences. Animals 1.4x with speech bubbles showing home icons; burrow got a carrot sign; level 1 has a dotted ghost line.
+- Task 003: clear view + levels 6–10. Placement sanity: lamps/trees are pushed 1.5 tiles off every path tile and out of the camera-side (+z) band entirely (props only behind −z or to the sides); fences, lamps, market stalls and the festival tree now join the occluder fade (per-segment fence instanced meshes, stall/tree material fades). Split props into props.js and level data into levels.js (game.js 789 lines). New levels: 6 night (dark sky, twinkling instanced stars, fog, glowing lanterns, plow headlight beam + point light, owls hoot when the plow passes), 7 hill sled run (bunny family queues at the top and sleds down the cleared lane one by one, snow spray), 8 deep snow (pale-blue raised tiles sink after the first pass and clear on the second), 9 market square (cocoa + gingerbread stalls with canopies and goods, 4 animals on crossing paths), 10 festival finale (big instanced-bauble tree with gifts; when all animals are home they gather round it, lights switch on, snow sparkles, fireworks bursts). Home colliders slimmed so the plow can always reach the last path cell. Bot wins all 10 levels (fastest runs well inside 2.5×par); ~160–230 draw calls, <200k tris. Test PASS (10).
+
+## Publish gate (Claude, 2026-12-06)
+- Thought: find the shortest path that connects each animal to its home — clearing only what's needed = faster = 3 stars.
+- Skill: steer the drifting plow in clean straight runs (combo sparkle); icy pond slides; deep snow needs two passes.
+- Reward: snow puffs with harmonious notes, cobblestones appear, the animal hops home with hearts.
+- New per level: corners → rolling snowballs → ice → crossing square → night headlights → sled run → deep snow → market → festival.
+- Cute: chibi driver in an orange plow, round big-eyed animals with speech bubbles. Look: cozy snowy village.
