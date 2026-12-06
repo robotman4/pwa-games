@@ -314,7 +314,7 @@ startGame({
     let puffT = 0;
     const nextHouse = () => houses.find(h => !h.done);
     let hud = '';
-    let roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0;
+    let steerS = 0, roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0;
     let prevSpeed = 0, delivTotal = 0, delivPerfect = 0, finaleT = 0; // finaleT: winter fireworks before the win screen
     const milkDrops = []; // white drops flying out of the bed when slosh is high
     const MILK_MAT = mat(0xffffff);
@@ -453,24 +453,22 @@ startGame({
         // background music starts on the first tap/key (input) once audio is unlocked
         if (!music && api.audio && (Math.hypot(input.x, input.y) > .05 || input.actionPressed))
           music = startMusic(api.audio, { mood: level.evening || level.winter ? 'cozy' : 'happy' });
-        // --- driving: joystick is camera-relative (up = drive straight ahead) ---
+        // --- driving: steering-wheel style (kid-friendly) ---
+        // left/right turn the wheel (smoothed, max ~1.8 rad/s); any push drives forward; pulling down = gentle U-turn.
         const mag = Math.hypot(input.x, input.y);
+        let steer = Math.max(-1, Math.min(1, input.x));
+        if (input.y < -.3 && Math.abs(steer) < .5) steer = steer < 0 ? -1 : 1;   // target behind: turn around
+        steerS += (steer - steerS) * Math.min(1, dt * 3);                     // the wheel turns smoothly
         if (mag > .05) {
-          const fx = -Math.sin(heading), fz = -Math.cos(heading); // truck forward
-          const wx = fx * input.y + Math.cos(heading) * input.x; // wanted world direction
-          const wz = fz * input.y - Math.sin(heading) * input.x;
-          const target = Math.atan2(-wx, -wz);
-          let d = target - heading;
-          while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
           const icy = inIce(truck.position.x, truck.position.z);
-          const turn = icy ? 1.7 : 5; // on ice the truck keeps gliding & turns slowly — gentle slide
-          heading += Math.max(-turn * dt, Math.min(turn * dt, d));
-          let maxSpeed = 9.5;
+          const turn = icy ? 1.1 : 1.8;                                         // on ice: wider, sliding turns
+          heading -= steerS * turn * dt * Math.min(1, .4 + speed / 6);
+          let maxSpeed = 9.5 * Math.min(1, mag) * (1 - .3 * Math.abs(steerS));  // slow down in sharp turns
           if (icy) { maxSpeed *= .96; if (Math.random() < dt * 6) api.burst(truck.position.clone().setY(.3), 0xdff2ff, 3); }
           if (!onRoad(truck.position.x, truck.position.z) && !onDirt(truck.position.x, truck.position.z)) maxSpeed *= .62;
           if (inPuddle(truck.position.x, truck.position.z)) { maxSpeed *= .7; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x8a6a40, 4); }
           if (inMud(truck.position.x, truck.position.z)) { maxSpeed *= .45; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x6a4526, 4); }
-          speed += (maxSpeed - speed) * Math.min(1, dt * 4);
+          speed += (maxSpeed - speed) * Math.min(1, dt * 2);                    // gentle acceleration
         } else speed *= Math.max(0, 1 - dt * 5);
         truck.position.x -= Math.sin(heading) * speed * dt;
         truck.position.z -= Math.cos(heading) * speed * dt;
