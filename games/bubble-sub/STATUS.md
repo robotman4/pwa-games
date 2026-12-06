@@ -1,5 +1,5 @@
 # Bubble Sub — status
-phase: develop
+phase: published (adding levels 6-10)
 iteration: 2
 ## Log
 - 002: underwater look — teal hemisphere/sun lights, fog 8→45 (0x3cbfd0), blue-beige sand, water surface +
@@ -9,3 +9,10 @@ iteration: 2
 - 001: first playable version — cute yellow sub with dome pilot, baby-fish line escorting to glowing coral
   homes, jellyfish/urchin bumps that scatter the last fish, currents (L4), coral tunnel + turtle ride (L5),
   perfect-delivery golden rings, 5 levels, autoplay wins all (90–129 draw calls).
+
+## Publish gate (Claude, 2026-12-06)
+- Skill: steer a growing, wiggling line of baby fish through coral gaps without bumping jellyfish (the last fish swims back home).
+- Reward: babies swim into their parent one by one with chimes and hearts; PERFECT line = golden ring; parent spins happily.
+- Decision: which family first, carry a short safe line or a long risky one; ride or cross currents.
+- New per level: 2 colors → jellyfish → currents → tunnel + turtle ride easter egg.
+- Cute: yellow sub with chibi pilot, big-eyed candy fish peeking from coral. Look: designed toy reef (shared kit), sunny lagoon.
