@@ -50,10 +50,11 @@ startGame({
 
     // -------------------------------------------------- shared stuff for this level
     const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .5, ...extra });
-    const SPH = new THREE.SphereGeometry(1, 20, 14);
-    const CYL = new THREE.CylinderGeometry(1, 1, 1, 12);
-    const DISC = new THREE.CircleGeometry(1, 24);
-    const RING = new THREE.TorusGeometry(1, .07, 8, 28);
+    // low-poly primitives everywhere (iPad triangle budget < 250k/level): spheres 10×8, cylinders 8, discs 14
+    const SPH = new THREE.SphereGeometry(1, 10, 8);
+    const CYL = new THREE.CylinderGeometry(1, 1, 1, 8);
+    const DISC = new THREE.CircleGeometry(1, 14);
+    const RING = new THREE.TorusGeometry(1, .07, 6, 16);
     const petalMats = {}; for (const k in COLORS) petalMats[k] = mat(COLORS[k].c, { roughness: .55 });
     const leafM = mat(0x4faf46, { roughness: .6 });
     const stemM = mat(0x3f9a3a, { roughness: .6 });
@@ -74,7 +75,7 @@ startGame({
     };
 
     // -------------------------------------------------- ground (mowing stripes on hills) + path
-    const gGeo = new THREE.PlaneGeometry(64, 64, 44, 44); gGeo.rotateX(-Math.PI / 2);
+    const gGeo = new THREE.PlaneGeometry(64, 64, 30, 30); gGeo.rotateX(-Math.PI / 2);
     { const p = gGeo.attributes.position, cols = new Float32Array(p.count * 3);
       const cA = new THREE.Color(0x7ccf5a).multiplyScalar(.88), cB = new THREE.Color(0x8fd96a), c = new THREE.Color();
       for (let i = 0; i < p.count; i++) {
@@ -106,7 +107,8 @@ startGame({
     // -------------------------------------------------- white picket fence (2 instanced meshes)
     { const posts = [], F = 23, step = 1.15;
       for (let v = -F; v <= F; v += step) { posts.push([v, -F], [v, F], [-F, v], [F, v]); }
-      const im = new THREE.InstancedMesh(new RoundedBoxGeometry(.14, .75, .07, 2, .03), mat(0xffffff, { roughness: .4 }), posts.length);
+      // plain boxes: at 14 cm wide the rounded corners are invisible, and RoundedBox(seg2) would be 300 tris each
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, .75, .07), mat(0xffffff, { roughness: .4 }), posts.length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
       posts.forEach(([x, z], i) => { pos.set(x, groundY(x, z) + .37, z); im.setMatrixAt(i, m4.compose(pos, q, s)); });
       im.castShadow = true; scene.add(im);
@@ -167,24 +169,73 @@ startGame({
       im.count = i; scene.add(im);
     }
 
-    // -------------------------------------------------- flower beds: brown soil borders + dense instanced flowers in rows
+    // -------------------------------------------------- flower beds: dark soil, wooden stakes, REAL tiny flowers
+    // merge helper: parts [{geo, matrix, color}] → one non-indexed geometry with vertex colors
+    // (stem stays green, petals are white so instanceColor tints only the petals)
+    const mergeParts = (parts) => {
+      const pos = [], nrm = [], col = [];
+      const nm3 = new THREE.Matrix3(), v = new THREE.Vector3(), nv = new THREE.Vector3();
+      for (const { geo, matrix, color } of parts) {
+        const g = geo.index ? geo.toNonIndexed() : geo;
+        const p = g.attributes.position, n = g.attributes.normal;
+        nm3.getNormalMatrix(matrix);
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(matrix); pos.push(v.x, v.y, v.z);
+          nv.fromBufferAttribute(n, i).applyMatrix3(nm3).normalize(); nrm.push(nv.x, nv.y, nv.z);
+          col.push(color.r, color.g, color.b);
+        }
+      }
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      return out;
+    };
+    let bedFlowerIM = null; const bedFlowerData = [];
     { const beds = [[-14, -20.5], [-7, -21], [0, -21], [7, -20.5], [14, -20], [-20.5, -12], [-21, -3], [-20.5, 6],
         [20.5, -12], [21, -3], [20, 6], [-12, 20.5], [-3, 21], [6, 20.5], [-4, -9], [5, -4]];
-      const soil = new THREE.InstancedMesh(new RoundedBoxGeometry(2.6, .26, 1.3, 2, .08), mat(0x8a5a34, { roughness: 1 }), beds.length);
-      const fl = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat(0xffffff, { roughness: .55 }), beds.length * 10);
+      const soil = new THREE.InstancedMesh(new RoundedBoxGeometry(2.6, .26, 1.3, 2, .08), mat(0x6b4a32, { roughness: 1 }), beds.length);
+      // low wooden stakes edging every bed (one instanced mesh)
+      const stakeSpots = [];
+      beds.forEach(([bx, bz]) => {
+        for (let k = 0; k < 6; k++) { const x = bx - 1.2 + k * .48; stakeSpots.push([x, bz - .74], [x, bz + .74]); }
+        for (let k = 0; k < 3; k++) { const z = bz - .4 + k * .4; stakeSpots.push([bx - 1.36, z], [bx + 1.36, z]); }
+      });
+      const stakes = new THREE.InstancedMesh(new THREE.BoxGeometry(.13, .36, .13), mat(0xb98a5a, { roughness: .9 }), stakeSpots.length); // plain box: 288 × 300-tri RoundedBox would blow the budget
+      stakeSpots.forEach(([x, z], i) => {
+        PV.set(x, groundY(x, z) + .13, z); QQ.identity(); SV.set(1, 1, 1); stakes.setMatrixAt(i, M4.compose(PV, QQ, SV));
+      });
+      stakes.castShadow = true; scene.add(stakes);
+      // one merged tiny flower: thin green stem + 5-petal head + yellow center
+      const mtx = (x, y, z, sx, sy, sz, ry = 0) => new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(sx, sy, sz));
+      const greenC = new THREE.Color(0x3f9a3a), whiteC = new THREE.Color(0xffffff), goldC = new THREE.Color(0xffd23f);
+      // tiny flowers use ultra-low-poly parts (160 instances: a 20×14 sphere here alone would be ~450k tris)
+      const PETAL = new THREE.SphereGeometry(1, 6, 4), FSTEM = new THREE.CylinderGeometry(1, 1, 1, 5);
+      const parts = [{ geo: FSTEM, matrix: mtx(0, .24, 0, .028, .48, .028), color: greenC }];
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5 * Math.PI * 2;
+        parts.push({ geo: PETAL, matrix: mtx(Math.cos(a) * .085, .5, Math.sin(a) * .085, .095, .035, .055, -a), color: whiteC });
+      }
+      parts.push({ geo: PETAL, matrix: mtx(0, .52, 0, .05, .04, .05), color: goldC });
+      const flowerGeo = mergeParts(parts);
+      const fl = new THREE.InstancedMesh(flowerGeo, mat(0xffffff, { roughness: .6, vertexColors: true }), beds.length * 10);
       const FC = [0xff6fa5, 0xffd23f, 0xb98aff, 0x6ab7ff, 0xff5a5a, 0xff9d5c];
       const fc = new THREE.Color(); let fi = 0;
       beds.forEach(([bx, bz], bi) => {
         const by = groundY(bx, bz);
         PV.set(bx, by + .09, bz); QQ.identity(); SV.set(1, 1, 1); soil.setMatrixAt(bi, M4.compose(PV, QQ, SV));
         for (let r = 0; r < 2; r++) for (let cI = 0; cI < 5; cI++) {
-          PV.set(bx + (cI - 2) * .55, by + .32, bz + (r - .5) * .55);
-          SV.set(.17, .14, .17);
+          const x = bx + (cI - 2) * .55 + rnd(-.06, .06), z = bz + (r - .5) * .55 + rnd(-.06, .06);
+          bedFlowerData.push({ x, y: by + .2, z, ph: Math.random() * 6.3,
+            hs: rnd(.8, 1.25), tx: rnd(-.1, .1), tz: rnd(-.1, .1), ry: rnd(0, 6.3) });
+          PV.set(x, by + .2, z); QQ.setFromEuler(EE.set(0, bedFlowerData[fi].ry, 0)); SV.set(1, 1, 1);
           fl.setMatrixAt(fi, M4.compose(PV, QQ, SV));
           fc.setHex(FC[(bi + cI + r * 2) % FC.length]); fl.setColorAt(fi, fc); fi++;
         }
       });
-      soil.receiveShadow = true; scene.add(soil, fl);
+      fl.castShadow = false; soil.receiveShadow = true; scene.add(soil, fl);
+      bedFlowerIM = fl;
     }
 
     // -------------------------------------------------- tall round trees + hedges behind the fence
@@ -229,8 +280,8 @@ startGame({
       add(new RoundedBoxGeometry(1, 1.9, .12, 2, .05), mat(0x9a6a3e), 0, .95, 2.04, cottage);            // door
       const glassM = mat(0x9fd8ff, { roughness: .2 }), frameM = mat(0xffffff, { roughness: .4 });
       for (const s of [-1.55, 1.55]) {
-        add(new THREE.TorusGeometry(.5, .1, 8, 20), frameM, s, 1.9, 2.04, cottage);
-        add(new THREE.CircleGeometry(.47, 18), glassM, s, 1.9, 2.02, cottage).castShadow = false;
+        add(new THREE.TorusGeometry(.5, .1, 6, 14), frameM, s, 1.9, 2.04, cottage);
+        add(new THREE.CircleGeometry(.47, 14), glassM, s, 1.9, 2.02, cottage).castShadow = false;
       }
     }
 
@@ -244,7 +295,7 @@ startGame({
     { const bx = 1.5, bz = -6.5, by = groundY(bx, bz);
       add(CYL, mat(0xe8e2d8, { roughness: .8 }), bx, by + .45, bz).scale.set(.16, .9, .16);
       add(CYL, mat(0xe8e2d8, { roughness: .7 }), bx, by + .96, bz).scale.set(.68, .16, .68);
-      const wtr = add(new THREE.CircleGeometry(.58, 18), mat(0x6fd3e8, { roughness: .15 }), bx, by + 1.06, bz);
+      const wtr = add(new THREE.CircleGeometry(.58, 14), mat(0x6fd3e8, { roughness: .15 }), bx, by + 1.06, bz);
       wtr.rotation.x = -Math.PI / 2; wtr.castShadow = false;
     }
 
@@ -262,7 +313,7 @@ startGame({
       const can = new THREE.Group(); can.position.set(wx, wy, wz); can.rotation.y = -.8; scene.add(can);
       add(CYL, mat(0x58c9b0), 0, .42, 0, can).scale.set(.42, .8, .42);
       const sp = add(CYL, mat(0x58c9b0), .55, .62, 0, can); sp.scale.set(.09, .8, .09); sp.rotation.z = -1;
-      const h = add(new THREE.TorusGeometry(.3, .05, 8, 20, Math.PI), mat(0x58c9b0), -.15, .85, 0, can);
+      const h = add(new THREE.TorusGeometry(.3, .05, 6, 12, Math.PI), mat(0x58c9b0), -.15, .85, 0, can);
     }
     { const wx = -12.2, wz = -13, wy = groundY(wx, wz); // wheelbarrow by the shed
       const wb = new THREE.Group(); wb.position.set(wx, wy, wz); wb.rotation.y = 1.9; scene.add(wb);
@@ -382,7 +433,7 @@ startGame({
       add(new RoundedBoxGeometry(.6, .7, .45, 3, .15), mat(0x5a7fe0), 0, .35, 0, g);          // body
       add(SPH, mat(0xffd9b8), 0, .85, 0, g).scale.setScalar(.24);                              // head
       const beard = add(SPH, mat(0xffffff, { roughness: .9 }), 0, .72, .12, g); beard.scale.set(.2, .24, .14);
-      add(new THREE.ConeGeometry(.2, .55, 12), mat(0xe8574a), 0, 1.2, 0, g);                   // hat
+      add(new THREE.ConeGeometry(.2, .55, 8), mat(0xe8574a), 0, 1.2, 0, g);                   // hat
       g.traverse(o => o.castShadow = false);
       gnome = { g, dance: 0, done: false, buds: buds.filter(b => Math.hypot(b.x - SHED[0], b.z - SHED[1]) < 6) };
     }
@@ -392,9 +443,9 @@ startGame({
     for (let i = 0; i < 3; i++) {
       const g = new THREE.Group(); scene.add(g);
       const col = [0xffb3d9, 0xa8d8ff, 0xfff0a0][i];
-      add(new THREE.CapsuleGeometry(.05, .22, 4, 8), mat(0x554455), 0, 0, 0, g).rotation.x = Math.PI / 2;
+      add(new THREE.CapsuleGeometry(.05, .22, 2, 6), mat(0x554455), 0, 0, 0, g).rotation.x = Math.PI / 2;
       const wings = [-1, 1].map(s => {
-        const w = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), mat(col, { transparent: true, opacity: .85, side: THREE.DoubleSide }));
+        const w = new THREE.Mesh(new THREE.SphereGeometry(.22, 8, 6), mat(col, { transparent: true, opacity: .85, side: THREE.DoubleSide }));
         w.scale.set(1, .1, .7); w.position.x = s * .2; g.add(w); return w;
       });
       g.traverse(o => o.castShadow = false);
@@ -413,7 +464,7 @@ startGame({
     const beeBody = new THREE.Group(); bee.add(beeBody);
     const darkM = mat(0x2a2438, { roughness: .35 });
     const beeBall = add(SPH, mat(0xffcf3f, { roughness: .55 }), 0, 0, 0, beeBody); beeBall.scale.set(.46, .42, .52);
-    for (const [zz, r] of [[-.1, .4], [.2, .37]]) add(new THREE.TorusGeometry(r, .085, 8, 22), darkM, 0, 0, zz, beeBody);
+    for (const [zz, r] of [[-.1, .4], [.2, .37]]) add(new THREE.TorusGeometry(r, .085, 6, 14), darkM, 0, 0, zz, beeBody);
     for (const s of [-1, 1]) { // big shiny eyes + highlights
       add(SPH, mat(0x1b1b2a, { roughness: .15 }), s * .17, .1, .42, beeBody).scale.setScalar(.095);
       add(SPH, new THREE.MeshBasicMaterial({ color: 0xffffff }), s * .2, .14, .49, beeBody).scale.setScalar(.035);
@@ -421,7 +472,7 @@ startGame({
       const ch = add(SPH, new THREE.MeshBasicMaterial({ color: 0xff8fa8, transparent: true, opacity: .55, depthWrite: false }), s * .28, -.05, .34, beeBody); ch.scale.set(.07, .05, .05);
       const ant = add(CYL, darkM, s * .12, .42, .12, beeBody); ant.scale.set(.02, .22, .02); ant.rotation.z = s * -.4;
       add(SPH, darkM, s * .2, .55, .12, beeBody).scale.setScalar(.05);
-      const leg = add(new THREE.CapsuleGeometry(.03, .12, 4, 6), darkM, s * .14, -.42, .12, beeBody);
+      const leg = add(new THREE.CapsuleGeometry(.03, .12, 2, 6), darkM, s * .14, -.42, .12, beeBody);
     }
     const wings = [-1, 1].map(s => {
       const pivot = new THREE.Group(); pivot.position.set(s * .14, .34, -.08); beeBody.add(pivot);
@@ -435,9 +486,28 @@ startGame({
       d.scale.setScalar(.09); d.visible = false; d.castShadow = false; pollenDots.push(d);
     }
     beeBody.traverse(o => o.castShadow = (o === beeBall)); // only the round body casts a shadow
-    bee.position.set(0, 1.5, 2);
+    // faint dotted sparkle trail behind the bee while it carries pollen (ring buffer, 1 draw call)
+    const TRAIL = 26;
+    const trailIM = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.07),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: .75, depthWrite: false }), TRAIL);
+    trailIM.frustumCulled = false;
+    const trail = [];
+    for (let i = 0; i < TRAIL; i++) { trail.push({ life: 0, x: 0, y: 0, z: 0 }); trailIM.setColorAt(i, new THREE.Color(0xffffff)); }
+    scene.add(trailIM);
+    let trailT = 0;
+
+    // goal arrow (level 1): bounces above the bee, points at the giver / nearest bud
+    let arrow = null;
+    if (index === 0) {
+      arrow = new THREE.Group(); scene.add(arrow);
+      const am = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+      const shaft = add(CYL, am, 0, 0, 0, arrow); shaft.scale.set(.09, .75, .09); shaft.rotation.x = Math.PI / 2; shaft.castShadow = false;
+      const tip = add(new THREE.ConeGeometry(.22, .45, 8), am, 0, 0, .58, arrow); tip.rotation.x = Math.PI / 2; tip.castShadow = false;
+    }
+
+    bee.position.set(0, 1.5, 1);
     const vel = new THREE.Vector3();
-    let yaw = 0, shakeT = 0, bobPh = 0;
+    let yaw = 0, prevYaw = 0, shakeT = 0, bobPh = 0, loopT = 0;
     const camLook = new THREE.Vector3(0, 3.5, -4);
 
     // -------------------------------------------------- state
@@ -463,7 +533,7 @@ startGame({
       music?.note(NOTES[Math.min(combo, NOTES.length - 1)]);
       api.burst(pos, COLORS[b.color].c, b.perfectBloom ? 26 : 14);
       if (b.perfectBloom) {
-        perfectCount++; api.sfx('star');
+        perfectCount++; api.sfx('star'); loopT = 1.15; // victory loop-the-loop!
         api.burst(pos, [0xffd700, 0xfff3b0, 0xffee55], 18);
         music?.note(NOTES[Math.min(combo + 2, NOTES.length - 1)], .7);
       }
@@ -483,7 +553,7 @@ startGame({
       // --- movement (joystick X/Z, gentle damped flight)
       let dx = input.x, dz = -input.y;
       const il = Math.hypot(dx, dz); if (il > 1) { dx /= il; dz /= il; }
-      const k = Math.min(1, dt * 3.5);
+      const k = Math.min(1, dt * (il > 0 ? 2.8 : 5)); // gentle ease-in when taking off, snappy stop
       vel.x += (dx * SPEED - vel.x) * k;
       vel.z += (dz * SPEED - vel.z) * k;
       // wind gusts (level 5): shove the bee sideways for a moment
@@ -500,13 +570,22 @@ startGame({
       bobPh += dt * (2.5 + speed * .5);
       bee.position.y = 1.5 + Math.sin(bobPh) * .09 + Math.min(speed, SPEED) * .05; // rises gently when hurrying
 
-      // facing, lean into turns, shake-dry wiggle
+      // facing, bank into turns via yaw rate, shake-dry wiggle
       if (speed > .4) { const ty = Math.atan2(vel.x, vel.z); let d = ty - yaw;
         d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, dt * 6); }
       bee.rotation.y = yaw + (shakeT > 0 ? Math.sin(t * 40) * .35 * shakeT : 0);
       shakeT = Math.max(0, shakeT - dt);
-      beeBody.rotation.z = THREE.MathUtils.lerp(beeBody.rotation.z, -vel.x * Math.cos(yaw) * .05 + vel.z * Math.sin(yaw) * .05, .15);
+      const yawRate = dt > 0 ? (yaw - prevYaw) / dt : 0; prevYaw = yaw;
+      beeBody.rotation.z = THREE.MathUtils.lerp(beeBody.rotation.z,
+        THREE.MathUtils.clamp(-yawRate * .45, -.6, .6), Math.min(1, dt * 8)); // lean into the turn
       beeBody.rotation.x = THREE.MathUtils.lerp(beeBody.rotation.x, vel.z * Math.cos(yaw) * .03 - vel.x * Math.sin(yaw) * .03, .15);
+      // little loop-the-loop after every PERFECT bloom: arc up + one full flip
+      if (loopT > 0) {
+        loopT -= dt;
+        const ph = (1 - Math.max(0, loopT) / 1.15) * Math.PI * 2;
+        bee.position.y += Math.sin(ph) * 1.35;
+        beeBody.rotation.x = -ph;
+      }
       beeBody.scale.setScalar(1 + pollenCount * .06); // a little rounder with pollen
       // wings flutter fast
       const flap = Math.sin(t * 46);
@@ -613,6 +692,35 @@ startGame({
           fluffIM.setMatrixAt(i, m4.compose(pos, q, s)); }
         fluffIM.instanceMatrix.needsUpdate = true; }
 
+      // --- dotted sparkle trail while carrying pollen
+      { trailT -= dt;
+        if (pollenCount > 0 && trailT <= 0) {
+          trailT = .08;
+          let slot = trail.findIndex(o => o.life <= 0);
+          if (slot < 0) { slot = 0; for (let i = 1; i < TRAIL; i++) if (trail[i].life < trail[slot].life) slot = i; }
+          trail[slot].life = 1;
+          trail[slot].x = bee.position.x + rnd(-.12, .12);
+          trail[slot].y = bee.position.y - .1;
+          trail[slot].z = bee.position.z + rnd(-.12, .12);
+          trailIM.setColorAt(slot, new THREE.Color(COLORS[pollenColor].c));
+        }
+        for (let i = 0; i < TRAIL; i++) {
+          const o = trail[i];
+          if (o.life > 0) { o.life -= dt * .8; o.y += dt * .25; } // drifts up gently as it fades
+          QQ.identity(); PV.set(o.x, o.y, o.z); SV.setScalar(Math.max(.0001, o.life * 1.1));
+          trailIM.setMatrixAt(i, M4.compose(PV, QQ, SV));
+        }
+        trailIM.instanceMatrix.needsUpdate = true;
+        if (trailIM.instanceColor) trailIM.instanceColor.needsUpdate = true; }
+
+      // --- bed flowers sway gently
+      if (bedFlowerIM) {
+        for (let i = 0; i < bedFlowerData.length; i++) { const fd = bedFlowerData[i];
+          QQ.setFromEuler(EE.set(fd.tx + Math.sin(t * 1.4 + fd.ph) * .07, fd.ry, fd.tz + Math.cos(t * 1.1 + fd.ph) * .07));
+          PV.set(fd.x, fd.y, fd.z); SV.set(1, fd.hs, 1);
+          bedFlowerIM.setMatrixAt(i, M4.compose(PV, QQ, SV)); }
+        bedFlowerIM.instanceMatrix.needsUpdate = true; }
+
       // --- clouds drift slowly across the sky
       { let ci = 0;
         for (const cl of clouds) { cl.x += dt * .4; if (cl.x > 52) cl.x = -52;
@@ -629,35 +737,60 @@ startGame({
       api.setHud(hud);
       const base = starsFor(api.time, api.hits, level.par);
       api.setStars(perfectCount === totalBuds ? 3 : base);
-      // low cinematic chase camera (offset 0, 4.5, 8.5), gazing slightly ahead of the bee
-      // so the horizon, sky, trees and the cottage stay in the top of the frame
-      PV.copy(bee.position); PV.y += 4.5; PV.z += 8.5;
+      // lead-follow camera: gaze a point 30% of the way toward the current goal (max 2.5 units),
+      // offset (0, 4.5, 8.5) — the bee sits around the screen center with a hint of lead
+      const goal = steerGoal();
+      let lx = bee.position.x, lz = bee.position.z;
+      if (goal) {
+        const gdx = goal.x - bee.position.x, gdz = goal.z - bee.position.z, gd = Math.hypot(gdx, gdz);
+        if (gd > .01) { const f = Math.min(gd * .3, 2.5); lx += gdx / gd * f; lz += gdz / gd * f; }
+      }
+      PV.set(lx, bee.position.y + 4.5, lz + 8.5);
       api.camera.position.lerp(PV, .08);
-      camLook.lerp(PV.set(bee.position.x + vel.x * .6, bee.position.y + 2, bee.position.z - 4.5 + vel.z * .5), .05);
+      camLook.lerp(PV.set(lx, bee.position.y + .35, lz), .09);
       api.camera.lookAt(camLook);
+
+      // level 1 arrow: bee → giver (no pollen yet), then → nearest matching bud
+      if (arrow) {
+        const unb = buds.filter(b => b.state === 'bud');
+        let ag = null;
+        if (unb.length) {
+          if (pollenCount > 0) { const mine = unb.filter(b => b.color === pollenColor); ag = nearest(mine.length ? mine : unb); }
+          else ag = nearest(givers);
+        }
+        arrow.visible = !!ag;
+        if (ag) {
+          arrow.position.set(bee.position.x, bee.position.y + 1.15 + Math.sin(t * 4) * .07, bee.position.z);
+          arrow.rotation.y = Math.atan2(ag.x - bee.position.x, ag.z - bee.position.z);
+        }
+      }
       if (winTimer > 0) { winTimer -= dt; if (winTimer <= 0) { winTimer = -1; api.win(); } }
     }
 
-    // -------------------------------------------------- autoplay bot: giver of nearest bud's color,
-    // then bloom the nearest buds of that color, repeat. Approaches slowly so the hover blooms.
+    // -------------------------------------------------- goal steering (shared by camera + autoplay bot):
+    // giver of nearest bud's color, then bloom the nearest buds of that color. Sticky target.
     const nearest = (arr) => arr.reduce((best, o) =>
       !best || Math.hypot(o.x - bee.position.x, o.z - bee.position.z) < Math.hypot(best.x - bee.position.x, best.z - bee.position.z) ? o : best, null);
     let botTarget = null; // sticky: two equally near buds must not flip-flop the steering
+    function steerGoal() {
+      const unb = buds.filter(b => b.state === 'bud');
+      if (!unb.length) return null;
+      if (!botTarget || botTarget.bud.state !== 'bud') {
+        let bud;
+        if (pollenCount > 0) {
+          const mine = unb.filter(b => b.color === pollenColor);
+          bud = mine.length ? nearest(mine) : nearest(unb);
+        } else bud = nearest(unb);
+        botTarget = { bud, giver: givers.find(g => g.color === bud.color) };
+      }
+      const needGiver = pollenCount === 0 || pollenColor !== botTarget.bud.color;
+      return needGiver ? botTarget.giver : botTarget.bud;
+    }
     return {
       update,
       autoplay() {
-        const unb = buds.filter(b => b.state === 'bud');
-        if (!unb.length) return { x: 0, y: 0, action: false };
-        if (!botTarget || botTarget.bud.state !== 'bud') {
-          let bud;
-          if (pollenCount > 0) {
-            const mine = unb.filter(b => b.color === pollenColor);
-            bud = mine.length ? nearest(mine) : nearest(unb);
-          } else bud = nearest(unb);
-          botTarget = { bud, giver: givers.find(g => g.color === bud.color) };
-        }
-        const needGiver = pollenCount === 0 || pollenColor !== botTarget.bud.color;
-        const goal = needGiver ? botTarget.giver : botTarget.bud;
+        const goal = steerGoal();
+        if (!goal) return { x: 0, y: 0, action: false };
         const dx = goal.x - bee.position.x, dz = goal.z - bee.position.z;
         const d = Math.hypot(dx, dz) || 1;
         if (d < .45) return { x: 0, y: 0, action: false };

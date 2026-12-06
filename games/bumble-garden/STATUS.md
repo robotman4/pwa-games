@@ -1,6 +1,6 @@
 # Bumble Garden — status
 phase: develop
-iteration: 3
+iteration: 4
 ## Log
 - Task 001: first playable version. Cute fluffy bee (chase cam, bob/lean/flutter), pollen-carry + hover-to-bloom loop with
   PERFECT inner-circle skill bonus, 5 levels (2 colors→sprinkler→pond/lilies→wind+hedgehog+gnome easter egg),
@@ -11,3 +11,8 @@ iteration: 3
   added cottage w/ red roof + round windows, 13 tall trees + hedges behind the fence, 16 instanced flower beds with soil borders,
   bird bath, bench, wheelbarrow + watering can moved to the shed; interactive buds now 1.5× on soil mounds with colored glow ring,
   sway and bobbing sparkle; emissive drifting clouds added. ~120–190 draw calls. Test PASS.
+- Task 003: lead-follow camera (gaze 30% toward current goal, capped 2.5, offset 0/4.5/8.5) puts the bee at screen center;
+  flower beds rebuilt with dark soil 0x6b4a32, instanced wooden stakes, and real tiny instanced flowers (merged stem + 5-petal
+  head geometry, instanceColor petals, random tilt/height, gentle sway); flight feel: bank-into-turns from yaw rate, eased
+  take-off, dotted pollen-colored sparkle trail (ring-buffer instanced), loop-the-loop after PERFECT blooms; level 1 has a
+  bouncing gold arrow bee→giver→nearest bud. ~110–165 draw calls. Test PASS.
