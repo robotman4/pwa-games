@@ -477,7 +477,7 @@ startGame({
       mergeArcs(THREE, RAINBOW.map((color, i) => ({ geo: new THREE.TorusGeometry(.75 + i * .13, .04, 6, 20, Math.PI), color }))),
       new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, toneMapped: false }));
     sprayRainbow.visible = false; scene.add(sprayRainbow);
-    let sprayRainbowT = 0;
+    let sprayRainbowT = 0, sprayRainbowBoost = 1;
 
     // ---------- toy cars cruising the streets, birds circling (see streets.js) ----------
     const updateCars = makeCars(THREE, scene, { N, PITCH, HALF, rand, S });
@@ -519,9 +519,15 @@ startGame({
     if (envIM.instanceColor) envIM.instanceColor.needsUpdate = true; // null when the level has no balloons
 
     // ---------- copter ----------
+    const L1 = levelIndex === 0;                   // level 1: extra-guided for little kids
     const { copter, rollG, rotorG, tailRotor, pilot, nozzle } = makeCopter(THREE);
     copter.position.set(0, FLY_H, 6);
     copter.scale.setScalar(1.05); scene.add(copter);
+    if (fires.length) {                            // start facing the fires so the goal is obvious
+      const fx = fires.reduce((s, f) => s + f.x, 0) / fires.length;
+      const fz = fires.reduce((s, f) => s + f.z, 0) / fires.length;
+      copter.rotation.y = Math.atan2(fx - copter.position.x, fz - copter.position.z);
+    }
     // tapping the copter → barrel roll + "whee!"
     let rollT = 0;
     const ROLL_DUR = .8;
@@ -610,6 +616,40 @@ startGame({
     const LOOP_DUR = 1.8;
     const loopStart = new THREE.Vector3(), loopDir = new THREE.Vector3(0, 0, 1);
     const honk = when => { blip(370, 370, .2, 'square', .16, when); blip(466, 466, .2, 'square', .13, when + .02); };
+    // ---------- sounds: soft looping "shhh" while spraying + crackling fires when close ----------
+    let noiseBuf = null, sprayNodes = null;
+    const getNoise = () => {
+      const ac = api.audio; if (!ac) return null;
+      if (!noiseBuf) {
+        noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      return noiseBuf;
+    };
+    const spraySound = on => {
+      const ac = api.audio;
+      if (on && !sprayNodes && ac) {
+        const src = ac.createBufferSource(); src.buffer = getNoise(); src.loop = true;
+        const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = .7;
+        const g = ac.createGain(); g.gain.value = 0;
+        src.connect(f); f.connect(g); g.connect(ac.destination); src.start();
+        sprayNodes = { g, ac };
+      }
+      if (!sprayNodes) return;
+      sprayNodes.g.gain.setTargetAtTime(on ? .05 : 0, sprayNodes.ac.currentTime, .06);
+    };
+    const crackle = () => {                        // one tiny noise tick (a burning branch)
+      const ac = api.audio; if (!ac) return;
+      const src = ac.createBufferSource(); src.buffer = getNoise();
+      src.playbackRate.value = .5 + Math.random();
+      const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800;
+      const g = ac.createGain(); const t0 = ac.currentTime;
+      g.gain.setValueAtTime(.03 + Math.random() * .015, t0);
+      g.gain.exponentialRampToValueAtTime(.001, t0 + .06);
+      src.connect(f); f.connect(g); g.connect(ac.destination);
+      src.start(t0, Math.random() * .5, .07);
+    };
     const tmp = new THREE.Vector3();
     const TANK_MAX = 5, TANK_USE = TANK_MAX / 4;         // ~4 s of spraying
     let tank = level.tank ? TANK_MAX : Infinity;
@@ -735,6 +775,7 @@ startGame({
             if (d < bd) { bd = d; best = lk; }
           }
           arrow.visible = true;
+          arrow.scale.setScalar(L1 ? 1.4 : 1);
           arrow.position.set(best.x, 4.5 + Math.sin(api.time * 4) * .5, best.z);
           arrow.rotation.y += dt * 3;
         } else if (lit.length) {
@@ -744,13 +785,21 @@ startGame({
             if (d < bd) { bd = d; best = f; }
           }
           arrow.visible = true;
-          arrow.position.set(best.x, best.b.h + 5.2 + Math.sin(api.time * 4) * .4, best.z);   // floats high above the fire
+          arrow.scale.setScalar(L1 ? 1.4 : 1);                                    // big friendly arrow on level 1
+          arrow.position.set(best.x, best.b.h + 5.2 + Math.sin(api.time * (L1 ? 6 : 4)) * (L1 ? .9 : .4), best.z);   // floats high above the fire
           arrow.rotation.y += dt * 3;
         } else arrow.visible = false;
+        // fires crackle softly when the copter is near
+        if (lit.length && api.audio) {
+          let nd2 = Infinity;
+          for (const f of lit) nd2 = Math.min(nd2, (f.x - copter.position.x) ** 2 + (f.z - copter.position.z) ** 2);
+          if (nd2 < 100 && Math.random() < dt * 2.5) crackle();
+        }
 
         // --- spraying water ---
         const spraying = loopT <= 0 && input.action && (!level.tank || tank > 0);
         if (level.tank && spraying) tank = Math.max(0, tank - dt * TANK_USE);
+        spraySound(spraying);
         if (spraying) { spawnDrop(); drawJet(); } else jet.visible = false;
         for (const d of drops) {
           if (!d.alive) continue;
@@ -853,10 +902,17 @@ startGame({
               f.out = true;
               if (f.dmgIn > f.dmgOut) {
                 perfects++;
-                api.burst(new THREE.Vector3(f.x, f.y + 1.2, f.z), [0xffd700, 0xfff3a0, 0xffffff], 34);
+                const big = L1 && perfects === 1;      // first PERFECT on level 1: extra-big party!
+                api.burst(new THREE.Vector3(f.x, f.y + 1.2, f.z), [0xffd700, 0xfff3a0, 0xffffff], big ? 50 : 34);
+                if (big) {
+                  api.burst(new THREE.Vector3(f.x, f.y + 2.6, f.z), RAINBOW, 24);
+                  api.burst(new THREE.Vector3(f.x, f.y + .4, f.z), [0xffd700, 0xffffff], 20);
+                  pilot.hop(); honk(0); honk(.25);
+                }
                 api.sfx('star');
-                api.melody([880, 1175, 1568], .08);        // PERFECT splash chime
-                sprayRainbowT = 1.5; sprayRainbow.visible = true;   // rainbow in the spray!
+                api.melody(big ? [659, 784, 988, 1319, 1568, 2093] : [880, 1175, 1568], .08);        // PERFECT splash chime
+                sprayRainbowT = big ? 2.6 : 1.5; sprayRainbowBoost = big ? 1.9 : 1;
+                sprayRainbow.visible = true;   // rainbow in the spray!
               } else {
                 api.burst(new THREE.Vector3(f.x, f.y + 1.2, f.z), [0x66ccff, 0xffffff], 26);
                 api.sfx('splash');
@@ -944,7 +1000,7 @@ startGame({
           sprayRainbow.position.set(ring.position.x, ring.position.y + .25, ring.position.z);
           sprayRainbow.rotation.y = Math.atan2(copter.position.x - ring.position.x, copter.position.z - ring.position.z);
           const k = Math.min(1, sprayRainbowT / .5);
-          sprayRainbow.scale.setScalar(.85 + (1 - k) * .35);
+          sprayRainbow.scale.setScalar((.85 + (1 - k) * .35) * sprayRainbowBoost);
           sprayRainbow.material.opacity = .9 * k;
           if (sprayRainbowT <= 0) sprayRainbow.visible = false;
         }

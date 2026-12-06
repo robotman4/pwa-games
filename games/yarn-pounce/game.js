@@ -4,9 +4,19 @@ import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
 import { buildDecor } from './decor.js';
 
+// soft purring loop (shared across level rebuilds so old nodes never keep playing)
+let purr = null;
+function stopPurr() {
+  if (!purr) return;
+  for (const n of purr.nodes) { try { n.stop(); } catch { /* already stopped */ } }
+  try { purr.g.disconnect(); } catch { /* ok */ }
+  purr = null;
+}
+
 startGame({
   id: 'yarn-pounce', title: 'Yarn Pounce', icon: '🐱', action: '🐾', levels,
   build(api, level, index) {
+    stopPurr(); // never leave purr nodes running from a previous level
     const { scene } = api;
     const T = THREE;
     const rand = mulberry32(1234 + index * 7717);
@@ -24,12 +34,14 @@ startGame({
     const mesh = (geo, mat, x = 0, y = 0, z = 0, parent = scene) => {
       const m = new T.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m;
     };
+    const BASKETP = level.basket || BASKET; // level 1 keeps the basket close by
 
     // ---------- floor + sunlight ----------
-    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xd8b48a, { roughness: .8 }), 0, 0, 0);
+    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xe2c39a, { roughness: .8 }), 0, 0, 0);
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-    const plankMat = std(0xc9a06e, { roughness: .9 });
-    const planks = new T.InstancedMesh(new T.BoxGeometry(.07, .02, ROOM + 6), plankMat, 7);
+    // thin darker seams between the planks
+    const plankMat = std(0xc7a276, { roughness: .9 });
+    const planks = new T.InstancedMesh(new T.BoxGeometry(.05, .02, ROOM + 6), plankMat, 7);
     const pm = new T.Matrix4();
     for (let i = 0; i < 7; i++) { pm.identity().setPosition((i - 3) * 4.2, .012, 0); planks.setMatrixAt(i, pm); }
     scene.add(planks);
@@ -70,12 +82,17 @@ startGame({
     }
     scene.add(blobs);
 
-    // ---------- flat braided rug (under the coffee table) ----------
-    const rugCols = [0xf3e7cf, 0x9fb68f, 0xf3e7cf, 0xdcc9a4];
-    [[3.6, .22], [2.8, .18], [2, .15], [1.2, .12]].forEach(([r, tube], i) => {
-      const ring = mesh(new T.TorusGeometry(r, tube, 7, 26), std(rugCols[i], { roughness: .95 }), -4, tube * .6, -6.5);
-      ring.rotation.x = -Math.PI / 2; ring.receiveShadow = true;
-    });
+    // ---------- soft round sage rug (under the coffee table) + striped runner ----------
+    const srug = mesh(new T.CircleGeometry(3, 26), std(0x9fb68f, { roughness: .95 }), -4, .02, -6.5);
+    srug.rotation.x = -Math.PI / 2; srug.receiveShadow = true;
+    const stripes = new T.InstancedMesh(new T.BoxGeometry(2.3, .04, .78), std(0xffffff, { roughness: .95 }), 8);
+    const sm = new T.Matrix4(), scol = new T.Color();
+    const stripeCols = [0xf2a0b5, 0xfbf3dd];
+    for (let i = 0; i < 8; i++) {
+      sm.identity().setPosition(7.6, .02, -3.6 + i * .82);
+      stripes.setMatrixAt(i, sm); stripes.setColorAt(i, scol.setHex(stripeCols[i % 2]));
+    }
+    stripes.receiveShadow = true; scene.add(stripes);
 
     const boxes = []; // collision footprints
     const solid = (x, z, w, d) => boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
@@ -221,7 +238,7 @@ startGame({
     const decor = buildDecor(scene, std, mesh, solid, rand);
 
     // ---------- big wicker basket (the goal): woven torus rings + paw sign ----------
-    const basket = new T.Group(); basket.position.set(BASKET.x, 0, BASKET.z); basket.rotation.y = -.4; scene.add(basket);
+    const basket = new T.Group(); basket.position.set(BASKETP.x, 0, BASKETP.z); basket.rotation.y = -.4; scene.add(basket);
     const wicker = std(0xd8b071, { roughness: 1 }), wickerDark = std(0xc2985a, { roughness: 1 });
     mesh(new T.CylinderGeometry(1.2, 1.15, .1, 16), wickerDark, 0, .07, 0, basket); // base
     const ringRows = 4;
@@ -251,11 +268,20 @@ startGame({
     for (const [tx, ty] of [[-.26, .16], [0, .24], [.26, .16]]) {
       const toe = mesh(new T.SphereGeometry(.1, 7, 6), pawMat, tx, ty, .08, sign); toe.scale.z = .4;
     }
-    // bouncing arrow hints where to deliver
-    const arrow = mesh(new T.ConeGeometry(.35, .7, 8), std(0xf5c74a), BASKET.x, 2.2, BASKET.z);
-    arrow.rotation.x = Math.PI; arrow.visible = false;
-    const basketGlow = mesh(new T.TorusGeometry(1.25, .06, 6, 22), new T.MeshBasicMaterial({ color: 0xf5c74a, transparent: true, opacity: .6 }), BASKET.x, .06, BASKET.z);
+    // soft glowing ring under the basket + bouncing golden paw-print sign above it
+    const basketGlow = mesh(new T.TorusGeometry(1.25, .06, 6, 22), new T.MeshBasicMaterial({ color: 0xf5c74a, transparent: true, opacity: .6 }), BASKETP.x, .06, BASKETP.z);
     basketGlow.rotation.x = -Math.PI / 2; basketGlow.visible = false;
+    const pawSign = new T.Group(); pawSign.position.set(BASKETP.x, 2.2, BASKETP.z); scene.add(pawSign); pawSign.visible = false;
+    const pawGold = std(0xf5c74a, { emissive: 0x8a6510, emissiveIntensity: .45, roughness: .5 });
+    const pg = mesh(new T.SphereGeometry(.26, 10, 8), pawGold, 0, -.08, 0, pawSign); pg.scale.set(1.1, .8, .5);
+    for (const [tx, ty] of [[-.3, .22], [0, .3], [.3, .22]]) {
+      const toe = mesh(new T.SphereGeometry(.12, 8, 6), pawGold, tx, ty, 0, pawSign); toe.scale.z = .6;
+    }
+    // big friendly golden arrow: points from the kitten to its next goal
+    const guide = new T.Group(); scene.add(guide); guide.visible = false;
+    const guideMat = std(0xf5c74a, { emissive: 0x8a6510, emissiveIntensity: .35 });
+    const shaft = mesh(new T.CylinderGeometry(.09, .09, 1, 8), guideMat, 0, 0, -.25, guide); shaft.rotation.x = Math.PI / 2;
+    const tip = mesh(new T.ConeGeometry(.26, .5, 10), guideMat, 0, 0, .55, guide); tip.rotation.x = Math.PI / 2;
 
     // ---------- the kitten (big + cute, head turns toward the nearest ball) ----------
     const cat = makeKitten();
@@ -265,10 +291,44 @@ startGame({
     let head = null;
     cat.object.traverse(o => { if (o.isGroup && Math.abs(o.position.y - .66) < .001 && Math.abs(o.position.z - .36) < .001) head = o; });
     const pos = new T.Vector3(0, 0, 5);
-    let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0, faceT = 0, idleT = 0, slowT = 0;
+    let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0, faceT = 0, idleT = 0, slowT = 0, sampleT = 0, purrWanted = false;
     const fwd = new T.Vector3();
     const getFwd = () => fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
-    const hist = []; // past positions for the yarn trail
+    const hist = []; // past positions for the yarn trail (sampled ~7×/s so tubes curve smoothly)
+
+    // soft purring while the kitten rests near the camera; a happy "mrrp" on delivery
+    function ensurePurr() {
+      const ac = api.audio; if (!ac) return null;
+      if (!purr) {
+        const g = ac.createGain(); g.gain.value = 0;
+        const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = 27;
+        const o2 = ac.createOscillator(); o2.type = 'sine'; o2.frequency.value = 130;
+        const g2 = ac.createGain(); g2.gain.value = .12;
+        const trem = ac.createOscillator(); trem.frequency.value = 23;
+        const tremG = ac.createGain(); tremG.gain.value = .05;
+        trem.connect(tremG); tremG.connect(g.gain);
+        o.connect(g); o2.connect(g2); g2.connect(g); g.connect(ac.destination);
+        o.start(); o2.start(); trem.start();
+        purr = { g, nodes: [o, o2, trem] };
+      }
+      return purr;
+    }
+    function setPurr(on) {
+      const p = ensurePurr(); if (!p) return;
+      p.g.gain.setTargetAtTime(on ? .07 : 0, api.audio.currentTime, .25);
+    }
+    function mrrp() {
+      const ac = api.audio;
+      if (!ac) { api.sfx('pick'); return; }
+      const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(620, t);
+      o.frequency.exponentialRampToValueAtTime(980, t + .09);
+      o.frequency.exponentialRampToValueAtTime(520, t + .3);
+      g.gain.setValueAtTime(.15, t);
+      g.gain.exponentialRampToValueAtTime(.001, t + .32);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .34);
+    }
 
     // dust puffs behind the paws
     const puffMat = new T.MeshBasicMaterial({ color: 0xfff6e8, transparent: true, opacity: 0, depthWrite: false });
@@ -282,22 +342,25 @@ startGame({
     // ---------- yarn balls ----------
     const balls = [];
     let hidersLeft = level.hiders || 0;
+    const CLOSE = [[-2.6, 3.6], [2.9, 6.6], [-1, 8]]; // level 1: balls nap close to the kitten
     for (let i = 0; i < level.balls; i++) {
       const color = SOFT[i % SOFT.length];
       let x, z, tries = 0, hidden = false;
-      if (hidersLeft > 0 && i % 2 === 1) {
+      if (level.close) {
+        [x, z] = CLOSE[i % CLOSE.length];
+      } else if (hidersLeft > 0 && i % 2 === 1) {
         hidden = true; hidersLeft--;
         x = underSofa.x0 + 1 + rand() * 4; z = underSofa.z;
       } else {
         do {
           x = (rand() * 2 - 1) * (HALF - 3); z = (rand() * 2 - 1) * (HALF - 4); tries++;
         } while (tries < 60 && (Math.hypot(x - pos.x, z - pos.z) < 5 ||
-          Math.hypot(x - BASKET.x, z - BASKET.z) < 3 || boxes.some(b => hitsBox(x, z, 1.4, b))));
+          Math.hypot(x - BASKETP.x, z - BASKETP.z) < 3 || boxes.some(b => hitsBox(x, z, 1.4, b))));
       }
       const meshBall = makeYarnBall(scene, color);
       meshBall.position.set(x, BALL_R * (hidden ? .72 : 1), z);
       const b = { mesh: meshBall, color, x, z, y: BALL_R * (hidden ? .72 : 1), vy: 0, pop: 0, onHead: 0,
-        vx: 0, vz: 0, caught: false, delivered: false, hidden, hideT: 0, catchT: 0, spin: Math.random() * 6, tube: null, reel: 0 };
+        vx: 0, vz: 0, caught: false, delivered: false, hidden, hideT: 0, catchT: 0, spin: Math.random() * 6, tubes: null, reel: 0 };
       balls.push(b);
     }
     const hud = () => api.setHud('🧶'.repeat(balls.filter(b => !b.delivered).length) + '🧺');
@@ -353,8 +416,9 @@ startGame({
     function deliverBall(b) {
       b.delivered = true; delivered++;
       b.slot = PILE[Math.min(delivered - 1, PILE.length - 1)];
+      // (pile target is relative to the basket, handled in updateBalls)
       api.burst(b.mesh.position.clone().setY(1), [b.color, 0xffd23f, 0xffffff], 26);
-      api.melody([440, 554, 659, 880], .09); // happy rising meow
+      mrrp(); // happy "mrrp!" on delivery
       b.reel = 1; // yarn reels in
       hud();
       if (delivered === balls.length && !won) { won = true; cat.happy(2); api.win(); }
@@ -419,6 +483,9 @@ startGame({
       if (faceT > 0) faceT -= dt;
       if (moving || pounce) idleT = 0; else idleT += dt;
       const faceCam = won || faceT > 0 || (!pounce && idleT > .9);
+      // soft purr while resting near the camera (custom AudioContext nodes, only after a tap unlocks audio)
+      const purrOn = !won && idleT > 1.2 && !pounce && moveAmt < .2;
+      if (purrOn !== purrWanted) { purrWanted = purrOn; setPurr(purrOn); }
       if (faceCam) {
         let dy = -yaw;
         while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -448,7 +515,8 @@ startGame({
           head.rotation.x += ((ly < .9 ? .22 : 0) - head.rotation.x) * Math.min(dt * 6, 1);
         }
       }
-      hist.push([pos.x, pos.z]); if (hist.length > 260) hist.shift();
+      sampleT -= dt;
+      if (sampleT <= 0) { sampleT = .14; hist.push([pos.x, pos.z]); if (hist.length > 62) hist.shift(); }
       // dust puffs behind the paws while running
       puffT -= dt;
       if (moving && pos.y === 0 && moveAmt > .6 && puffT <= 0) {
@@ -473,13 +541,16 @@ startGame({
         if (b.delivered) {
           // settle into a pile inside the basket, yarn reels in
           const s = b.slot, k = Math.min(dt * 6, 1);
-          b.mesh.position.x += (BASKET.x + s[0] - b.mesh.position.x) * k;
-          b.mesh.position.z += (BASKET.z + s[2] - b.mesh.position.z) * k;
+          b.mesh.position.x += (BASKETP.x + s[0] - b.mesh.position.x) * k;
+          b.mesh.position.z += (BASKETP.z + s[2] - b.mesh.position.z) * k;
           b.mesh.position.y += (s[1] - b.mesh.position.y) * k;
-          if (b.tube && b.reel > 0) {
+          if (b.tubes) {
             b.reel -= dt * 2.5;
-            b.tube.material.opacity = Math.max(0, b.reel);
-            if (b.reel <= 0) { scene.remove(b.tube); b.tube.geometry.dispose(); b.tube = null; }
+            for (const t of b.tubes) if (t) t.material.opacity = Math.max(0, b.reel) * t.userData.op;
+            if (b.reel <= 0) {
+              for (const t of b.tubes) if (t) { scene.remove(t); t.geometry.dispose(); t.material.dispose(); }
+              b.tubes = null;
+            }
           }
           continue;
         }
@@ -507,7 +578,7 @@ startGame({
           b.mesh.position.set(bx, BALL_R + .15 + Math.sin(api.time * 3) * .07, bz);
           b.mesh.rotation.x += dt * 5; b.mesh.rotation.z += dt * 2;
           // delivery: drop it into the basket when close to the rim
-          if (Math.hypot(pos.x - BASKET.x, pos.z - BASKET.z) < 2.7) { deliverBall(b); continue; }
+          if (Math.hypot(pos.x - BASKETP.x, pos.z - BASKETP.z) < 2.7) { deliverBall(b); continue; }
           continue;
         }
         // hidden balls nap under the sofa and peek out when you come close
@@ -558,27 +629,36 @@ startGame({
       }
     }
 
-    // ---------- yarn trails: tubes along the kitten's path ----------
+    // ---------- yarn trails: soft tubes along the kitten's path, oldest parts fade out ----------
     let tubeT = 0;
+    const TRAIL_SEGS = [[0, 34, 1], [28, 58, .25]]; // [from, to, opacity] — newest opaque, oldest fades out
     function updateTrails(dt) {
       tubeT -= dt;
       if (tubeT > 0) return;
-      tubeT = .1;
+      tubeT = .12;
       for (const b of balls) {
         if (!b.caught || b.delivered) continue;
+        // up to 60 points: the ball first, then the kitten's sampled path (newest first)
         const pts = [b.mesh.position.clone()];
-        for (let i = 2; i < hist.length; i += 2) {
-          pts.push(new T.Vector3(hist[hist.length - i][0], .08, hist[hist.length - i][1]));
-          if (i > 140) break;
-        }
-        if (pts.length < 3) continue;
-        const curve = new T.CatmullRomCurve3(pts);
-        const geo = new T.TubeGeometry(curve, Math.min(pts.length * 3, 96), .06, 7, false);
+        for (let i = hist.length - 1; i >= 0 && pts.length < 60; i--)
+          pts.push(new T.Vector3(hist[i][0], .08, hist[i][1]));
         const soft = new T.Color(b.color).lerp(new T.Color(0xffffff), .18);
-        if (!b.tube) {
-          b.tube = new T.Mesh(geo, std(soft, { roughness: .9, transparent: true }));
-          scene.add(b.tube);
-        } else { b.tube.geometry.dispose(); b.tube.geometry = geo; b.tube.material.color.copy(soft); }
+        b.tubes = b.tubes || [null, null];
+        for (let s = 0; s < 2; s++) {
+          const sub = pts.slice(TRAIL_SEGS[s][0], TRAIL_SEGS[s][1] + 1);
+          if (sub.length < 3) { if (b.tubes[s]) b.tubes[s].visible = false; continue; }
+          const curve = new T.CatmullRomCurve3(sub); // smooth natural curve through the path
+          const geo = new T.TubeGeometry(curve, Math.min(sub.length * 3, 42), .06, 6, false);
+          if (!b.tubes[s]) {
+            b.tubes[s] = new T.Mesh(geo, std(soft.clone(), { roughness: .9, transparent: true }));
+            b.tubes[s].userData.op = TRAIL_SEGS[s][2];
+            b.tubes[s].material.opacity = TRAIL_SEGS[s][2];
+            scene.add(b.tubes[s]);
+          } else {
+            b.tubes[s].geometry.dispose(); b.tubes[s].geometry = geo;
+            b.tubes[s].material.color.copy(soft); b.tubes[s].visible = true;
+          }
+        }
         // yarn wraps around a chair leg when the trail passes one
         let leg = null;
         for (const lp of legPts)
@@ -623,17 +703,36 @@ startGame({
           yaw += dy * Math.min(dt * 2, 1);
         }
       }
-      // basket goal hint: arrow + glow when carrying yarn
+      // basket goal hint: glowing ring + bouncing paw sign when carrying yarn
       const carrying = balls.some(b => b.caught && !b.delivered);
-      arrow.visible = basketGlow.visible = carrying;
+      pawSign.visible = basketGlow.visible = carrying;
       if (carrying) {
-        arrow.position.y = 2 + Math.sin(api.time * 4) * .25;
+        pawSign.position.y = 2.2 + Math.sin(api.time * 3.2) * .22;
+        pawSign.rotation.y = Math.sin(api.time * 1.6) * .35;
         basketGlow.scale.setScalar(1 + Math.sin(api.time * 4) * .08);
+      }
+      // big friendly arrow: kitten → nearest ball, or → basket while carrying
+      let goal = null;
+      if (carrying) goal = { x: BASKETP.x, z: BASKETP.z };
+      else {
+        let bd = 1e9;
+        for (const b of balls) {
+          if (b.caught || b.delivered) continue;
+          const d = Math.hypot(b.x - pos.x, b.z - pos.z);
+          if (d < bd) { bd = d; goal = b; }
+        }
+      }
+      guide.visible = !!goal && !won;
+      if (goal) {
+        const dx = goal.x - pos.x, dz = goal.z - pos.z, d = Math.hypot(dx, dz) || 1;
+        guide.position.set(pos.x + dx / d * 1.9, 1.3 + Math.sin(api.time * 3) * .15, pos.z + dz / d * 1.9);
+        guide.rotation.y = Math.atan2(dx, dz);
+        guide.scale.setScalar(1 + Math.sin(api.time * 5) * .07);
       }
     }
 
     let botTarget = null, wp = null, wpUntil = 0, chkX = 0, chkZ = 0, chkT = 0;
-    window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get perfects() { return perfects; }, get catches() { return catches; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKET.x, pos.z - BASKET.z).toFixed(1) : null }; } };
+    window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get perfects() { return perfects; }, get catches() { return catches; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKETP.x, pos.z - BASKETP.z).toFixed(1) : null }; } };
     return {
       update(dt, input) {
         if (slowT > 0) { slowT -= dt; dt *= .3; } // slow-motion beat after a PERFECT pounce
@@ -665,10 +764,10 @@ startGame({
         // carrying yarn? deliver it to the basket
         const carrying = balls.find(b => b.caught && !b.delivered);
         if (carrying) {
-          const dx = BASKET.x - pos.x, dz = BASKET.z - pos.z;
+          const dx = BASKETP.x - pos.x, dz = BASKETP.z - pos.z;
           const d = Math.hypot(dx, dz) || 1;
           if (d < 2.6) return { x: 0, y: 0, action: false }; // stand at the rim, drop it in
-          return steer(dx / d, dz / d, BASKET.x, BASKET.z);
+          return steer(dx / d, dz / d, BASKETP.x, BASKETP.z);
         }
         // pick the nearest free ball (hysteresis keeps the same target)
         let best = null, bs = 1e9;

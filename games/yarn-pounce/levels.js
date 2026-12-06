@@ -3,7 +3,8 @@ import { THREE } from '../../shared/engine.js';
 // ---------- levels (pure data) ----------
 // ballSpeed: flee speed · zig: zig-zag · hiders: balls nap under the sofa
 export const levels = [
-  { par: 30, balls: 2, ballSpeed: 1.8 },
+  // level 1 for a 4-year-old: balls close to the kitten, basket nearby, no hiding spots
+  { par: 30, balls: 2, ballSpeed: 1.8, close: true, basket: { x: 2.8, z: 10 } },
   { par: 40, balls: 3, ballSpeed: 2.2 },
   { par: 45, balls: 3, ballSpeed: 2.6, zig: true },
   { par: 50, balls: 4, ballSpeed: 2.8 },
@@ -50,7 +51,7 @@ export function resolveCircle(pos, r, boxes) {
   }
 }
 
-// yarn ball: sphere + thin darker wraps, shared geometries
+// yarn ball: sphere + thin darker wraps (wraps are one InstancedMesh — cheap draw calls)
 const ballGeo = new THREE.SphereGeometry(BALL_R, 16, 12);
 const wrapGeo = new THREE.TorusGeometry(BALL_R * .97, .05, 5, 18);
 export function makeYarnBall(scene, color) {
@@ -59,11 +60,14 @@ export function makeYarnBall(scene, color) {
   const wrap = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(.72), roughness: .9 });
   const core = new THREE.Mesh(ballGeo, mat); core.castShadow = true; g.add(core);
   const n = 6 + (Math.random() * 2 | 0);
+  const wraps = new THREE.InstancedMesh(wrapGeo, wrap, n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(1, 1, 1);
   for (let i = 0; i < n; i++) {
-    const w = new THREE.Mesh(wrapGeo, wrap);
-    w.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-    g.add(w);
+    e.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    m.compose(new THREE.Vector3(), q.setFromEuler(e), s);
+    wraps.setMatrixAt(i, m);
   }
+  g.add(wraps);
   g.position.y = BALL_R;
   scene.add(g);
   return g;

@@ -7,61 +7,8 @@ import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 // (Tetris-style, straight down) to build a staircase; the kid climbs it by itself
 // (max 1 row up per column, can't cross gaps). Fewer pieces = more stars.
 
-const COLS = 10;                 // columns 0..9
-const H = 0.6;                   // brick height
-const colX = c => c - (COLS - 1) / 2;   // column -> world x
-const rowY = r => (r + .5) * H;         // row -> world y of cell center
-const PASTELS = [0xffd6e7, 0xfff3c4, 0xd4f0ff, 0xe2ffd9, 0xe9dcff];
-const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0]; // C major pentatonic
+import { COLS, H, colX, rowY, CANDY, BRICK_COLORS, SHAPES, ROTS, shapeW, SHAPE_COLOR, levels, PASTELS, PENTA } from './data.js';
 
-const CANDY = { red: 0xff5a5f, blue: 0x4f8df5, yellow: 0xffc93c, green: 0x5cc85c, orange: 0xff9a3c, purple: 0x9b6bff, cream: 0xf7ead0 };
-const BRICK_COLORS = [CANDY.red, CANDY.blue, CANDY.yellow, CANDY.green, CANDY.orange, CANDY.purple, CANDY.cream];
-
-// piece shapes: cells [dx, dy], anchored at min corner
-const SHAPES = {
-  I2: [[0, 0], [1, 0]],
-  I3: [[0, 0], [1, 0], [2, 0]],
-  O: [[0, 0], [1, 0], [0, 1], [1, 1]],
-  L: [[0, 0], [0, 1], [0, 2], [1, 0]],
-  T: [[0, 0], [1, 0], [2, 0], [1, 1]],
-  step: [[0, 0], [1, 0], [2, 0], [2, 1]],
-};
-const SHAPE_COLOR = { I2: CANDY.yellow, I3: CANDY.blue, O: CANDY.green, L: CANDY.orange, T: CANDY.purple, step: CANDY.red };
-
-const norm = cells => {
-  const mx = Math.min(...cells.map(c => c[0])), my = Math.min(...cells.map(c => c[1]));
-  return cells.map(([x, y]) => [x - mx, y - my]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-};
-const ROTS = {}; // shape name -> unique 90° rotations
-for (const k in SHAPES) {
-  const list = []; let c = SHAPES[k];
-  for (let i = 0; i < 4; i++) {
-    const n = norm(c);
-    if (!list.some(l => l.join() === n.join())) list.push(n);
-    c = c.map(([x, y]) => [y, -x]);
-  }
-  ROTS[k] = list;
-}
-const shapeW = cells => Math.max(...cells.map(c => c[0])) + 1;
-
-// ---------------- levels ----------------
-// Staircase levels: the kid waits at the island edge and climbs the staircase you build.
-// Design invariant: |kid - goalEdge| === goalUp + 2, so the last step lands right next to
-// the goal island and the kid can walk straight on. par = bot pieces * 6 s (the bot uses
-// exactly goalUp pieces: one flat step per hint cell). bag = tray refill pool (varied shapes
-// for little hands; the autoplay bot builds the clean staircase itself).
-const levels = [
-  { goalUp: 3, par: 18, start: [2, 6], kid: 6, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'I2', 'step', 'I2', 'I3', 'O'] },
-  { goalUp: 4, par: 24, start: [2, 7], kid: 7, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'I2', 'L'], butterfly: true },
-  { goalUp: 5, par: 30, start: [2, 8], kid: 8, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'O', 'T'], driftCloud: true },
-  { goalUp: 6, par: 36, start: [3, 9], kid: 9, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'L', 'I3', 'T', 'O'], vines: true },
-  { goalUp: 5, par: 30, start: [1, 7], kid: 1, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'I2', 'step'] },
-  { goalUp: 6, par: 36, start: [0, 6], kid: 0, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'O', 'L', 'I2'], windmill: true },
-  { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'T', 'O'], butterfly: true },
-  { goalUp: 7, par: 42, start: [2, 9], kid: 9, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'I2', 'step', 'L', 'I3', 'T', 'I2', 'step', 'I2'], windmill: true },
-  { goalUp: 6, par: 36, start: [2, 8], kid: 8, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true },
-  { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'L', 'I3'], castle: true },
-];
 
 // ---------------- shared geometry & materials ----------------
 const sphGeo = new THREE.SphereGeometry(1, 14, 10);
@@ -70,7 +17,13 @@ const brickGeo = new RoundedBoxGeometry(.98, .58, .98, 3, .08);
 const studGeo = new THREE.CylinderGeometry(.27, .27, .14, 14);
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .35, metalness: 0, ...extra });
 const brickMat = mat(0xffffff);                       // instanced bricks use instanceColor
-console.log("BUILD-VERSION", 7);
+console.log("BUILD-VERSION", 8);
+
+// keyboard Space/Enter places the piece (the big action button is hidden — tap-to-place on touch)
+let activePlace = null;
+window.addEventListener('keydown', e => {
+  if ((e.code === 'Space' || e.code === 'Enter') && activePlace && !e.repeat) { e.preventDefault(); activePlace(); }
+});
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .35, roughness: .9 });
 const rockMat = mat(0xa9744f, { roughness: .8 });
 const grassMat = mat(0x7bd36a, { roughness: .7 });   // lighter candy-grass top
@@ -231,8 +184,13 @@ function build(api, level, index) {
 
   // ---- the builder kid ----
   const kid = makeChibi({ hat: 0xffc93c, pants: 0x4f8df5, shirt: 0xff8a5c });
-  kid.object.scale.setScalar(.9);   // ~1.4 bricks tall, nice and chunky
+  kid.object.scale.setScalar(1.1);   // ~1.7 bricks tall — the star of the show
   scene.add(kid.object);
+  // soft white glow ring under the feet so the kid pops against the bricks
+  const glowRing = new THREE.Mesh(
+    new THREE.RingGeometry(.3, .62, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide }));
+  glowRing.rotation.x = -Math.PI / 2; scene.add(glowRing);
   const K = { col: level.kid, col0: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0, pause: 0 };
   kid.object.position.set(K.x, K.row * H, .35);
   kid.object.rotation.y = dir > 0 ? .35 : -.35;
@@ -245,7 +203,7 @@ function build(api, level, index) {
   studMesh.count = 0; studMesh.frustumCulled = false; scene.add(studMesh);
   const bricks = [];   // {c, r, color, drop, squash}
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-  const _camT = new THREE.Vector3(), _camP = new THREE.Vector3();
+  const _camT = new THREE.Vector3(), _camP = new THREE.Vector3(), _v3 = new THREE.Vector3();
   function refreshBricks() {
     for (let i = 0; i < bricks.length; i++) {
       const b = bricks[i], sq = b.squash;
@@ -281,6 +239,17 @@ function build(api, level, index) {
   const hintMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, transparent: true, opacity: .35, emissive: 0xffe9a3, emissiveIntensity: .8, roughness: .2, depthWrite: false });
   const hintMesh = new THREE.Mesh(new RoundedBoxGeometry(.94, .56, .94, 2, .09), hintMat);
   hintMesh.visible = false; scene.add(hintMesh);
+  // pulsing bright gold outline frame around the hint cell
+  const hintFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(1.06, .66, 1.06),
+    new THREE.MeshBasicMaterial({ color: 0xffd23f, wireframe: true, transparent: true, opacity: .95, depthWrite: false }));
+  hintFrame.visible = false; scene.add(hintFrame);
+  // small bouncing gold down-arrow above the hint cell
+  const hArrow = new THREE.Group();
+  const hAm = mat(0xffd23f, { emissive: 0xffd23f, emissiveIntensity: .9 });
+  const hCone = new THREE.Mesh(new THREE.ConeGeometry(.17, .3, 12), hAm); hCone.rotation.x = Math.PI; hArrow.add(hCone);
+  const hStem = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .28, 8), hAm); hStem.position.y = .26; hArrow.add(hStem);
+  hArrow.visible = false; scene.add(hArrow);
   let lastPlaceT = 0, colorCycle = 0;
   function nextHint() {
     for (let j = 1; j <= level.goalUp; j++) {
@@ -465,6 +434,7 @@ function build(api, level, index) {
     traySlots[ghost.slot] = null;
     refillBag(); drawTray(); refreshGhost();
   }
+  activePlace = place;   // Space/Enter on the keyboard places the piece
   function updateStars() {
     const par = level.par / 6;
     api.setStars(used <= par ? 3 : used <= par + 3 ? 2 : 1);
@@ -553,7 +523,8 @@ function build(api, level, index) {
     if (walking) { dustT += dt; if (dustT > .25) { dustT = 0; puff(2, kid.object.position.y + .05); } }
     kid.update(dt, walking * .8);
     // face the walking direction while walking; turn back to the camera when idle/cheering
-    const face = walking ? Math.sign(colX(K.path[0]) - K.x) * 1.2 : 0;
+    // (guard: the last step may have emptied K.path — colX(undefined) would poison rotation with NaN)
+    const face = walking && K.path.length ? Math.sign(colX(K.path[0]) - K.x) * 1.2 : 0;
     kid.object.rotation.y += (face - kid.object.rotation.y) * Math.min(1, dt * 6);
     if (walking) kid.lookAt(null);
     else if (!won) {
@@ -599,7 +570,7 @@ function build(api, level, index) {
     const d = Math.abs(input.x) > .4 ? Math.sign(input.x) : 0;
     if (d !== keyDir) { keyDir = d; keyT = 0; if (d) clampGhost(ghost.col + d); }
     else if (d) { keyT += dt; if (keyT > .22) { keyT = 0; clampGhost(ghost.col + d); } }
-    if (input.actionPressed) place();
+    // (placing via Space/Enter is handled by the module-level key listener -> activePlace)
   }
 
   // ---- level extras ----
@@ -677,6 +648,21 @@ function build(api, level, index) {
     else botT = api.time - .3;   // blocked (shouldn't happen) — retry soon
   }
 
+  // ---- win celebration: second flag planted, two cheers, face zoom ----
+  let winFlag = null, cheer2 = false;
+  function startWin() {
+    won = true; winT = 0; kid.cheer(); api.sfx('star');
+    activePlace = null;
+    winFlag = new THREE.Group();
+    const fp = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .8, 8), mat(0xf0f0f0)); fp.position.y = .4; winFlag.add(fp);
+    const fc = new THREE.Mesh(new THREE.BoxGeometry(.4, .24, .04), mat(0xffc93c, { roughness: .5 })); fc.position.set(.21, .66, 0); winFlag.add(fc);
+    const fk = new THREE.Mesh(sphGeo, mat(0xff4d5a)); fk.scale.setScalar(.06); fk.position.y = .82; winFlag.add(fk);
+    winFlag.position.set(kid.object.position.x + .4, K.row * H, .15);
+    winFlag.scale.setScalar(.01); scene.add(winFlag);
+    api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xff5a5f, 0x4f8df5, 0x5cc85c], 24);
+    api.melody([659.25, 783.99, 1046.5]);
+  }
+
   // ---- fireworks ----
   let fwT = 0;
   function fireworks(dt, n) {
@@ -708,31 +694,38 @@ function build(api, level, index) {
       arrow.position.y = rowY(goalStand) + 1.6 + Math.sin(t * 4) * .15;
       arrow.rotation.y = t * 2;
       cloth.rotation.y = Math.sin(t * 3) * .25;
+      // glow ring follows the kid's feet, soft pulse
+      glowRing.position.set(kid.object.position.x, kid.object.position.y + .04, kid.object.position.z);
+      const gp = 1 + Math.sin(t * 3) * .12;
+      glowRing.scale.set(gp, gp, 1);
+      glowRing.material.opacity = .4 + Math.sin(t * 3) * .15;
       // kid
       if (!won) {
         kidStep(dt); ghostInput(dt, input);
-        if (goalCols.includes(K.col) && K.row >= goalStand) {
-          won = true; winT = 0; kid.cheer(); api.sfx('star');
-          api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xff5a5f, 0x4f8df5, 0x5cc85c], 24);
-          api.melody([659.25, 783.99, 1046.5]);
-        }
+        if (goalCols.includes(K.col) && K.row >= goalStand) startWin();
       } else {
         kid.update(dt, 0); winT += dt;
         kid.object.position.y = K.row * H + Math.abs(Math.sin(winT * 6)) * .12;
         kid.object.rotation.y += (0 - kid.object.rotation.y) * Math.min(1, dt * 4);   // cheer at the camera
-        if (Math.floor(winT * 2) !== Math.floor((winT - dt) * 2)) { const v = new THREE.Vector3().copy(kid.object.position).project(api.camera); console.log('WIN', JSON.stringify({ pos: [+kid.object.position.x.toFixed(2), +kid.object.position.y.toFixed(2), +kid.object.position.z.toFixed(2)], ndc: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)], parent: kid.object.parent ? kid.object.parent.type : 'none', kids: kid.object.children.length })); }
+        if (winFlag) winFlag.scale.setScalar(Math.min(1, winT * 2.5));   // flag plants itself with a pop
+        if (winT > .9 && !cheer2) { cheer2 = true; kid.cheer(); api.sfx('pop'); }
         fireworks(dt, level.castle ? 2 : 1);
-        if (winT > 1.1) api.win();
+        if (winT > 2.8) api.win();
       }
       // build hint: levels 1-4 always; level 5+ only after 6 s without placing (gentle help)
       const h = nextHint();
       const showHint = !!h && !won && (index < 4 || t - lastPlaceT > 6);
       hintMesh.visible = showHint;
+      hintFrame.visible = showHint;
+      hArrow.visible = showHint;
       if (showHint) {
         hintMesh.position.set(colX(h.c), rowY(h.r), 0);
         const p = 1 + Math.sin(t * 3.2) * .06;
         hintMesh.scale.set(p, p, p);
         hintMat.opacity = .3 + Math.sin(t * 3.2) * .12;
+        hintFrame.position.copy(hintMesh.position); hintFrame.scale.set(p, p, p);
+        hintFrame.material.opacity = .55 + Math.sin(t * 3.2) * .4;
+        hArrow.position.set(colX(h.c), rowY(h.r) + .62 + Math.abs(Math.sin(t * 3.6)) * .22, 0);
       }
       // extras
       wind(dt);
@@ -749,13 +742,34 @@ function build(api, level, index) {
         }
       }
       // camera: keep the kid AND the goal flag island in frame — look at their midpoint,
-      // distance grows with their separation (clamped). HUD; tray lives in api.ui.
+      // distance grows with their separation (clamped). Then nudge the camera target until the
+      // kid projects inside the UI safe area (x 15–75 %, y 20–70 % of the screen, measured
+      // from the bottom) — the tray and HUD live there, and the kid is the star.
       {
         const sep = Math.abs(K.x - gcx);
         _camT.set((K.x + gcx) / 2, (K.row * H + .7 + rowY(goalStand) + 1.3) / 2 + .3, 0);
         _camP.set(_camT.x, _camT.y + 1 + sep * .1, THREE.MathUtils.clamp(7.2 + sep * .45, 8.6, 13));
         api.camera.position.lerp(_camP, .06);
         api.camera.lookAt(_camT);
+        // safe-area nudge (kid has priority; goal is only softly preferred by the base framing)
+        _v3.copy(kid.object.position); _v3.y += .5;
+        _v3.project(api.camera);
+        const dist = api.camera.position.distanceTo(_camT);
+        const vh = 2 * dist * Math.tan(api.camera.fov * Math.PI / 360), vw = vh * api.camera.aspect;
+        const SX0 = -.7, SX1 = .5, SY0 = -.6, SY1 = .4;   // ndc bounds of the safe area
+        if (_v3.x < SX0) { const d = (SX0 - _v3.x) * vw / 2; _camT.x -= d; api.camera.position.x -= d; }
+        else if (_v3.x > SX1) { const d = (_v3.x - SX1) * vw / 2; _camT.x += d; api.camera.position.x += d; }
+        if (_v3.y < SY0) { const d = (SY0 - _v3.y) * vh / 2; _camT.y -= d; api.camera.position.y -= d; }
+        else if (_v3.y > SY1) { const d = (_v3.y - SY1) * vh / 2; _camT.y += d; api.camera.position.y += d; }
+        api.camera.lookAt(_camT);
+        // win: zoom in on the happy face for the last second
+        if (won && winT > 1.8) {
+          const head = _v3.copy(kid.object.position); head.y += 1.15;
+          _camT.copy(head);
+          _camP.set(head.x, head.y + .1, head.z + 3);
+          api.camera.position.lerp(_camP, .1);
+          api.camera.lookAt(_camT);
+        }
       }
       api.setHud('⛰️ ' + Math.min(level.goalUp, Math.max(0, K.row - 1)) + ' / ' + level.goalUp + '   🧱 ' + used);
     },
@@ -767,5 +781,5 @@ function build(api, level, index) {
 }
 
 startGame({
-  id: 'cloud-stacker', title: 'Cloud Stacker', icon: '🧱', action: '🧱', joystick: true, levels, build,
+  id: 'cloud-stacker', title: 'Cloud Stacker', icon: '🧱', action: null, joystick: true, levels, build,
 });

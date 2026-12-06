@@ -59,11 +59,12 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   });
   scene.add(zebIM);
 
-  // light cobblestone sidewalks along both building edges of every street
+  // light grey cobble sidewalks along both building edges of every street,
+  // with thin darker cobble lines running down the middle of each strip
   const sideGeo = new THREE.BoxGeometry(1.3, .12, PITCH * N + PITCH);
   const sides = [];
   for (let i = 0; i <= N; i++) for (const s of [-3.05, 3.05]) sides.push([LINE(i) + s, 0, 1], [0, LINE(i) + s, 0]);
-  const sideIM = new THREE.InstancedMesh(sideGeo, S(0xe9dcc2), sides.length);
+  const sideIM = new THREE.InstancedMesh(sideGeo, S(0xd9d4c7), sides.length);
   sideIM.receiveShadow = true; sideIM.frustumCulled = false;
   sides.forEach(([x, z, alongZ], i) => {
     dummy.position.set(x, .06, z);
@@ -71,6 +72,16 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
     dummy.updateMatrix(); sideIM.setMatrixAt(i, dummy.matrix);
   });
   scene.add(sideIM);
+  const cobGeo = new THREE.PlaneGeometry(.07, PITCH * N + PITCH).rotateX(-Math.PI / 2);
+  const cobIM = new THREE.InstancedMesh(cobGeo, S(0xb9b3a4), sides.length * 2);
+  cobIM.frustumCulled = false;
+  let ci = 0;
+  for (const [x, z, alongZ] of sides) for (const o of [-.33, .33]) {
+    dummy.position.set(alongZ ? x + o : x, .125, alongZ ? z : x + o);
+    dummy.rotation.set(0, alongZ ? Math.PI / 2 : 0, 0); dummy.scale.setScalar(1);
+    dummy.updateMatrix(); cobIM.setMatrixAt(ci++, dummy.matrix);
+  }
+  scene.add(cobIM);
 
   // ---------- lamp posts with warm glowing bulbs ----------
   const LAMPS = [[3.1, 3.1], [-3.1, -3.1], [3.1, -12.9], [-12.9, 3.1], [11.9, 3.1], [-3.1, 11.9], [-20.9, -3.1], [3.1, 20.9]];
@@ -121,7 +132,8 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   scene.add(seatIM, backIM);
 
   // ---------- river along the east edge, with rocks + stone arch bridge ----------
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(4.2, PITCH * (N + 2)).rotateX(-Math.PI / 2),
+  // long enough that it runs off-screen in both directions — no visible end
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 400).rotateX(-Math.PI / 2),
     S(0x4fb3ff, { roughness: .15, metalness: .1 }));
   river.position.set(25.8, .02, 0); scene.add(river);
   const ROCKS = 18;
@@ -199,6 +211,114 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   }
   flowerIM.instanceColor.needsUpdate = true;
   scene.add(bushIM, flowerIM);
+
+  // ---------- countryside ring: fields, hedges, hills, farm houses, trees ----------
+  // nothing beyond the town is play space, so everything is seeded placement, fully instanced
+  let cs = 991;                                   // tiny stable PRNG for the countryside layout
+  const crnd = () => { cs = (cs * 16807) % 2147483647; return cs / 2147483647; };
+  const inTown = (x, z) => Math.abs(x) < 24 && Math.abs(z) < 24;
+  const onRiver = x => x > 21 && x < 30;
+  const FIELD_COLS = [0x86d663, 0x7ccf5a, 0xa8dd7a, 0xd9d26a, 0x6cc04a];
+  // big base field under everything so no void is ever visible
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(320, 320).rotateX(-Math.PI / 2),
+    S(evening ? 0x55913f : 0x7ccf5a));
+  far.position.y = -.03; scene.add(far);
+  // patchwork field colours, kept out of the town + the river strip
+  const fields = [];
+  while (fields.length < 22) {
+    const x = (crnd() * 2 - 1) * 85, z = (crnd() * 2 - 1) * 85;
+    if (inTown(x, z) || onRiver(x)) continue;
+    if (fields.some(([fx, fz]) => Math.hypot(fx - x, fz - z) < 22)) continue;
+    fields.push([x, z, 16 + crnd() * 18, 12 + crnd() * 16, FIELD_COLS[Math.floor(crnd() * FIELD_COLS.length)]]);
+  }
+  const fieldIM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), S(0xffffff), fields.length);
+  fieldIM.frustumCulled = false;
+  fields.forEach(([x, z, w, d, c], i) => {
+    dummy.rotation.set(0, 0, 0); dummy.scale.set(w, 1, d);
+    dummy.position.set(x, -.015, z); dummy.updateMatrix(); fieldIM.setMatrixAt(i, dummy.matrix);
+    fieldIM.setColorAt(i, col.setHex(c));
+  });
+  fieldIM.instanceColor.needsUpdate = true;
+  scene.add(fieldIM);
+  // hedges: rows of squished green spheres outlining some fields
+  const hedgeSpots = [];
+  for (const [x, z, w, d] of fields) {
+    if (crnd() < .45) continue;
+    const vert = crnd() < .5, n = 10 + Math.floor(crnd() * 8);
+    const len = (vert ? d : w) * 1.1;
+    for (let k = 0; k <= n; k++) {
+      const t = -len / 2 + len * k / n;
+      const hx = x + (vert ? w / 2 + 1 : t), hz = z + (vert ? t : d / 2 + 1);
+      if (!onRiver(hx)) hedgeSpots.push([hx, hz, crnd()]);
+    }
+  }
+  const hedgeIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.7, 8, 6), S(0x4a9e3f, { roughness: .8 }), hedgeSpots.length);
+  hedgeIM.frustumCulled = false;
+  hedgeSpots.forEach(([x, z, r], i) => {
+    dummy.rotation.set(0, r * 3, 0); dummy.scale.set(1.1, .75, .8);
+    dummy.position.set(x, .3, z); dummy.updateMatrix(); hedgeIM.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(hedgeIM);
+  // rolling hills: big flattened green spheres on the horizon
+  const HILLS = 10;
+  const hillIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), S(0x66b84a, { roughness: .85 }), HILLS);
+  hillIM.frustumCulled = false;
+  for (let i = 0; i < HILLS; i++) {
+    const a = crnd() * Math.PI * 2, r = 62 + crnd() * 40;
+    let hx = Math.cos(a) * r, hz = Math.sin(a) * r;
+    if (onRiver(hx)) hx += 20;
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(16 + crnd() * 16, 4 + crnd() * 5, 13 + crnd() * 12);
+    dummy.position.set(hx, -1, hz); dummy.updateMatrix(); hillIM.setMatrixAt(i, dummy.matrix);
+  }
+  scene.add(hillIM);
+  // a few farm houses with red/teal roofs + barn-red walls
+  const FARMS = 4;
+  const farmBodyIM = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, .06), S(0xffffff), FARMS);
+  const farmRoofIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.75, .75, 1, 3, 1, false, Math.PI).rotateX(Math.PI / 2), S(0xffffff), FARMS);
+  farmBodyIM.frustumCulled = farmRoofIM.frustumCulled = false;
+  const FARM_WALLS = [0xfdf3e3, 0xffd9b0, 0xd94f3a, 0xf6e0c0];
+  const FARM_ROOFS = [0xc9501e, 0x3fa7a0, 0x8d5a3a];
+  for (let i = 0; i < FARMS; i++) {
+    let fx, fz, tries = 0;
+    do {
+      const a = crnd() * Math.PI * 2, r = 34 + crnd() * 34;
+      fx = Math.cos(a) * r; fz = Math.sin(a) * r;
+    } while ((inTown(fx, fz) || onRiver(fx) || fields.some(([x, z]) => Math.hypot(x - fx, z - fz) < 12)) && ++tries < 20);
+    const yaw = crnd() * Math.PI * 2, w = 4 + crnd() * 1.5, h = 2.4 + crnd() * .8;
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    dummy.scale.set(w, h, 3.4); dummy.position.set(fx, h / 2, fz);
+    dummy.rotation.set(0, yaw, 0); dummy.updateMatrix(); farmBodyIM.setMatrixAt(i, dummy.matrix);
+    farmBodyIM.setColorAt(i, col.setHex(FARM_WALLS[i % FARM_WALLS.length]));
+    dummy.scale.set((w + .3) / 1.3, (w + .3) / 1.5, 3.8); dummy.position.set(fx, h + w * .17, fz);
+    dummy.updateMatrix(); farmRoofIM.setMatrixAt(i, dummy.matrix);
+    farmRoofIM.setColorAt(i, col.setHex(FARM_ROOFS[i % FARM_ROOFS.length]));
+  }
+  farmBodyIM.instanceColor.needsUpdate = farmRoofIM.instanceColor.needsUpdate = true;
+  scene.add(farmBodyIM, farmRoofIM);
+  // countryside trees (3-sphere crowns) dotted between the fields
+  const CTREES = 22;
+  const ctTrunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .24, 1, 7), S(0x8d6e63), CTREES);
+  const ctCrownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x6cc04a, { roughness: .8 }), CTREES * 3);
+  ctTrunkIM.frustumCulled = ctCrownIM.frustumCulled = false;
+  for (let i = 0; i < CTREES; i++) {
+    let x, z, tries = 0;
+    do {
+      const a = crnd() * Math.PI * 2, r = 30 + crnd() * 55;
+      x = Math.cos(a) * r; z = Math.sin(a) * r;
+    } while ((inTown(x, z) || onRiver(x)) && ++tries < 20);
+    const s = 1 + crnd() * .9;
+    dummy.rotation.set(0, 0, 0); dummy.scale.set(s, s, s); dummy.position.set(x, .5 * s, z);
+    dummy.updateMatrix(); ctTrunkIM.setMatrixAt(i, dummy.matrix);
+    for (let k = 0; k < 3; k++) {
+      const a2 = k / 3 * Math.PI * 2;
+      dummy.position.set(x + (k ? Math.cos(a2) * .5 * s : 0), (1.3 + (k ? Math.sin(a2 * 1.7) * .2 : .5)) * s,
+        z + (k ? Math.sin(a2) * .5 * s : 0));
+      dummy.scale.setScalar((k ? .6 + crnd() * .2 : .8) * s);
+      dummy.updateMatrix(); ctCrownIM.setMatrixAt(i * 3 + k, dummy.matrix);
+    }
+  }
+  scene.add(ctTrunkIM, ctCrownIM);
 
   // ---------- little red fire truck patrolling the inner streets ----------
   const truck = new THREE.Group();
