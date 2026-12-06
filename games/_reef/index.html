@@ -1,0 +1,21 @@
+<!doctype html><html><body style="margin:0">
+<script type="module">
+// Dev gallery for shared/reef.js (not on the index).
+import * as THREE from '../../shared/vendor/three.module.js';
+import { addReef } from '../../shared/reef.js';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true;
+r.toneMapping = THREE.NeutralToneMapping; document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x5fd3e0); s.fog = new THREE.Fog(0x5fd3e0, 12, 30);
+s.add(new THREE.HemisphereLight(0xffffff, 0x9fd8d0, 1.3)); const d = new THREE.DirectionalLight(0xffffff, 1.6); d.position.set(3, 8, 4); d.castShadow = true; s.add(d);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0xf4e3b5 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+const c = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, .1, 80); c.position.set(0, 3.2, 6.5); c.lookAt(0, .6, 0);
+const spots = []; let seed = 3; const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+// a row of each prefab up front, then random clusters behind
+for (let i = 0; i < 7; i++) spots.push([(i - 3) * 1.25, 1.2, 1]);
+for (let k = 0; k < 6; k++) { const cx = (k - 2.5) * 3, cz = -2.5 - rng() * 3; for (let j = 0; j < 7; j++) spots.push([cx + (rng() - .5) * 1.8, cz + (rng() - .5) * 1.8, .7 + rng() * .5]); }
+const reef = addReef(s, spots, { rng });
+// first row: force prefab order for review by rebuilding with a fixed picker
+let last = performance.now();
+r.setAnimationLoop(now => { const dt = Math.min(.05, (now - last) / 1000); last = now; reef.update(dt); r.render(s, c); });
+window.ready = true;
+</script></body></html>

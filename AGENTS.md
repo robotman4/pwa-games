@@ -60,6 +60,14 @@ Kitten: `const cat = makeKitten({ fur, stripe, belly, eye })` (~0.95 tall, faces
 `cat.setStretch(-1..1)` (crouch → stretched pounce pose), `cat.wiggle()` (butt wiggle), `cat.happy(sec)` (^^ eyes).
 Scale with `kid.object.scale.setScalar(s)`. It already breathes, blinks and looks around.
 
+## Shared coral reef (`shared/reef.js`) — designed coral, ~7 draw calls total
+```js
+import { addReef } from '../../shared/reef.js';
+const reef = addReef(scene, spots, { rng, groundY: (x, z) => sandY(x, z) });  // spots: [[x, z, size?], ...]; call reef.update(dt) each frame
+```
+Staghorn, brain, sea fan, tube, anemone and knob coral, random colors from a bright palette, gentle sway. Place spots in clusters.
+Dev gallery: games/_reef/.
+
 ## Shared music (`shared/music.js`) — every game should have gentle background music
 ```js
 import { startMusic } from '../../shared/music.js';
