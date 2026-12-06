@@ -60,6 +60,14 @@ Kitten: `const cat = makeKitten({ fur, stripe, belly, eye })` (~0.95 tall, faces
 `cat.setStretch(-1..1)` (crouch → stretched pounce pose), `cat.wiggle()` (butt wiggle), `cat.happy(sec)` (^^ eyes).
 Scale with `kid.object.scale.setScalar(s)`. It already breathes, blinks and looks around.
 
+## Shared music (`shared/music.js`) — every game should have gentle background music
+```js
+import { startMusic } from '../../shared/music.js';
+// after the first tap (api.audio is null before): music = startMusic(api.audio, { mood: 'calm' | 'happy' | 'cozy' | 'dreamy' });
+// music.note() plays one bell that fits the melody (use it for placing/collecting); music.stop() when the level is rebuilt.
+```
+Keep only ONE music instance alive (module-level variable; stop the old one in build()).
+
 ## Design pillars (most important — a game that passes tests but is plain is a failed game)
 - **Finesse:** the core action needs a skill moment — timing, aiming, a path choice, a rhythm. "Hold a button until done" or
   "walk into the ring" alone is not enough. Kids should feel *clever* or *skilled* when they get it right.
