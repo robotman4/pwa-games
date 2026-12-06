@@ -1,5 +1,5 @@
 # Bumble Garden — status
-phase: develop
+phase: published (adding levels 6-10)
 iteration: 4
 ## Log
 - Task 001: first playable version. Cute fluffy bee (chase cam, bob/lean/flutter), pollen-carry + hover-to-bloom loop with
@@ -16,3 +16,10 @@ iteration: 4
   head geometry, instanceColor petals, random tilt/height, gentle sway); flight feel: bank-into-turns from yaw rate, eased
   take-off, dotted pollen-colored sparkle trail (ring-buffer instanced), loop-the-loop after PERFECT blooms; level 1 has a
   bouncing gold arrow bee→giver→nearest bud. ~110–165 draw calls. Test PASS.
+
+## Publish gate (Claude, 2026-12-06)
+- Skill: steady hover inside the inner circle for a PERFECT bloom (bigger flower, golden sparkle, loop-the-loop).
+- Reward: buds pop open with chimes in harmony, the garden fills with color; stars from time/hits.
+- Decision: which giver first, route, when to reload (one load = 3 buds); sprinkler arcs wash pollen off.
+- New per level: 2 colors → sprinkler → 3 colors + pond → wind + hedgehog + dancing gnome easter egg.
+- Cute: fluffy round bee with big shiny eyes and fluttering wings. Look: lush cottage garden, 145k tris.
