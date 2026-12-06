@@ -34,4 +34,5 @@ Then set `hidden: false` in game.json (it's already on the index if hidden is ab
 1b. cloud-stacker — zen block building, figure climbs (user idea)
 2. moo-moo-delivery — tractor/milk truck delivering orders to farms over bumpy, twisty roads
 3. yarn-pounce — a cat chasing and tangling yarn balls around a cozy house
-4. (Claude invents more: e.g. a bubble submarine collecting fish friends, a snowplow clearing paths for animals)
+4. bubble-sub — submarine guiding lost baby fish home (started)
+5. (Claude invents more: e.g. a snowplow clearing paths for animals, a bee pollinating a garden)
