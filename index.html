@@ -11,14 +11,22 @@ h1{text-align:center;color:#fff;font-size:clamp(2.2rem,6vw,3.5rem);text-shadow:0
 .card{background:#fff;border-radius:1.5rem;overflow:hidden;text-decoration:none;color:#234;box-shadow:0 .5rem 0 rgba(0,0,0,.12);transition:transform .15s}
 .card:active,.card:hover{transform:scale(1.03)}
 .card img,.ph{width:100%;aspect-ratio:8/5;object-fit:cover;display:block;background:#bde}
-.card h2{margin:.8rem 1rem .2rem;font-size:1.6rem}.card p{margin:0 1rem 1rem;color:#567}
+.card h2{margin:.8rem 1rem .2rem;font-size:1.6rem}.stars{float:right;color:#f5b400;font-size:1.2rem;margin-top:.3rem}.card p{margin:0 1rem 1rem;color:#567}
 </style></head><body><h1>🎮 PWA Games</h1><div class="grid">
-<a class="card" href="games/cloud-stacker/"><img src="games/cloud-stacker/cover.png" alt="" loading="lazy">
-  <h2>🧱 Cloud Stacker</h2><p>A calm building game: stack toy blocks higher and higher while your little builder climbs to the clouds.</p></a>
-<a class="card" href="games/moo-moo-delivery/"><img src="games/moo-moo-delivery/cover.png" alt="" loading="lazy">
-  <h2>🚚 Moo-Moo Delivery</h2><p>Drive the cute milk truck over sunny hills and deliver milk, eggs and hay to every farm.</p></a>
-<a class="card" href="games/splashy-copter/"><img src="games/splashy-copter/cover.png" alt="" loading="lazy">
-  <h2>🚁 Splashy Copter</h2><p>Fly the little fire helicopter and splash out rooftop fires around the city.</p></a>
-<a class="card" href="games/yarn-pounce/"><img src="games/yarn-pounce/cover.png" alt="" loading="lazy">
-  <h2>🐱 Yarn Pounce</h2><p>Be a playful kitten: chase, pounce and tangle colorful yarn balls all around a cozy house.</p></a>
-</div></body></html>
+<a class="card" href="games/cloud-stacker/" data-id="cloud-stacker"><img src="games/cloud-stacker/cover.png" alt="" loading="lazy">
+  <h2>🧱 Cloud Stacker <span class="stars"></span></h2><p>A calm building game: stack toy blocks higher and higher while your little builder climbs to the clouds.</p></a>
+<a class="card" href="games/moo-moo-delivery/" data-id="moo-moo-delivery"><img src="games/moo-moo-delivery/cover.png" alt="" loading="lazy">
+  <h2>🚚 Moo-Moo Delivery <span class="stars"></span></h2><p>Drive the cute milk truck over sunny hills and deliver milk, eggs and hay to every farm.</p></a>
+<a class="card" href="games/splashy-copter/" data-id="splashy-copter"><img src="games/splashy-copter/cover.png" alt="" loading="lazy">
+  <h2>🚁 Splashy Copter <span class="stars"></span></h2><p>Fly the little fire helicopter and splash out rooftop fires around the city.</p></a>
+<a class="card" href="games/yarn-pounce/" data-id="yarn-pounce"><img src="games/yarn-pounce/cover.png" alt="" loading="lazy">
+  <h2>🐱 Yarn Pounce <span class="stars"></span></h2><p>Be a playful kitten: chase, pounce and tangle colorful yarn balls all around a cozy house.</p></a>
+</div>
+<script>
+// show each game's saved stars (same origin as the games, saved by shared/engine.js)
+document.querySelectorAll('.card').forEach(c => {
+  try { const s = JSON.parse(localStorage.getItem('pwa-games:' + c.dataset.id) || 'null');
+    const n = s ? s.stars.reduce((a, b) => a + (b || 0), 0) : 0;
+    if (n) c.querySelector('.stars').textContent = '★ ' + n; } catch {}
+});
+</script></body></html>

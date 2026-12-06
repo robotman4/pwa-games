@@ -9,8 +9,8 @@ for (const slug of (await readdir(join(root, 'games'))).sort()) {
   const meta = JSON.parse(await readFile(join(root, 'games', slug, 'game.json'), 'utf8').catch(() => 'null'));
   if (!meta || meta.hidden) continue;
   const cover = await access(join(root, 'games', slug, 'cover.png')).then(() => `games/${slug}/cover.png`, () => '');
-  cards.push(`<a class="card" href="games/${slug}/">${cover ? `<img src="${cover}" alt="" loading="lazy">` : '<div class="ph"></div>'}
-  <h2>${esc(meta.icon || '')} ${esc(meta.title)}</h2><p>${esc(meta.blurb || '')}</p></a>`);
+  cards.push(`<a class="card" href="games/${slug}/" data-id="${esc(slug)}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : '<div class="ph"></div>'}
+  <h2>${esc(meta.icon || '')} ${esc(meta.title)} <span class="stars"></span></h2><p>${esc(meta.blurb || '')}</p></a>`);
 }
 await writeFile(join(root, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -25,9 +25,17 @@ h1{text-align:center;color:#fff;font-size:clamp(2.2rem,6vw,3.5rem);text-shadow:0
 .card{background:#fff;border-radius:1.5rem;overflow:hidden;text-decoration:none;color:#234;box-shadow:0 .5rem 0 rgba(0,0,0,.12);transition:transform .15s}
 .card:active,.card:hover{transform:scale(1.03)}
 .card img,.ph{width:100%;aspect-ratio:8/5;object-fit:cover;display:block;background:#bde}
-.card h2{margin:.8rem 1rem .2rem;font-size:1.6rem}.card p{margin:0 1rem 1rem;color:#567}
+.card h2{margin:.8rem 1rem .2rem;font-size:1.6rem}.stars{float:right;color:#f5b400;font-size:1.2rem;margin-top:.3rem}.card p{margin:0 1rem 1rem;color:#567}
 </style></head><body><h1>🎮 PWA Games</h1><div class="grid">
 ${cards.join('\n') || '<p>Games are being built…</p>'}
-</div></body></html>
+</div>
+<script>
+// show each game's saved stars (same origin as the games, saved by shared/engine.js)
+document.querySelectorAll('.card').forEach(c => {
+  try { const s = JSON.parse(localStorage.getItem('pwa-games:' + c.dataset.id) || 'null');
+    const n = s ? s.stars.reduce((a, b) => a + (b || 0), 0) : 0;
+    if (n) c.querySelector('.stars').textContent = '★ ' + n; } catch {}
+});
+</script></body></html>
 `);
 console.log(`index.html: ${cards.length} games`);
