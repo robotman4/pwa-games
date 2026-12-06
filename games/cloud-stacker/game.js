@@ -24,6 +24,7 @@ function soft(ac, { f0, f1 = 0, t = .08, v = .05, when = 0 }) {
   o.connect(g).connect(ac.destination); o.start(s); o.stop(s + t + .1);
 }
 const tock = ac => soft(ac, { f0: 180, t: .06, v: .09 });               // brick lands: soft low "tock"
+const giggle = ac => [880, 1050, 920, 1180].forEach((f, i) => soft(ac, { f0: f, f1: f * 1.25, t: .05, v: .026, when: i * .065 })); // tap-the-kid giggle
 const softBoing = ac => soft(ac, { f0: 400, f1: 700, t: .12, v: .08 }); // the kid's tiny hop
 function riseNotes() {   // new height reached: a little two-note rise, in harmony with the music
   const m = music;
@@ -240,6 +241,15 @@ function build(api, level, index) {
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide }));
   glowRing.rotation.x = -Math.PI / 2; scene.add(glowRing);
   const K = { col: level.kid, col0: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0, pause: 0 };
+
+  // ---- easter egg 1: tapping the kid makes a happy little dance + giggle ----
+  let danceT = 0;
+  function tapKid() {
+    if (won) return;
+    danceT = 1.3; kid.cheer(); kid.wave();
+    giggle(api.audio); api.sfx('pop');
+    api.burst(new THREE.Vector3(kid.object.position.x, kid.object.position.y + 1.6, .4), PASTELS, 10);
+  }
   kid.object.position.set(K.x, K.row * H, .35);
   kid.object.rotation.y = dir > 0 ? .35 : -.35;
 
@@ -562,10 +572,13 @@ function build(api, level, index) {
       }
     }
     kid.object.position.x += (K.x - kid.object.position.x) * Math.min(1, dt * 14);
+    if (danceT > 0) danceT -= dt;
     if (jump) {   // happy arc, not a teleport
       jump.t += dt * 2.2;
       if (jump.t >= 1) { jump = null; puff(4, K.row * H + .05); }
       else kid.object.position.y = jump.from + (jump.to - jump.from) * jump.t + Math.sin(Math.PI * jump.t) * .55;
+    } else if (danceT > 0) {
+      kid.object.position.y = K.row * H + Math.abs(Math.sin(api.time * 9)) * .14;   // party bounce
     } else {
       kid.object.position.y += (K.row * H - kid.object.position.y) * Math.min(1, dt * 10);
     }
@@ -573,6 +586,10 @@ function build(api, level, index) {
     kid.update(dt, walking * .8);
     // face the walking direction while walking; turn back to the camera when idle/cheering
     // (guard: the last step may have emptied K.path — colX(undefined) would poison rotation with NaN)
+    if (danceT > 0) {
+      kid.object.rotation.y += dt * 7;   // spin while dancing (no look-at, no face-lerp)
+      return;
+    }
     const face = walking && K.path.length ? Math.sign(colX(K.path[0]) - K.x) * 1.2 : 0;
     kid.object.rotation.y += (face - kid.object.rotation.y) * Math.min(1, dt * 6);
     if (walking) kid.lookAt(null);
@@ -609,7 +626,8 @@ function build(api, level, index) {
     if (moved > 12 || !traySlots[ghost.slot]) return;   // joystick drag, not a tap
     ndc2.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray3.setFromCamera(ndc2, api.camera);
-    if (ray3.intersectObject(kid.object, true).length) { kid.wave(); api.sfx('pop'); api.burst(new THREE.Vector3(K.x, K.row * H + 1.6, .4), PASTELS, 6); return; }
+    if (ray3.intersectObject(kid.object, true).length) { tapKid(); return; }
+    if (secret && ray3.intersectObject(secret, true).length) { findSecret(); return; }
     const c = colFromPointer(e.clientX, e.clientY);
     if (c !== null) { clampGhost(c); place(); }
   });
@@ -701,6 +719,86 @@ function build(api, level, index) {
       chirpT -= dt;
       if (chirpT < 0) { chirpT = 2.5 + Math.random() * 2.5; soft(api.audio, { f0: 2300, f1: 3100, t: .07, v: .015 }); }
       if ((birdDir > 0 && birdX > 22) || (birdDir < 0 && birdX < -22)) bird.visible = false;
+    }
+  }
+
+  // ---- easter egg 2: a rare friendly hot-air balloon drifts by (~once per 3 levels) ----
+  let balloon = null, balloonT = Math.random() < 1 / 3 ? 7 + Math.random() * 12 : Infinity, balloonChime = 0;
+  function makeBalloon() {
+    balloon = new THREE.Group();
+    const env = new THREE.Mesh(sphGeo, mat(0xff8fb3, { roughness: .3 })); env.scale.set(.9, 1.05, .9); env.position.y = 1.1; balloon.add(env);
+    const stripe = new THREE.Mesh(sphGeo, mat(0xffd23f, { roughness: .3 })); stripe.scale.set(.92, .5, .92); stripe.position.y = .95; balloon.add(stripe);
+    const basket = new THREE.Mesh(new RoundedBoxGeometry(.4, .32, .4, 2, .06), mat(0x8a5a2b, { roughness: .7 })); balloon.add(basket);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .55, 6), mat(0xf0f0f0)); rope.position.y = .42; balloon.add(rope);
+    balloon.visible = true; scene.add(balloon);
+  }
+  function balloonTick(dt) {
+    if (!balloon) {
+      balloonT -= dt;
+      if (balloonT >= 0) return;
+      const d = Math.random() < .5 ? 1 : -1;
+      makeBalloon();
+      balloon.position.set(d * -18, 8.5 + Math.random() * 4, -8);
+      balloon.userData.d = d;
+      api.sfx('whoosh'); balloonChime = .5;
+    }
+    const u = balloon.userData;
+    balloon.position.x += u.d * 1.4 * dt;
+    balloon.position.y += dt * .12;
+    balloon.rotation.y = Math.sin(api.time * .5) * .3;
+    balloonChime -= dt;
+    if (balloonChime < 0) { balloonChime = 1.8; soft(api.audio, { f0: 660, f1: 880, t: .25, v: .02 }); }
+    if ((u.d > 0 && balloon.position.x > 19) || (u.d < 0 && balloon.position.x < -19)) {
+      api.burst(new THREE.Vector3(balloon.position.x, balloon.position.y + 1, balloon.position.z), PASTELS, 8);
+      scene.remove(balloon); balloon = null; balloonT = Infinity;
+    }
+  }
+
+  // ---- easter egg 3: a hidden golden star on level 9 — tap it (or walk into it) for a
+  // big confetti burst and a golden sparkle trail around the kid for the rest of the level ----
+  let secret = null, secretFound = false, sparkleT = 0;
+  if (level.secret) {
+    secret = new THREE.Mesh(starGeo, new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffc93c, emissiveIntensity: .6, side: THREE.DoubleSide, roughness: .3 }));
+    secret.scale.setScalar(.3);
+    secret.position.set(colX(level.start[0]) - .35, rowY(0) + H / 2 + .28, .55);
+    scene.add(secret);
+  }
+  function findSecret() {
+    if (!secret || secretFound) return;
+    secretFound = true; sparkleT = .4;
+    api.burst(secret.position.clone(), [0xffd23f, 0xfff3c4, 0xffe066].concat(PASTELS), 30);
+    api.sfx('star'); winArpeggio(api.audio);
+    kid.cheer(); starPop(secret.position.x, secret.position.y + .5);
+    scene.remove(secret); secret = null;
+  }
+  function sparkleTrail(dt) {
+    if (!secretFound) return;
+    sparkleT -= dt;
+    if (sparkleT < 0) {
+      sparkleT = .8;
+      api.burst(new THREE.Vector3(kid.object.position.x + (Math.random() - .5) * .5, kid.object.position.y + .4 + Math.random() * .9, kid.object.position.z), [0xffd23f, 0xfff3c4], 3);
+      soft(api.audio, { f0: 1320, t: .07, v: .014 });
+    }
+  }
+
+  // ---- easter egg 4: every level finished with 3 stars -> the menu world celebrates ----
+  let party = false, partyT = 1;
+  try {
+    const sv = JSON.parse(localStorage.getItem('pwa-games:cloud-stacker'));
+    party = index === 0 && !!sv && Array.isArray(sv.stars) && sv.stars.length >= levels.length && sv.stars.every(s => s >= 3);
+  } catch (e) { party = false; }
+  if (party) {   // party hat on the kid (menu backdrop)
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(.22, .5, 12), mat(0x9b6bff, { roughness: .3 }));
+    hat.position.set(0, 1.7, 0); hat.rotation.z = .18; kid.object.add(hat);
+    const pom = new THREE.Mesh(sphGeo, mat(0xffd23f)); pom.scale.setScalar(.09); pom.position.set(-.05, 1.96, 0); kid.object.add(pom);
+  }
+  function partyTick(dt) {
+    if (!party) return;
+    partyT -= dt;
+    if (partyT < 0) {
+      partyT = 1.4;
+      api.burst(new THREE.Vector3(-4 + Math.random() * 8, 5 + Math.random() * 4, -2), [0xff5a5f, 0xffc93c, 0x4f8df5, 0x9b6bff, 0x5cc85c], 14);
+      api.sfx('pop');
     }
   }
 
@@ -809,10 +907,18 @@ function build(api, level, index) {
         hintFrame.material.opacity = .55 + Math.sin(t * 3.2) * .4;
         hArrow.position.set(colX(h.c), rowY(h.r) + .62 + Math.abs(Math.sin(t * 3.6)) * .22, 0);
       }
-      // extras
+      // extras (surprises — none of them ever block the build or the bot)
       wind(dt);
       driftClouds(t);
       birds(dt);
+      balloonTick(dt);
+      sparkleTrail(dt);
+      partyTick(dt);
+      if (secret) {
+        secret.position.y = rowY(0) + H / 2 + .28 + Math.sin(t * 2.5) * .06;
+        secret.rotation.y = t * 1.5;
+        if (Math.hypot(K.x - secret.position.x, K.row * H - secret.position.y) < 1.1) findSecret();
+      }
       if (driftCloud) driftCloud.position.x = Math.sin(t * .35) * 3;
       if (windmill) windmill.userData.blades.rotation.z -= dt * 2;
       if (butterfly) {

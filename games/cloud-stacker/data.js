@@ -51,6 +51,6 @@ export const levels = [
   { goalUp: 6, par: 36, start: [0, 6], kid: 0, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'O', 'L', 'I2'], windmill: true },
   { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'T', 'O'], butterfly: true },
   { goalUp: 7, par: 42, start: [2, 9], kid: 9, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'I2', 'step', 'L', 'I3', 'T', 'I2', 'step', 'I2'], windmill: true },
-  { goalUp: 6, par: 36, start: [2, 8], kid: 8, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true },
+  { goalUp: 6, par: 36, start: [2, 8], kid: 8, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true, secret: true },
   { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'L', 'I3'], castle: true },
 ];
