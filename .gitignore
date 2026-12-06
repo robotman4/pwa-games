@@ -3,3 +3,4 @@ ref/
 games/*/shots/
 games/*/.report.json
 .loop/
+/*.mjs
