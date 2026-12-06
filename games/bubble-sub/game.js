@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { makeChibi } from '../../shared/toys.js';
 import { startMusic } from '../../shared/music.js';
 import { addReef } from './reef-lite.js';
-import { addKelp, makeShip, makeOctopus, addCave, addLoopCurrent, glowify, addGlowPool } from './props.js';
+import { addKelp, makeShip, makeOctopus, addCave, addLoopCurrent, glowify, addGlowPool, makeWhale, whaleSong, makeClam, makeParade, makeChest, makeHome } from './props.js';
 import { TAU, mulberry, geo, mat, basic, light, dark, sandY, instances, buildReef } from './seascape.js';
 
 // ---------- little helpers ----------
@@ -11,18 +11,15 @@ const lerpA = (a, b, t) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; i
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 let music = null; // one music instance at a time (module level, stopped on rebuild)
 
-
-// soft round glow (for the light pool under each parent fish)
-let glowTex = null;
-function makeGlowTexture() {
-  if (glowTex) return glowTex;
-  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-  const ctx = cv.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(.5, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
-  return glowTex = new THREE.CanvasTexture(cv);
+// task 009: did the player 3-star every level? then the menu backdrop gets a fish-family parade
+function hasAllThree(n) {
+  try {
+    const s = (JSON.parse(localStorage.getItem('pwa-games:bubble-sub') || '{}').stars) || [];
+    for (let i = 0; i < n; i++) if ((s[i] || 0) < 3) return false;
+    return n > 0;
+  } catch { return false; }
 }
+
 
 // ---------- cute fish (baby & parent share this builder) ----------
 function makeFish(color, s = 1) {
@@ -131,43 +128,6 @@ function makeTurtle() {
   return { root, head };
 }
 
-function makeChest(scene, x, z) {
-  const g = new THREE.Group(); g.position.set(x, .3, z); g.rotation.y = .7;
-  const wood = mat(0x9a6a3f, { roughness: .7 }), gold = mat(0xffd23f, { roughness: .3, metalness: .3 });
-  const base = new THREE.Mesh(new RoundedBoxGeometry(1.7, .8, 1.1, 2, .12), wood); g.add(base);
-  const lid = new THREE.Mesh(new RoundedBoxGeometry(1.7, .45, 1.1, 2, .18), wood);
-  lid.position.set(0, .55, -.55); lid.rotation.x = -1.1; g.add(lid);
-  for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(geo.sph, gold); c.scale.setScalar(.13); c.position.set((Math.random() - .5) * 1.2, .45 + Math.random() * .15, (Math.random() - .5) * .6); g.add(c); }
-  scene.add(g); return g;
-}
-
-// ---------- glowing coral home for a fish family ----------
-function makeHome(scene, color, x, z, rng) {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, .16, 8, 28), basic(color, { transparent: true, opacity: .85 }));
-  ring.rotation.x = -Math.PI / 2; ring.position.set(x, .25, z); scene.add(ring);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.4, 7, 14, 1, true),
-    basic(light(color, .5), { transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide }));
-  beam.position.set(x, 3.5, z); scene.add(beam);
-  // coral arch around the home (instanced, family colored), gap facing +Z
-  const list = [], cols = [];
-  for (let i = 0; i < 9; i++) {
-    const a = .6 + i / 8 * (TAU - 1.2), h = 1 + rng() * 1.2;
-    list.push({ p: [x + Math.sin(a) * 2.6, h * .4, z + Math.cos(a) * 2.6], r: [Math.cos(a) * .25, 0, -Math.sin(a) * .25], s: [.15, h * .5, .15] });
-    cols.push(new THREE.Color(i % 2 ? color : light(color, .3)));
-  }
-  instances(scene, geo.cap, mat(0xffffff, { roughness: .5 }), list, cols);
-  // soft glowing pool of light on the sand under the parent fish
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6),
-    new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color, transparent: true, opacity: .4, depthWrite: false, blending: THREE.AdditiveBlending }));
-  glow.rotation.x = -Math.PI / 2; glow.position.set(x, .14, z); scene.add(glow);
-  // little heart that pops above the parent when a baby arrives
-  const heart = new THREE.Group(), hm = new THREE.MeshBasicMaterial({ color: 0xff4f88, transparent: true });
-  [-.1, .1].forEach(px => { const s = new THREE.Mesh(geo.sph, hm); s.position.set(px, .07, 0); s.scale.set(.13, .13, .09); heart.add(s); });
-  const tip = new THREE.Mesh(geo.cone, hm); tip.position.y = -.1; tip.rotation.x = Math.PI; tip.scale.set(.16, .24, .1); heart.add(tip);
-  heart.position.set(x, 3.9, z); heart.visible = false; scene.add(heart);
-  return { x, z, color, ring, beam, glow, heart, heartT: 0, pos: new THREE.Vector3(x, 2.3, z) };
-}
-
 // ---------- levels (data; each adds one idea) ----------
 // baby: [color, hideX, hideZ, homeIndex]; home: [color, x, z]
 const levels = [
@@ -177,7 +137,7 @@ const levels = [
   { par: 45, start: [0, 8],
     babies: [[0xff7aa2, -19, -2, 0], [0xff7aa2, -8, -5, 0], [0x59a7ff, 8, 3, 1], [0x59a7ff, 19, -3, 1]],
     homes: [[0xff7aa2, -14, -13], [0x59a7ff, 14, -12]], jellies: [], urchins: [], currents: [], turtle: false },
-  { par: 55, start: [0, 12],
+  { par: 55, start: [0, 12], pearl: true,
     babies: [[0xff7aa2, -13, 5, 0], [0xff7aa2, 11, 7, 0], [0x59a7ff, -4, 11, 1], [0x59a7ff, -16, 9, 1]],
     homes: [[0xff7aa2, -1, -17], [0x59a7ff, 15, -13]],
     jellies: [[[0, 4], [0, -6]], [[-10, 8], [-4, 2]], [[9, 9], [13, 3]]],
@@ -194,7 +154,7 @@ const levels = [
     urchins: [[-8, 0], [10, -10]],
     currents: [], tunnel: { x: 6, gap: [-2.5, 2.5] }, turtle: true },
   // 6 — kelp forest maze: tall swaying kelp walls with gaps; babies hide between the stems
-  { par: 75, start: [0, 18],
+  { par: 75, start: [0, 18], pearl: true,
     babies: [[0xff7aa2, -6, -9, 0], [0xff7aa2, -6, 4, 0], [0xffa53f, 6, -3, 1], [0xffa53f, 6, 9, 1], [0xb98cff, 3, -11, 2]],
     homes: [[0xff7aa2, -20, -15], [0xffa53f, 20, -13], [0xb98cff, 0, -24]],
     jellies: [], urchins: [], currents: [], turtle: false,
@@ -217,7 +177,7 @@ const levels = [
     homes: [[0xff7aa2, -8, -9], [0x59a7ff, 8, -9]],
     jellies: [], urchins: [], currents: [], turtle: false },
   // 9 — big current loop: ride the circular current around the reef; crossing it is tricky
-  { par: 85, start: [0, 13],
+  { par: 85, start: [0, 13], pearl: true,
     babies: [[0xff7aa2, 13, 1, 0], [0xff7aa2, 6, -11, 0], [0xffa53f, -8, -10, 1], [0xffa53f, -12.5, -4, 1], [0x59a7ff, 10, 8, 2], [0x59a7ff, -5, 12, 2]],
     homes: [[0xff7aa2, -19, -14], [0xffa53f, 21, -5], [0x59a7ff, -4, -23]],
     jellies: [], urchins: [[4, 4]], currents: [], turtle: false,
@@ -393,9 +353,48 @@ startGame({
       scene.add(turtle.root);
     }
 
+    // ----- task 009: a whale sings far away once per level; its shadow glides past -----
+    const whale = makeWhale(scene);
+    whale.state = 0; whale.at = 5 + rng() * 14; whale.a = rng() * TAU; whale.wdir = rng() < .5 ? 1 : -1; whale.from = 0;
+
+    // ----- task 009: hidden pearl clam (levels 3, 6, 9): find a quiet spot off the routes -----
+    let clam = null, gotPearl = false;
+    if (level.pearl) {
+      const bad = [level.start, ...babies.map(b => [b.hide.x, b.hide.z]), ...homes.map(h => [h.x, h.z]),
+        ...urchinPos.map(u => [u.x, u.z])];
+      jellies.forEach(j => { bad.push([j.a.x, j.a.z], [j.b.x, j.b.z]); });
+      if (kelpPos) kelpPos.forEach(k => bad.push(k));
+      let x = 0, z = 0, ok = false;
+      for (let k = 0; k < 80; k++) {
+        const a = rng() * TAU, r = 6 + rng() * 18;
+        x = Math.cos(a) * r; z = Math.sin(a) * r;
+        if (level.loop && Math.abs(Math.hypot(x, z) - level.loop.r) < level.loop.w / 2 + 2.5) continue;
+        if (level.tunnel && Math.abs(x - level.tunnel.x) < 4.5) continue;
+        if (bad.every(b => Math.hypot(b[0] - x, b[1] - z) > 4.5)) { ok = true; break; }
+      }
+      if (ok) clam = makeClam(scene, x, z, rng() * TAU);
+    }
+
+    // ----- task 009: perfect save → all families parade around the sub on the menu -----
+    const parade = hasAllThree(levels.length) ? makeParade(scene, [0xff7aa2, 0x59a7ff, 0xffa53f, 0xb98cff]) : null;
+
+    // ----- task 009: tapping the sub — the pilot waves, a happy barrel roll, a ring of bubbles -----
+    let rollT = 0;
+    api.onTap(ray => {
+      if (!ray.intersectObject(hull, true).length) return;
+      pilot.wave(); rollT = 1.1; api.sfx('boing'); music?.note();
+      const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, hull.rotation.y, 0));
+      const pos = sub.position.clone().addScaledVector(dir, 2.4);
+      const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+      const upv = new THREE.Vector3().crossVectors(side, dir).normalize();
+      const m = new THREE.InstancedMesh(geo.sph, basic(0xdffbff, { transparent: true, opacity: .7 }), 14);
+      effects.push({ mesh: m, life: 1, ring: { pos, side, upv, angs: Array.from({ length: 14 }, (_, i) => i / 14 * TAU) } });
+      scene.add(m);
+    });
+
     // ----- state -----
     const line = [];               // fish following the sub, head first
-    let heading = 0, t = 0, deliverT = 0, won = false, hudLeft = -1, perfect = true, prevLineLen = 0, waveT = 2, winT = -1;
+    let heading = 0, t = 0, deliverT = 0, won = false, hudLast = '', perfect = true, prevLineLen = 0, waveT = 2, winT = -1;
     let paradeT = -1, paradeFx = 0, paradeNote = 0;
     const effects = [];            // golden rings etc.
     const trail = Array.from({ length: 22 }, () => ({ life: 0, p: new THREE.Vector3() }));
@@ -443,8 +442,7 @@ startGame({
 
       // --- sub movement (joystick X/Z, gentle auto-height + bobbing) ---
       let riding = false;
-      if (turtle && turtle.ride > 0) { riding = true; }
-      if (!riding) {
+      if (turtle && turtle.ride > 0) { riding = true; }      if (!riding) {
         sub.position.x += input.x * SPEED * dt;
         sub.position.z -= input.y * SPEED * dt;
         if (level.currents) level.currents.forEach(c => { if (pushCurrent(c, sub.position)) { sub.position.x += c.dx * 6 * dt; sub.position.z += c.dz * 6 * dt; } });
@@ -461,6 +459,11 @@ startGame({
       hull.rotation.y = lerpA(hull.rotation.y, heading, Math.min(1, dt * 5)); // model nose points to -Z
       hull.rotation.z += (-input.x * .22 - hull.rotation.z) * Math.min(1, dt * 5);
       hull.rotation.x += (input.y * .1 - hull.rotation.x) * Math.min(1, dt * 5);
+      if (rollT > 0) { // task 009: happy barrel roll after a tap
+        rollT -= dt;
+        const k = 1 - Math.max(0, rollT) / 1.1;
+        hull.rotation.z += k * k * (3 - 2 * k) * TAU;
+      }
       prop.rotation.z += dt * (10 + mv * 20);
 
       // --- turtle: swims by in a slow circle; follow it to earn a ride ---
@@ -494,6 +497,32 @@ startGame({
         if (dist2(j.root.position, sub.position) < 1.7) scare();
       });
       urchinPos.forEach(u => { if (dist2(u, sub.position) < 1.4) scare(); });
+
+      // --- task 009: the whale — one soft "whooo" and a big shadow gliding far overhead ---
+      if (whale.state === 0 && t > whale.at) { whale.state = 1; whale.from = whale.a; whale.g.visible = true; whaleSong(api.audio); }
+      if (whale.state === 1) {
+        whale.a += whale.wdir * .11 * dt;
+        whale.g.position.set(Math.cos(whale.a) * 38, 10 + Math.sin(t * .5) * .8, Math.sin(whale.a) * 38);
+        const wdx = -Math.sin(whale.a) * whale.wdir, wdz = Math.cos(whale.a) * whale.wdir;
+        whale.g.rotation.y = Math.atan2(-wdx, -wdz);
+        whale.g.rotation.z = Math.sin(t * .8) * .06;
+        whale.tail.rotation.z = Math.sin(t * 1.6) * .3;
+        if (Math.abs(whale.a - whale.from) > 2) { whale.state = 2; whale.g.visible = false; }
+      }
+
+      // --- task 009: the hidden pearl clam — swim into it while it's open ---
+      if (clam) {
+        const open = (Math.sin(t * .55 + clam.ph) + 1) / 2;
+        clam.pivot.rotation.x = -open;
+        clam.pearl.visible = !gotPearl && open > .3;
+        if (!gotPearl && open > .55 && dist2(clam, sub.position) < 2.6) {
+          gotPearl = true; hudLast = '';
+          api.burst(tmp.set(clam.x, clam.group.position.y + 1, clam.z), [0xffd23f, 0xfff6c0, 0xffffff], 22);
+          api.burst(sub.position, 0xffd23f, 10);
+          api.melody([1047, 1319, 1568]); api.sfx('star'); music?.note();
+          trailMesh.material = basic(0xffd97a, { transparent: true, opacity: .8 }); // golden bubble trail for the rest of the level
+        }
+      }
 
       // --- the line follows the sub, each behind the one ahead ---
       const tailPt = tmp.set(sub.position.x, sub.position.y - .2, sub.position.z);
@@ -608,7 +637,8 @@ startGame({
 
       // --- win: every baby home (level 10: a grand parade first) ---
       const left = babies.filter(b => b.state !== 'home').length;
-      if (left !== hudLeft) { hudLeft = left; api.setHud('🐟'.repeat(left)); }
+      const hudStr = '🐟'.repeat(left) + (gotPearl ? ' ⚪' : '');
+      if (hudStr !== hudLast) { hudLast = hudStr; api.setHud(hudStr); }
       if (!won && left === 0) {
         won = true;
         api.burst(sub.position, [0xffd23f, 0xff7aa2, 0x59a7ff, 0x6fd66f], 30);
@@ -662,11 +692,32 @@ startGame({
         curBub.instanceMatrix.needsUpdate = true;
       }
 
-      // --- golden PERFECT ring when a whole line got home without losing a fish ---
+      // --- golden PERFECT ring when a whole line got home without losing a fish (and bubble rings from taps) ---
       for (let i = effects.length - 1; i >= 0; i--) {
         const e = effects[i]; e.life -= dt;
-        e.mesh.scale.setScalar(1 + (1 - e.life) * 2); e.mesh.material.opacity = Math.max(0, e.life);
+        if (e.ring) { // a ring of bubbles expanding out of the sub's nose, then fading
+          const k = 1 - Math.max(0, e.life), R = .4 + k * 3, s = Math.max(0, e.life);
+          e.ring.angs.forEach((a, j) => {
+            tmp.copy(e.ring.pos).addScaledVector(e.ring.side, Math.cos(a) * R).addScaledVector(e.ring.upv, Math.sin(a) * R);
+            tmp.y += k * 1.2;
+            S.setScalar(.11 * s); M4.compose(tmp, Q.identity(), S); e.mesh.setMatrixAt(j, M4);
+          });
+          e.mesh.instanceMatrix.needsUpdate = true;
+        } else {
+          e.mesh.scale.setScalar(1 + (1 - e.life) * 2); e.mesh.material.opacity = Math.max(0, e.life);
+        }
         if (e.life <= 0) { scene.remove(e.mesh); effects.splice(i, 1); }
+      }
+
+      // --- task 009: on the menu with every level 3-starred, all families parade around the sub ---
+      if (parade) {
+        if (api.playing) parade.visible = false;
+        else {
+          parade.visible = true;
+          parade.update(t, sub.position);
+          waveT -= dt;
+          if (waveT <= 0) { waveT = 2.5; pilot.wave(); }
+        }
       }
 
       api.follow(sub, new THREE.Vector3(0, 7, 10), .07); // higher and a bit further: see the whole reef

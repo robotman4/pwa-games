@@ -203,6 +203,117 @@ export function addLoopCurrent(scene, r, w) {
   };
 }
 
+// ---------- task 009 helpers live below; these two moved here to keep game.js small ----------
+export function makeChest(scene, x, z) {
+  const g = new THREE.Group(); g.position.set(x, .3, z); g.rotation.y = .7;
+  const wood = mat(0x9a6a3f, { roughness: .7 }), gold = mat(0xffd23f, { roughness: .3, metalness: .3 });
+  const base = new THREE.Mesh(new RoundedBoxGeometry(1.7, .8, 1.1, 2, .12), wood); g.add(base);
+  const lid = new THREE.Mesh(new RoundedBoxGeometry(1.7, .45, 1.1, 2, .18), wood);
+  lid.position.set(0, .55, -.55); lid.rotation.x = -1.1; g.add(lid);
+  for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(geo.sph, gold); c.scale.setScalar(.13); c.position.set((Math.random() - .5) * 1.2, .45 + Math.random() * .15, (Math.random() - .5) * .6); g.add(c); }
+  scene.add(g); return g;
+}
+
+// glowing coral home for a fish family (ring, beam, coral arch, glow pool, pop-up heart)
+export function makeHome(scene, color, x, z, rng) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, .16, 8, 28), basic(color, { transparent: true, opacity: .85 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(x, .25, z); scene.add(ring);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.4, 7, 14, 1, true),
+    basic(light(color, .5), { transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.set(x, 3.5, z); scene.add(beam);
+  const list = [], cols = [];
+  for (let i = 0; i < 9; i++) {
+    const a = .6 + i / 8 * (TAU - 1.2), h = 1 + rng() * 1.2;
+    list.push({ p: [x + Math.sin(a) * 2.6, h * .4, z + Math.cos(a) * 2.6], r: [Math.cos(a) * .25, 0, -Math.sin(a) * .25], s: [.15, h * .5, .15] });
+    cols.push(new THREE.Color(i % 2 ? color : light(color, .3)));
+  }
+  instances(scene, geo.cap, mat(0xffffff, { roughness: .5 }), list, cols);
+  const glow = addGlowPool(scene, x, z, color, 4.6); glow.position.y = .14;
+  const heart = new THREE.Group(), hm = new THREE.MeshBasicMaterial({ color: 0xff4f88, transparent: true });
+  [-.1, .1].forEach(px => { const s = new THREE.Mesh(geo.sph, hm); s.position.set(px, .07, 0); s.scale.set(.13, .13, .09); heart.add(s); });
+  const tip = new THREE.Mesh(geo.cone, hm); tip.position.y = -.1; tip.rotation.x = Math.PI; tip.scale.set(.16, .24, .1); heart.add(tip);
+  heart.position.set(x, 3.9, z); heart.visible = false; scene.add(heart);
+  return { x, z, color, ring, beam, glow, heart, heartT: 0, pos: new THREE.Vector3(x, 2.3, z) };
+}
+
+// ---------- task 009: a whale singing far away (soft 120→80 Hz "whooo") ----------
+export function whaleSong(ac) {
+  if (!ac) return;
+  const t0 = ac.currentTime + .05;
+  const o = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(120, t0);
+  o.frequency.exponentialRampToValueAtTime(80, t0 + 3);
+  lp.type = 'lowpass'; lp.frequency.value = 260;
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(.13, t0 + .8);
+  g.gain.setValueAtTime(.13, t0 + 2);
+  g.gain.exponentialRampToValueAtTime(.001, t0 + 3.4);
+  o.connect(lp); lp.connect(g); g.connect(ac.destination);
+  o.start(t0); o.stop(t0 + 3.6);
+}
+
+// a big soft-shadow whale that glides far above the reef, once per level
+export function makeWhale(scene) {
+  const g = new THREE.Group();
+  const M = mat(0x35618f, { roughness: .7 });
+  const body = new THREE.Mesh(geo.sphHi, M); body.scale.set(3, 2, 6.2); g.add(body);
+  const mouth = new THREE.Mesh(geo.sph, mat(0x9fc4dd, { roughness: .6 }));
+  mouth.scale.set(2.4, 1.1, 3.2); mouth.position.set(0, -.9, -2.4); g.add(mouth);
+  const tail = new THREE.Mesh(geo.cone, M);
+  tail.scale.set(2, 2.6, .7); tail.position.set(0, .4, 6.8); tail.rotation.x = Math.PI / 2; g.add(tail);
+  [-1, 1].forEach(s => {
+    const f = new THREE.Mesh(geo.sph, M); f.scale.set(1.5, .35, .7);
+    f.position.set(s * 2.7, -.5, .8); f.rotation.z = -s * .35; g.add(f);
+  });
+  g.visible = false; scene.add(g);
+  return { g, tail };
+}
+
+// ---------- task 009: hidden pearl — a clam that slowly opens and closes ----------
+export function makeClam(scene, x, z, ry = 0) {
+  const g = new THREE.Group(); g.position.set(x, sandY(x, z) + .05, z); g.rotation.y = ry;
+  const shell = mat(0xffa8c5, { roughness: .5 }), inner = mat(0xfff0f5, { roughness: .35 });
+  const bottom = new THREE.Mesh(geo.sphHi, shell); bottom.scale.set(1.15, .45, 1); bottom.position.y = .2; g.add(bottom);
+  const pivot = new THREE.Group(); pivot.position.set(0, .35, -.85); g.add(pivot);
+  const top = new THREE.Mesh(geo.sphHi, shell); top.scale.set(1.15, .5, 1); top.position.set(0, .05, .85); pivot.add(top);
+  const topIn = new THREE.Mesh(geo.sph, inner); topIn.scale.set(.9, .3, .8); topIn.position.set(0, -.14, .85); pivot.add(topIn);
+  const pearl = new THREE.Mesh(geo.sphHi, mat(0xffffff, { roughness: .12 }));
+  pearl.scale.setScalar(.3); pearl.position.set(0, .5, .1); g.add(pearl);
+  scene.add(g);
+  return { group: g, pivot, pearl, x, z, ph: Math.random() * TAU };
+}
+
+// ---------- task 009: menu parade — all fish families circling the sub (2 draw calls) ----------
+export function makeParade(scene, colors) {
+  const N = colors.length * 4;
+  const body = new THREE.InstancedMesh(geo.sph, mat(0xffffff, { roughness: .4 }), N);
+  const tail = new THREE.InstancedMesh(geo.cone, mat(0xffffff, { roughness: .4 }), N);
+  for (let i = 0; i < N; i++) {
+    const c = new THREE.Color(colors[Math.floor(i / 4)]);
+    body.setColorAt(i, c);
+    tail.setColorAt(i, new THREE.Color(c).lerp(new THREE.Color(0x223344), .2));
+  }
+  body.instanceColor.needsUpdate = true; tail.instanceColor.needsUpdate = true;
+  scene.add(body, tail);
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3();
+  return {
+    update(t, c) {
+      for (let i = 0; i < N; i++) {
+        const a = t * .9 + i / N * TAU, r = 4.6 + (i % 4) * .55;
+        const yaw = Math.atan2(Math.cos(a), -Math.sin(a)); // tangent of the circle
+        const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r, y = c.y + Math.sin(t * 2.4 + i) * .3;
+        E.set(0, yaw, Math.sin(t * 3 + i) * .12); Q.setFromEuler(E);
+        M4.compose(P.set(x, y, z), Q, S.set(.34, .3, .5)); body.setMatrixAt(i, M4);
+        E.set(-Math.PI / 2 + .4, yaw, 0, 'YXZ'); Q.setFromEuler(E);
+        M4.compose(P.set(x - Math.sin(yaw) * .5, y, z - Math.cos(yaw) * .5), Q, S.set(.16, .3, .16));
+        tail.setMatrixAt(i, M4);
+      }
+      body.instanceMatrix.needsUpdate = true; tail.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
 // ---------- soft additive glow pool on the sand (used under glow-in-the-dark babies) ----------
 export function addGlowPool(scene, x, z, color, size = 2.6) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size),

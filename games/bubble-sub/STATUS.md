@@ -2,6 +2,11 @@
 phase: published (levels 6-10 added)
 iteration: 3
 ## Log
+- 009: surprises — tap the sub (pilot waves, barrel roll, ring of bubbles); one distant whale per level
+  (120→80 Hz "whooo" sweep + big shadow gliding far overhead); hidden pearl clam in levels 3/6/9 (swim in
+  while open → confetti + golden bubble trail + ⚪ HUD); 3-star-all save makes the menu backdrop parade all
+  4 fish families around the sub (2 instanced draw calls); dreamy music verified one-instance (start on tap,
+  stop on rebuild). makeChest/makeHome moved to props.js. Test: PASS, 10 levels.
 - 006: levels 6-10 (props.js): kelp-forest maze (swaying instanced kelp, bot weaves gaps), sunken toy shipwreck
   + waving octopus friend, dark glowing cave (emissive coral, glow-in-the-dark babies, entrance rays), big circular
   current loop (ride it, arrows + bubble stream), grand finale (4 families + jellyfish + current + turtle, fish
