@@ -483,16 +483,18 @@ startGame({
         if (!music && api.audio && (Math.hypot(input.x, input.y) > .05 || input.actionPressed))
           music = startMusic(api.audio, { mood: level.evening || level.winter ? 'cozy' : 'happy' });
         // --- driving: steering-wheel style (kid-friendly) ---
-        // left/right turn the wheel (smoothed, max ~1.8 rad/s); any push drives forward; pulling down = gentle U-turn.
+        // left/right turn the wheel (smoothed, max ~1.8 rad/s); push up/sideways drives forward; pull down = reverse slowly.
         const mag = Math.hypot(input.x, input.y);
-        let steer = Math.max(-1, Math.min(1, input.x));
-        if (input.y < -.3 && Math.abs(steer) < .5) steer = steer < 0 ? -1 : 1;   // target behind: turn around
+        const reversing = input.y < -.35;
+        const steer = Math.max(-1, Math.min(1, input.x));
         steerS += (steer - steerS) * Math.min(1, dt * 3);                     // the wheel turns smoothly
         if (mag > .05) {
           const icy = inIce(truck.position.x, truck.position.z);
           const turn = icy ? 1.1 : 1.8;                                         // on ice: wider, sliding turns
-          heading -= steerS * turn * dt * Math.min(1, .4 + speed / 6);
-          let maxSpeed = 9.5 * Math.min(1, mag) * (1 - .3 * Math.abs(steerS));  // slow down in sharp turns
+          // like a real car: steering follows the direction of travel (flips when backing up)
+          heading -= steerS * turn * dt * Math.min(1, .4 + Math.abs(speed) / 6) * Math.sign(speed || 1);
+          let maxSpeed = reversing ? -3.5 * Math.min(1, -input.y)                // gentle reverse
+            : 9.5 * Math.min(1, mag) * (1 - .3 * Math.abs(steerS));             // slow down in sharp turns
           if (icy) { maxSpeed *= .96; if (Math.random() < dt * 6) api.burst(truck.position.clone().setY(.3), 0xdff2ff, 3); }
           if (!onRoad(truck.position.x, truck.position.z) && !onDirt(truck.position.x, truck.position.z)) maxSpeed *= .62;
           if (inPuddle(truck.position.x, truck.position.z)) { maxSpeed *= .7; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x8a6a40, 4); }
@@ -536,7 +538,7 @@ startGame({
         truckObj.cans.rotation.z = Math.sin(api.time * 8.5) * .07 * maxSlosh; // the silver milk cans sway too
         truckObj.cans.rotation.x = Math.cos(api.time * 7.2) * .05 * maxSlosh;
         prevSpeed = speed;
-        truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (speed > .5 ? 1 : 0)
+        truck.position.y = (Math.abs(Math.sin(api.time * 9)) * .07 + Math.sin(api.time * 25) * .015) * (Math.abs(speed) > .5 ? 1 : 0)
           + Math.abs(Math.sin(bumpT * 14)) * bumpT * .4; // extra bob on bumps
         wheels.forEach(({ w, r }) => { w.rotation.x -= speed * dt / r; });
 
@@ -829,11 +831,9 @@ startGame({
         }
         let dx = tx - truck.position.x, dz = tz - truck.position.z;
         const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        return {
-          x: dx * Math.cos(heading) - dz * Math.sin(heading),
-          y: -dx * Math.sin(heading) - dz * Math.cos(heading),
-          action: false,
-        };
+        const bx = dx * Math.cos(heading) - dz * Math.sin(heading), by = -dx * Math.sin(heading) - dz * Math.cos(heading);
+        // target behind: turn around while rolling forward (pulling down would reverse)
+        return by < 0 ? { x: bx < 0 ? -1 : 1, y: .2, action: false } : { x: bx, y: by, action: false };
       },
     };
   },
