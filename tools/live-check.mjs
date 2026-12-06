@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 const slug = process.argv[2], url = process.argv[3] || `https://robotman4.github.io/pwa-games/games/${slug}/`;
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const p = await b.newPage({ viewport: { width: 1024, height: 768 } });
+const p = await b.newPage({ viewport: process.env.PORTRAIT ? { width: 768, height: 1024 } : { width: 1024, height: 768 } });
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('response', r => r.status() >= 400 && errs.push(r.status() + ' ' + r.url()));
 await p.goto(url); await p.waitForFunction(() => window.__game || window.ready, null, { timeout: 20000 }); await p.waitForTimeout(1500);
 await p.screenshot({ path: `/tmp/live-${slug}.png` });

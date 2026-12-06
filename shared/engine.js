@@ -90,7 +90,14 @@ export function startGame(cfg) {
   document.body.appendChild(renderer.domElement);
   const camera = new THREE.PerspectiveCamera(55, 1, .1, 1000);
   let scene = new THREE.Scene();
-  const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  // Portrait (iPad held upright): widen the vertical FOV so the horizontal view matches a 4:3 landscape screen.
+  const BASE_FOV = 55, BASE_ASPECT = 4 / 3;
+  const resize = () => {
+    renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight;
+    camera.fov = camera.aspect >= BASE_ASPECT ? BASE_FOV
+      : Math.min(90, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * BASE_ASPECT / camera.aspect)));
+    camera.updateProjectionMatrix();
+  };
   addEventListener('resize', resize); resize();
 
   // touch joystick (left/anywhere) + action button (right)
