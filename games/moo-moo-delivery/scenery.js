@@ -2,7 +2,7 @@
 // pebbles, buttercup flowers, the red dairy barn with silos, picture-style cows,
 // the golden destination pin and the road chevrons.
 import { THREE } from '../../shared/engine.js';
-import { BOX, SPH, SPH_LO, SPH_TINY, DOME, CYL, CONE, CONE12, TOR, ARC, RBOX, mat, M4, mergeMesh, blob, makeItem } from './art.js';
+import { BOX, SPH, SPH_LO, SPH_TINY, DOME, CYL, CONE, CONE12, TOR, ARC, RBOX, mat, M4, mergeMesh, blob, makeItem, VCMAT } from './art.js';
 
 // ----- rolling hills + ponds: merged into ONE mesh -----
 export function makeHills(scene) {
@@ -76,28 +76,94 @@ export function makeTrees(scene, treePos, rnd) {
   }
 }
 
-// ----- wooden rail fences along the road: posts IM + rails IM -----
-export function makeFences(scene, road, narrow) {
-  const dum = new THREE.Object3D(), fencePos = [], rails = [];
-  for (let i = 0; i < road.length - 1; i++) {
-    const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
-    (narrow ? [3.0, -3.0] : [3.4]).forEach(s => {
-      const nx = -dz / len * s, nz = dx / len * s;
-      const n = Math.floor(len / (narrow ? 2 : 3));
-      for (let k = 0; k <= n; k++) fencePos.push([x1 + dx * (k / n) + nx, z1 + dz * (k / n) + nz]);
-      [.5, .88].forEach(h => rails.push([(x1 + x2) / 2 + nx, h, (z1 + z2) / 2 + nz, a, len]));
-    });
+// ----- smooth winding dirt road: ONE continuous ribbon mesh per road -----
+// A CatmullRomCurve3 through the road points, sampled ~8× per unit; each sample
+// gives 2 vertices (left/right along the XZ curve normal). All ribbons (soft light
+// edge, main dirt, two darker wheel ruts) are merged into one vertex-colored mesh.
+const ROAD_W = 5.5;
+function ribbonParts(curve, width, y, color, offset = 0) {
+  const n = Math.max(2, Math.round(curve.getLength() * 8));
+  const pts = curve.getSpacedPoints(n);
+  const pos = [], col = [], idx = [];
+  const c = new THREE.Color(color), half = width / 2;
+  for (let i = 0; i <= n; i++) {
+    const p = pts[i], r = pts[Math.max(0, i - 1)], q = pts[Math.min(n, i + 1)];
+    let tx = q.x - r.x, tz = q.z - r.z;
+    const l = Math.hypot(tx, tz) || 1;
+    const nx = -tz / l, nz = tx / l;
+    pos.push(p.x + nx * (offset + half), y, p.z + nz * (offset + half));
+    pos.push(p.x + nx * (offset - half), y, p.z + nz * (offset - half));
+    col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    if (i < n) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } // CCW seen from above → normal up
   }
+  return { pos, col, idx };
+}
+function mergeRibbons(parts) {
+  let vc = 0, ic = 0;
+  parts.forEach(p => { vc += p.pos.length / 3; ic += p.idx.length; });
+  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), col = new Float32Array(vc * 3), idx = new Uint16Array(ic);
+  let vo = 0, io = 0;
+  for (const p of parts) {
+    pos.set(p.pos, vo * 3); col.set(p.col, vo * 3); idx.set(p.idx, io);
+    for (let i = 0; i < p.pos.length / 3; i++) nor[(vo + i) * 3 + 1] = 1; // flat, facing up
+    vo += p.pos.length / 3; io += p.idx.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return new THREE.Mesh(g, VCMAT);
+}
+export function roadCurve(points) {
+  return new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+}
+export function makeRoad(scene, curve, width = ROAD_W) {
+  const m = mergeRibbons([
+    ribbonParts(curve, width + .3, .015, 0xd7b08a),        // soft lighter edge blending into the grass
+    ribbonParts(curve, width, .02, 0xc08a5a),              // the dirt road itself, flush with the grass
+    ribbonParts(curve, .35, .025, 0xa8744a, .6),           // darker wheel rut (left)
+    ribbonParts(curve, .35, .025, 0xa8744a, -.6),          // darker wheel rut (right)
+  ]);
+  scene.add(m);
+  return m;
+}
+
+// ----- wooden rail fences beside the road: posts IM + rails IM, sampled along the curve -----
+// Posts sit at width/2 + 1 from the centerline (never on the road); rails connect consecutive posts.
+export function makeFences(scene, curve, narrow) {
+  const dum = new THREE.Object3D();
+  const off = ROAD_W / 2 + 1;
+  const n = Math.max(2, Math.round(curve.getLength() / 2.5));
+  const pts = curve.getSpacedPoints(n);
+  const dense = curve.getSpacedPoints(Math.ceil(curve.getLength())); // safety: keep posts off the road
+  const onCurve = (x, z) => dense.some(p => Math.hypot(x - p.x, z - p.z) < ROAD_W / 2 + .4);
+  const fencePos = [], rails = [];
+  (narrow ? [1, -1] : [1]).forEach(s => {
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const p = pts[i], r = pts[Math.max(0, i - 1)], q = pts[Math.min(n, i + 1)];
+      let tx = q.x - r.x, tz = q.z - r.z;
+      const l = Math.hypot(tx, tz) || 1;
+      const px = p.x - tz / l * s * off, pz = p.z + tx / l * s * off;
+      if (onCurve(px, pz)) { prev = null; continue; } // pinch at a sharp corner: skip rather than cross the road
+      fencePos.push([px, pz]);
+      if (prev) rails.push([(prev[0] + px) / 2, (prev[1] + pz) / 2, Math.atan2(px - prev[0], pz - prev[1]), Math.hypot(px - prev[0], pz - prev[1])]);
+      prev = [px, pz];
+    }
+  });
   const postIM = new THREE.InstancedMesh(BOX, mat(0x9a6a3e), fencePos.length);
   fencePos.forEach(([px, pz], i) => {
     dum.rotation.set(0, 0, 0); dum.position.set(px, .55, pz); dum.scale.set(.16, 1.1, .16); dum.updateMatrix();
     postIM.setMatrixAt(i, dum.matrix);
   });
-  const railIM = new THREE.InstancedMesh(BOX, mat(0xa8784a), rails.length);
-  rails.forEach(([px, py, pz, a, len], i) => {
-    dum.rotation.set(0, a, 0); dum.position.set(px, py, pz); dum.scale.set(.09, .13, len); dum.updateMatrix();
-    railIM.setMatrixAt(i, dum.matrix);
+  const railIM = new THREE.InstancedMesh(BOX, mat(0xa8784a), rails.length * 2);
+  let ri = 0;
+  rails.forEach(([px, pz, a, len]) => {
+    [.5, .88].forEach(h => {
+      dum.rotation.set(0, a, 0); dum.position.set(px, h, pz); dum.scale.set(.09, .13, len); dum.updateMatrix();
+      railIM.setMatrixAt(ri++, dum.matrix);
+    });
   });
   scene.add(postIM, railIM);
 }
@@ -215,17 +281,11 @@ export function findDirtShortcut(road) {
   return [A, [(A[0] + C[0]) / 2 * .72 + B[0] * .28, (A[1] + C[1]) / 2 * .72 + B[1] * .28], C];
 }
 
-// ----- bumpy dirt shortcut path itself -----
+// ----- bumpy dirt shortcut path itself: one smooth ribbon joining the main road -----
 export function makeDirtPath(scene, pts) {
   const dum = new THREE.Object3D();
-  const im = new THREE.InstancedMesh(BOX, mat(0xa8763e), pts.length - 1);
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
-    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
-    dum.position.set((x1 + x2) / 2, .07, (z1 + z2) / 2); dum.rotation.set(0, a, 0);
-    dum.scale.set(3.4, .14, len + 3.4); dum.updateMatrix(); im.setMatrixAt(i, dum.matrix);
-  }
-  scene.add(im);
+  const curve = roadCurve(pts);
+  scene.add(mergeRibbons([ribbonParts(curve, 3.4, .02, 0xa8763e)]));
   // little bumps & ruts so it reads as "rough"
   const bumps = [];
   for (let i = 0; i < pts.length - 1; i++) {

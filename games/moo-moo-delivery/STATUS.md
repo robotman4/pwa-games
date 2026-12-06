@@ -1,5 +1,5 @@
 # moo-moo-delivery — status
-phase: develop
+phase: published (polish from feedback)
 iteration: 1
 ## Done checklist
 - [x] Test PASS, no console errors
@@ -17,5 +17,16 @@ iteration: 1
 ## Log (task 006)
 Camera pulled back/up (13 behind, 6.5 up, look 8 ahead) — truck now ~1/6 of screen height, lower-middle like the reference. Fixed the "white tires": wheel meshes were created without a material, so the default white basic material ignored the vertex colors — now VCMAT, dark 0x2b2b2b tires + cream hubcaps. Dust puffs smaller (.15→.5), only while moving, spawn further behind the wheels. Clouds pure white + emissive .3. Road: lighter middle strip + darker wheel ruts + edge pebbles. Big yellow buttercup clusters along the road edge near the start (1 InstancedMesh). Truck rolls toward the outside of turns (max .08 rad) and bobs when leaving the road or getting bumped. Perf: engine's clearScene() disposes all materials on every level load, forcing ~1 s shader-variant recompiles per level on software renderers (shared/engine.js bug — should keep shared materials alive); game-side fix: shadow-casting light off + soft painted blob shadows under truck/cows/sheep. Test PASS, 139 draw calls max.
 
+## Log (task 008)
+Road rebuilt as ONE continuous ribbon mesh per road (scenery.js): CatmullRomCurve3 (centripetal) through the road points, ~8 samples/unit, 2 vertices per sample along the XZ curve normal. Merged vertex-colored BufferGeometry: soft lighter edge (width +.3, 0xd7b08a, y .015) + main dirt (5.5 wide, 0xc08a5a, y .02, flush with grass) + two darker wheel ruts (±.6, width .35, 0xa8744a, y .025) — 1 draw call, no planks, seams, or corner discs (all old box segments + discs removed). Dirt shortcut is now its own smooth ribbon joining at road points. Fences rewritten to follow the curve: posts at width/2+1 offset (both sides when narrow), rails between consecutive posts, posts skipped when a corner pinch would put them on the road — no more fences crossing the road. onRoad() now measures distance to the sampled curve (threshold 3). 110 draw calls (was ~150). Test PASS.
+
 ## Log (task 007)
 Finesse "Don't spill the milk!": every crate on the truck has a slosh value — off-road driving, dirt shortcuts, mud, bumps, hard braking at speed and sharp turns at speed add slosh; smooth road driving calms it. Crates wobble/rotate with slosh, the silver milk cans sway, and white milk drops splash out of the bed above .55. Delivery quality from the crate's slosh: <.4 PERFECT (golden expanding sparkle ring + 3-note jingle + gold burst), >.7 wobbly (family still smiles, milk puddle splat, soft pop), else normal. Stars via api.setStars after each delivery: 3 = ≥70% perfect & ≤1 bump, 2 = ≥40% perfect, else 1. Levels 3+: findDirtShortcut() cuts the sharpest road corner with a bumpy dirt path (route decision: rough = slosh, smooth = calm); golden apples on side paths (level 2+) calm all crates instantly (sparkle + crunch melody). Cute families: new family.js — makeChibi parent + .7 kid per house (no hats, varied skin/shirt/pants/hair), lookAt the truck <14, wave when <9, cheer() on delivery, hidden beyond 24 units (draw-call budget). Visual fixes: clouds = two merged MeshBasicMaterial meshes (pure white top, 0xe8f0fa underside layer); buttercups rebuilt as tiny 5-petal flowers (orange center + green stem, ~.25 across, one IM each for petals/centers/stems); order bubbles = white rounded RBOX panel + pale blue inner card + bigger icons, hidden when the order is complete. nearRoad now checks road SEGMENTS so rocks/bales/trees stay off the road. autoplay drives along road points (perfect deliveries) with a straight-over fallback for houses far past the road end. Split level data into levels.js (game.js back to ~710 lines). Test PASS, max 150 draw calls.
+
+## Publish gate (Claude, 2026-12-06)
+- Skill/finesse: drive smoothly — bumps, off-road, sharp turns slosh the milk; gentle driving = PERFECT delivery.
+- Reward: golden sparkle ring, chibi family cheers with hearts, jingle; stars from perfect-delivery ratio.
+- Decision: bumpy shortcut vs smooth long road; golden apples on side paths calm the milk.
+- New per level: more houses → sheep → mud → bridges/streams → duck crossing → narrow fenced lanes → evening finale.
+- Cute: chibi families (shared toys), smiling cows, cream milk truck with cow logo, honk-to-moo, golden chicken egg.
+- Look: golden-hour hills, smooth winding road, fences, buttercups — close to ref. Verdict: publish, keep polishing from feedback.

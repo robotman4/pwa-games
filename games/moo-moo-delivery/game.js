@@ -3,7 +3,7 @@ import { BOX, SPH, SPH_TINY, CYL, CONE, CONE12, TOR, RBOX, mat, put, mergeMesh, 
 import { makeTruck } from './truck.js';
 import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
-  makeBarn, makeCow, makePin, makeChevrons, roadPath } from './scenery.js';
+  makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad } from './scenery.js';
 import { levels } from './levels.js';
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾' };
@@ -40,30 +40,12 @@ startGame({
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(0x86cc57));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-    // ----- warm reddish-brown dirt road with two darker wheel ruts -----
+    // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
     const road = level.road;
     const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
-    const dum = new THREE.Object3D(), nSeg = road.length - 1;
-    const roadIM = new THREE.InstancedMesh(BOX, mat(0xc08a5a), nSeg);
-    const midIM = new THREE.InstancedMesh(BOX, mat(0xd19a66), nSeg); // slightly lighter middle
-    const rutIM = new THREE.InstancedMesh(BOX, mat(0xaa7a4e), nSeg * 2);
-    const discIM = new THREE.InstancedMesh(CYL, mat(0xc08a5a), road.length);
-    for (let i = 0; i < nSeg; i++) {
-      const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
-      dum.position.set((x1 + x2) / 2, .05, (z1 + z2) / 2); dum.rotation.set(0, a, 0);
-      dum.scale.set(5.5, .1, len + 5.5); dum.updateMatrix(); roadIM.setMatrixAt(i, dum.matrix);
-      dum.position.y = .108; dum.scale.set(3.4, .03, len); dum.updateMatrix(); midIM.setMatrixAt(i, dum.matrix); // lighter worn middle
-      [-1.25, 1.25].forEach((s, k) => { // wheel ruts: darker strips on top of the middle
-        dum.position.set((x1 + x2) / 2 - dz / len * s, .125, (z1 + z2) / 2 + dx / len * s);
-        dum.scale.set(.7, .03, len); dum.updateMatrix(); rutIM.setMatrixAt(i * 2 + k, dum.matrix);
-      });
-    }
-    road.forEach(([x, z], i) => { // round discs at every road point so bends have no box seams
-      dum.rotation.set(0, 0, 0);
-      dum.position.set(x, .05, z); dum.scale.set(2.75, .1, 2.75); dum.updateMatrix(); discIM.setMatrixAt(i, dum.matrix);
-    });
-    scene.add(roadIM, midIM, rutIM, discIM);
+    const dum = new THREE.Object3D();
+    const curve = roadCurve(road);
+    makeRoad(scene, curve);
 
     // ----- rolling hills, ponds, clouds -----
     makeHills(scene);
@@ -154,8 +136,8 @@ startGame({
       return { type: t, mesh: c, row, slosh: 0, ph: Math.random() * 6.28, by: c.position.y };
     });
 
-    // ----- wooden rail fences along the road -----
-    makeFences(scene, road, level.narrow);
+    // ----- wooden rail fences beside the road (posts + rails follow the curve, never on the road) -----
+    makeFences(scene, curve, level.narrow);
 
     // ----- cauliflower trees & hay bales -----
     const nearRoad = (x, z) => {
@@ -328,16 +310,9 @@ startGame({
       api.camera.lookAt(truck.position.x + fx * 8, 1, truck.position.z + fz * 8);
     }
 
-    // how much of a point is on road? (returns true near any road segment)
-    const onRoad = (x, z) => {
-      for (let i = 0; i < road.length - 1; i++) {
-        const [x1, z1] = road[i], [x2, z2] = road[i + 1];
-        const dx = x2 - x1, dz = z2 - z1;
-        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
-        if (Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < 2.6) return true;
-      }
-      return false;
-    };
+    // how much of a point is on road? distance to the actual (smooth) road curve
+    const curvePts = curve.getSpacedPoints(Math.ceil(curve.getLength()));
+    const onRoad = (x, z) => curvePts.some(p => Math.hypot(x - p.x, z - p.z) < 3);
     const inPuddle = (x, z) => puddles.some(p => Math.hypot(x - p.x, z - p.z) < p.r);
     const inMud = (x, z) => (level.mud || []).some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr);
 
