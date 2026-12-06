@@ -4,32 +4,33 @@ import { makeTruck } from './truck.js';
 import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
   makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad } from './scenery.js';
+import { makeSeason, makePines } from './seasons.js';
 import { levels } from './levels.js';
 import { startMusic } from '../../shared/music.js';
 import { makeSkyEvent, makeSecretStar, makeGoldenTrail, makePartyHat, RAINBOW, GOLD } from './surprise.js';
 
 let music = null; // the one background-music instance (module-level, stopped in build())
 
-const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾' };
-const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a };
+const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾', apple: '🍎', pumpkin: '🎃', cocoa: '☕', present: '🎁' };
+const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a, apple: 0xf4d8a8, pumpkin: 0xf8c880, cocoa: 0xf0e0d0, present: 0xffd0dd };
 
 startGame({
   id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚚', action: '📯', levels,
   build(api, level, index) {
     if (music) { music.stop(); music = null; } // only ONE music instance alive
     const { scene } = api;
-    scene.background = new THREE.Color(level.evening ? 0xff9950 : 0x9fd3f5);
+    scene.background = new THREE.Color(level.evening ? 0xff9950 : level.winter ? 0xbcd4e8 : 0x9fd3f5);
     // warm golden-hour light: low sun + blue sky / grass-green bounce
     scene.traverse(o => {
       if (o.isDirectionalLight) {
-        o.color.set(level.evening ? 0xffa050 : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
+        o.color.set(level.evening ? 0xffa050 : level.winter ? 0xeef2ff : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
         o.position.set(30, level.evening ? 9 : 14, 22);
         // NOTE: real shadow maps are off — the engine disposes all materials on every level
         // load, which forces the software renderer to recompile the shadow shader variants
         // (~1 s freeze per level on slow GPUs). We paint soft blob shadows instead.
         o.castShadow = false;
       } else if (o.isHemisphereLight) {
-        o.color.set(level.evening ? 0xffc890 : 0xbfe3ff); o.groundColor.set(0x9bc46a); o.intensity = 1.5;
+        o.color.set(level.evening ? 0xffc890 : level.winter ? 0xdfe9ff : 0xbfe3ff); o.groundColor.set(level.winter ? 0xdfe8f2 : 0x9bc46a); o.intensity = 1.5;
       }
     });
     // soft painted blob shadow (one shared geometry + material, very cheap)
@@ -42,7 +43,7 @@ startGame({
     };
 
     // ----- ground -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(0x86cc57));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(level.winter ? 0xeef3fa : 0x86cc57));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
     // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
@@ -50,10 +51,10 @@ startGame({
     const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
     const dum = new THREE.Object3D();
     const curve = roadCurve(road);
-    makeRoad(scene, curve);
+    makeRoad(scene, curve, undefined, level.winter);
 
     // ----- rolling hills, ponds, clouds -----
-    makeHills(scene);
+    makeHills(scene, level.winter);
     makeClouds(scene);
 
     // ----- streams + bridges -----
@@ -87,10 +88,10 @@ startGame({
       const c = HOUSE_COLORS[i % HOUSE_COLORS.length];
       blob(inner, true,
         [BOX, c, 0, 1.5, 0, 5, 3, 4],
-        [CONE, 0xbb4433, 0, 4.2, 0, 4.4, 2.4, 3.6, 0, Math.PI / 4, 0], // roof
+        [CONE, level.winter ? 0xf4f8ff : 0xbb4433, 0, 4.2, 0, 4.4, 2.4, 3.6, 0, Math.PI / 4, 0], // roof (snowy in winter)
         [BOX, 0x775533, 0, 1, 2.05, 1.4, 2, .2], // door
         [BOX, 0x996644, 1.5, 4.3, -.9, .7, 1.8, .7]); // chimney
-      if (level.evening) { // glowing windows in the evening level: one merged mesh
+      if (level.evening || level.winter) { // glowing windows (evening & winter): one merged mesh
         const wg = mergeMesh([[-1.5, 1.8], [1.5, 1.8]].map(([wx, wy]) => ({ geo: BOX, color: 0xffdd66, mat: M4(wx, wy, 2.02, 1.1, .9, .12) })));
         wg.material = GLOW; inner.add(wg);
       }
@@ -160,18 +161,23 @@ startGame({
       if (nearRoad(x, z)) continue;
       treePos.push([x, z]);
     }
-    makeTrees(scene, treePos, rnd);
-    for (let i = 0; i < 8; i++) {
-      const x = (rnd() - .5) * 70, z = -rnd() * 70;
-      if (nearRoad(x, z)) continue;
-      balePos.push([x, z, rnd() * 3]);
+    if (level.winter) makePines(scene, treePos, rnd);
+    else makeTrees(scene, treePos, rnd, level.season === 'autumn' ? [0xe87820, 0xd4431f, 0xe8b820] : null);
+    if (!level.winter) { // golden hay bales (they'd vanish in the snow)
+      for (let i = 0; i < 8; i++) {
+        const x = (rnd() - .5) * 70, z = -rnd() * 70;
+        if (nearRoad(x, z)) continue;
+        balePos.push([x, z, rnd() * 3]);
+      }
+      const baleIM = new THREE.InstancedMesh(CYL, mat(0xe0c060), balePos.length);
+      balePos.forEach(([x, z, r], i) => {
+        dum.position.set(x, .8, z); dum.rotation.set(Math.PI / 2, 0, r); dum.scale.set(.8, 1.2, .8); dum.updateMatrix();
+        baleIM.setMatrixAt(i, dum.matrix);
+      });
+      scene.add(baleIM);
     }
-    const baleIM = new THREE.InstancedMesh(CYL, mat(0xe0c060), balePos.length);
-    balePos.forEach(([x, z, r], i) => {
-      dum.position.set(x, .8, z); dum.rotation.set(Math.PI / 2, 0, r); dum.scale.set(.8, 1.2, .8); dum.updateMatrix();
-      baleIM.setMatrixAt(i, dum.matrix);
-    });
-    scene.add(baleIM);
+    // seasonal decor: autumn leaves/pumpkins/leaf piles, or winter snow/ice/snowman
+    const season = makeSeason(scene, level, road, rnd);
 
     // ----- rocks, pebbles, puddles -----
     makeRocks(scene, rnd, nearRoad);
@@ -295,7 +301,7 @@ startGame({
     }
 
     // ----- yellow buttercup flowers: field clusters + roadside clusters near the start -----
-    makeFlowers(scene, rnd, nearRoad, road);
+    if (!level.winter) makeFlowers(scene, rnd, nearRoad, road);
 
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
@@ -307,7 +313,7 @@ startGame({
     const nextHouse = () => houses.find(h => !h.done);
     let hud = '';
     let roll = 0, prevHeading = heading, bumpT = 0, wasOnRoad = true, prevHits = 0;
-    let prevSpeed = 0, delivTotal = 0, delivPerfect = 0;
+    let prevSpeed = 0, delivTotal = 0, delivPerfect = 0, finaleT = 0; // finaleT: winter fireworks before the win screen
     const milkDrops = []; // white drops flying out of the bed when slosh is high
     const MILK_MAT = mat(0xffffff);
     const rings = []; // golden sparkle rings on perfect deliveries
@@ -343,6 +349,7 @@ startGame({
     const onRoad = (x, z) => curvePts.some(p => Math.hypot(x - p.x, z - p.z) < 3);
     const inPuddle = (x, z) => puddles.some(p => Math.hypot(x - p.x, z - p.z) < p.r);
     const inMud = (x, z) => (level.mud || []).some(([mx, mz, mr]) => Math.hypot(x - mx, z - mz) < mr);
+    const inIce = (x, z) => (level.ice || []).some(([ix, iz, ir]) => Math.hypot(x - ix, z - iz) < ir);
 
     // delivery: hop the crate in an arc to the house bubble; quality depends on its slosh
     function deliver(house) {
@@ -384,8 +391,14 @@ startGame({
       hud = remaining.map(c => EMOJI[c.type]).join('');
       api.setHud(hud);
       if (!remaining.length) {
-        if (music) [0, 1, 2].forEach(i => setTimeout(() => music && music.note(.9), i * 170)); // three-note victory phrase
-        api.win();
+        if (level.finale && finaleT <= 0) { // winter finale: fireworks over the farm, everyone waves, then stars
+          finaleT = 2.6; fwT = 0;
+          houses.forEach(h => h.family.cheer());
+          api.melody([523, 659, 784, 1047], .15);
+        } else {
+          if (music) [0, 1, 2].forEach(i => setTimeout(() => music && music.note(.9), i * 170)); // three-note victory phrase
+          api.win();
+        }
       }
     }
 
@@ -401,7 +414,7 @@ startGame({
     const flap = () => api.melody([900, 1200], .05, 'square');
     api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
     api.onTap((ray) => { // tap: the truck dances, the secret star sparkles, cows moo & spin, sheep hop
-      if (!music && api.audio) music = startMusic(api.audio, { mood: level.evening ? 'cozy' : 'happy' });
+      if (!music && api.audio) music = startMusic(api.audio, { mood: level.evening || level.winter ? 'cozy' : 'happy' });
       if (secret && !secret.found && ray.intersectObject(secret.mesh, true).length) { findSecret(); return; }
       if (ray.intersectObject(truck, true).length) { // the main character does a little dance + giggle
         dance = 1.2;
@@ -437,7 +450,7 @@ startGame({
         api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
         // background music starts on the first tap/key (input) once audio is unlocked
         if (!music && api.audio && (Math.hypot(input.x, input.y) > .05 || input.actionPressed))
-          music = startMusic(api.audio, { mood: level.evening ? 'cozy' : 'happy' });
+          music = startMusic(api.audio, { mood: level.evening || level.winter ? 'cozy' : 'happy' });
         // --- driving: joystick is camera-relative (up = drive straight ahead) ---
         const mag = Math.hypot(input.x, input.y);
         if (mag > .05) {
@@ -447,8 +460,11 @@ startGame({
           const target = Math.atan2(-wx, -wz);
           let d = target - heading;
           while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-          heading += Math.max(-5 * dt, Math.min(5 * dt, d));
+          const icy = inIce(truck.position.x, truck.position.z);
+          const turn = icy ? 1.7 : 5; // on ice the truck keeps gliding & turns slowly — gentle slide
+          heading += Math.max(-turn * dt, Math.min(turn * dt, d));
           let maxSpeed = 9.5;
+          if (icy) { maxSpeed *= .96; if (Math.random() < dt * 6) api.burst(truck.position.clone().setY(.3), 0xdff2ff, 3); }
           if (!onRoad(truck.position.x, truck.position.z) && !onDirt(truck.position.x, truck.position.z)) maxSpeed *= .62;
           if (inPuddle(truck.position.x, truck.position.z)) { maxSpeed *= .7; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x8a6a40, 4); }
           if (inMud(truck.position.x, truck.position.z)) { maxSpeed *= .45; if (Math.random() < dt * 8) api.burst(truck.position.clone().setY(.3), 0x6a4526, 4); }
@@ -475,6 +491,7 @@ startGame({
         if (!nowOn && !onDirtNow) sloshAdd += dt * .3;             // driving off the road
         if (onDirtNow) sloshAdd += dt * .55;                       // bumpy dirt shortcut
         if (inMud(truck.position.x, truck.position.z)) sloshAdd += dt * .4;
+        if (inIce(truck.position.x, truck.position.z)) sloshAdd += dt * .45;   // sliding on ice sloshes the milk
         if (prevSpeed > 6.5 && decel > 5) sloshAdd += dt * 1.1;    // hard braking at full speed
         if (yawRate > 1.1 && speed > 6.5) sloshAdd += dt * .9;     // sharp turn at full speed
         const calm = sloshAdd === 0 && nowOn ? dt * .45 : 0;       // smooth road slowly calms
@@ -511,6 +528,18 @@ startGame({
 
         // mud bubbles pulse
         mudBubbles.forEach(b => { b.m.scale.y = b.r * (1 + Math.sin(api.time * 3 + b.ph) * .5); });
+        if (season) season.update(dt, api, truck); // autumn leaves & piles / winter snowfall & snowman
+
+        // winter finale: fireworks while the farm family waves goodbye
+        if (finaleT > 0) {
+          finaleT -= dt; fwT -= dt;
+          if (fwT <= 0) {
+            fwT = .3;
+            api.burst(new THREE.Vector3(truck.position.x + (Math.random() - .5) * 30, 11 + Math.random() * 7, truck.position.z - Math.random() * 20), RAINBOW, 30);
+            if (Math.random() < .6) api.sfx('pop');
+          }
+          if (finaleT <= 0) api.win();
+        }
 
         // milk drops fly out of the bed & fall
         for (let i = milkDrops.length - 1; i >= 0; i--) {
@@ -698,6 +727,7 @@ startGame({
           api.burst(truck.position.clone().setY(2.5), 0xffee66, 8);
           cows.forEach(c => { if (truck.position.distanceTo(c.mesh.position) < 7) { c.jump = 1; if (mooCd <= 0) { moo(); mooCd = .8; } } });
           sheep.forEach(s => { if (truck.position.distanceTo(s.mesh.position) < 7) s.hop = .8; });
+          if (season && season.onHonk) season.onHonk(truck, api); // the snowman waves back
         }
 
         // ----- surprise moments -----

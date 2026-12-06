@@ -116,4 +116,34 @@ export const levels = [
     bridges: [[-10, -57]],
     ducks: [[[-5, -8], [5, -8]], [[-15, -63], [-5, -63]]],
   },
+  {
+    // 11 — autumn harvest: orange trees, falling leaves, pumpkins & leaf piles
+    par: 120, dairy: [0, 0], season: 'autumn',
+    road: [[0, 0], [0, -12], [10, -20], [10, -34], [2, -42], [-6, -52], [-6, -64], [4, -72], [14, -74]],
+    houses: [
+      { pos: [15, -22], orders: ['apple'] },
+      { pos: [-2, -48], orders: ['pumpkin'] },
+      { pos: [-12, -56], orders: ['apple'] },
+      { pos: [1, -68], orders: ['pumpkin'] },
+      { pos: [18, -80], orders: ['apple'] },
+      { pos: [20, -66], orders: ['pumpkin'] },
+    ],
+    sheep: [[5, -26], [-2, -46], [2, -58]],
+  },
+  {
+    // 12 — snowy winter finale: snowfall, pines, icy patches, the snowman, cocoa & presents
+    par: 120, dairy: [0, 0], winter: true, finale: true,
+    road: [[0, 0], [0, -12], [8, -18], [8, -32], [0, -40], [-8, -48], [-8, -62], [0, -70], [10, -78], [22, -78]],
+    houses: [
+      { pos: [13, -20], orders: ['cocoa'] },
+      { pos: [-3, -34], orders: ['present'] },
+      { pos: [-14, -52], orders: ['cocoa'] },
+      { pos: [-2, -66], orders: ['present'] },
+      { pos: [14, -84], orders: ['cocoa'] },
+      { pos: [28, -72], orders: ['present'] },
+    ],
+    ice: [[8, -25, 3], [-8, -55, 3]],
+    snowman: [3, -44],
+    sheep: [[3, -24], [-4, -44], [4, -66]],
+  },
 ];

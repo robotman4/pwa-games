@@ -78,9 +78,30 @@ export function itemParts(type) { // local parts [geo, color, x, y, z, sx, sy, s
     [CYL, 0xc08a4a, 0, .16, 0, .5, .32, .5],
     ...[[-.2, .12], [.2, .12], [0, -.22], [0, .25]].map(([x, z]) => [SPH, 0xfff6e6, x, .38, z, .16, .2, .16]),
   ];
-  return [
+  if (type === 'hay') return [
     [BOX, 0xe8c34a, 0, .4, 0, .95, .75, .6],
     [BOX, 0xc79a2e, 0, .4, 0, .99, .1, .64],
+  ];
+  if (type === 'apple') return [
+    [SPH, 0xdd3322, 0, .4, 0, .34, .32, .34],
+    [CYL, 0x6b4a2e, 0, .76, 0, .03, .16, .03],
+    [SPH, 0x44aa33, .11, .8, 0, .1, .035, .06],
+  ];
+  if (type === 'pumpkin') return [
+    [SPH, 0xf07818, 0, .4, 0, .42, .36, .42],
+    [CYL, 0x4a7a2e, 0, .76, 0, .05, .2, .05],
+  ];
+  if (type === 'cocoa') return [
+    [CYL, 0x8a4a2a, 0, .35, 0, .3, .62, .3],
+    [TOR, 0x8a4a2a, .36, .38, 0, .13, .13, .13],
+    [CYL, 0xfff2e0, 0, .68, 0, .26, .06, .26], // creamy top
+    [SPH, 0xffffff, .08, .72, .05, .07], [SPH, 0xffffff, -.09, .72, -.05, .06], // marshmallows
+  ];
+  return [ // present
+    [BOX, 0xff5577, 0, .35, 0, .7, .62, .7],
+    [BOX, 0xffdd33, 0, .35, 0, .74, .66, .14], // ribbon
+    [BOX, 0xffdd33, 0, .35, 0, .14, .66, .74],
+    [SPH, 0xffdd33, 0, .74, 0, .12], // bow
   ];
 }
 export function makeItem(type) { // one merged mesh per item

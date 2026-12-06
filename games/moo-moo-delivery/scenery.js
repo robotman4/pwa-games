@@ -5,8 +5,9 @@ import { THREE } from '../../shared/engine.js';
 import { BOX, SPH, SPH_LO, SPH_TINY, DOME, CYL, CONE, CONE12, TOR, ARC, RBOX, mat, M4, mergeMesh, blob, makeItem, VCMAT } from './art.js';
 
 // ----- rolling hills + ponds: merged into ONE mesh -----
-export function makeHills(scene) {
-  const G = [0x8fcf5a, 0x7cc04e, 0xa6d86b], FAR = [0x84b895, 0x7fae9b, 0x93c2a4];
+export function makeHills(scene, snow) {
+  const G = snow ? [0xeef4fb, 0xe2ecf8, 0xf6faff] : [0x8fcf5a, 0x7cc04e, 0xa6d86b];
+  const FAR = snow ? [0xc9d8ea, 0xc0d0e4, 0xd2dcec] : [0x84b895, 0x7fae9b, 0x93c2a4];
   const parts = [];
   [[-52, -25, 18, 5.5], [46, -35, 16, 4.5], [-46, -75, 20, 6], [50, -80, 18, 5.5], [-28, -115, 22, 6.5],
     [34, -118, 20, 5.5], [-58, 8, 16, 4.5], [54, 12, 17, 5], [-22, 24, 15, 4], [26, -8, 13, 3.5],
@@ -16,7 +17,7 @@ export function makeHills(scene) {
   [[-70, -160, 30, 9], [0, -178, 34, 11], [70, -160, 30, 9], [-110, -120, 26, 8], [110, -120, 26, 8],
     [0, 95, 30, 8], [-85, 85, 26, 7], [90, 78, 26, 7]]
     .forEach(([x, z, r, h], i) => parts.push([SPH_LO, FAR[i % 3], x, 0, z, r, h, r * .7]));
-  [[-19, 11, 4.5, 3.2], [25, -31, 3.5, 2.6]].forEach(([x, z, rx, rz]) => parts.push([SPH_LO, 0x4aa8e8, x, .02, z, rx, .06, rz]));
+  [[-19, 11, 4.5, 3.2], [25, -31, 3.5, 2.6]].forEach(([x, z, rx, rz]) => parts.push([SPH_LO, snow ? 0xbfe0f0 : 0x4aa8e8, x, .02, z, rx, .06, rz]));
   blob(scene, false, ...parts);
 }
 
@@ -38,8 +39,8 @@ export function makeClouds(scene) {
 }
 
 // ----- round cauliflower trees: trunk IM + crown-sphere IM (2 greens) + apple IM -----
-export function makeTrees(scene, treePos, rnd) {
-  const GREENS = [0x3faa44, 0x5ec44e, 0x2f9440];
+export function makeTrees(scene, treePos, rnd, greens) {
+  const G = greens || [0x3faa44, 0x5ec44e, 0x2f9440];
   const trunkIM = new THREE.InstancedMesh(CYL, mat(0x8a6238), treePos.length);
   const crownIM = new THREE.InstancedMesh(SPH, new THREE.MeshStandardMaterial({ roughness: .8 }), treePos.length * 6);
   const apples = [];
@@ -57,7 +58,7 @@ export function makeTrees(scene, treePos, rnd) {
     blobs.forEach(([ox, oy, oz, r], k) => {
       dum.position.set(x + ox, oy, z + oz); dum.scale.setScalar(r); dum.updateMatrix();
       crownIM.setMatrixAt(ci, dum.matrix);
-      crownIM.setColorAt(ci, col.set(GREENS[(i + k) % 3])); ci++;
+      crownIM.setColorAt(ci, col.set(G[(i + k) % G.length])); ci++;
     });
     if (rnd() < .45) for (let k = 0; k < 5; k++) { // red apples on some trees
       const a = rnd() * Math.PI * 2, r = 1 + rnd() * .8;
@@ -118,12 +119,13 @@ function mergeRibbons(parts) {
 export function roadCurve(points) {
   return new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
 }
-export function makeRoad(scene, curve, width = ROAD_W) {
+export function makeRoad(scene, curve, width = ROAD_W, snow = false) {
+  const C = snow ? [0xffffff, 0xe9eef6, 0xcfd9e6, 0xcfd9e6] : [0xd7b08a, 0xc08a5a, 0xa8744a, 0xa8744a];
   const m = mergeRibbons([
-    ribbonParts(curve, width + .3, .015, 0xd7b08a),        // soft lighter edge blending into the grass
-    ribbonParts(curve, width, .02, 0xc08a5a),              // the dirt road itself, flush with the grass
-    ribbonParts(curve, .35, .025, 0xa8744a, .6),           // darker wheel rut (left)
-    ribbonParts(curve, .35, .025, 0xa8744a, -.6),          // darker wheel rut (right)
+    ribbonParts(curve, width + .3, .015, C[0]),            // soft lighter edge blending into the ground
+    ribbonParts(curve, width, .02, C[1]),                  // the road itself, flush with the ground
+    ribbonParts(curve, .35, .025, C[2], .6),               // darker wheel rut (left)
+    ribbonParts(curve, .35, .025, C[3], -.6),              // darker wheel rut (right)
   ]);
   scene.add(m);
   return m;

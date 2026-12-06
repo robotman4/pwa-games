@@ -91,6 +91,7 @@ try {
     };
     report.levels.push(lv);
     check(`level ${i + 1} draw calls < 400 (iPad)`, s1.calls < 400, `calls=${s1.calls} tris=${s1.tris}`);
+    check(`level ${i + 1} triangles < 400k (iPad)`, s1.tris < 400000, `tris=${s1.tris}`);
     check(`level ${i + 1} plays`, lv.timeAdvanced && Number.isFinite(s1.time), JSON.stringify(s1));
     check(`level ${i + 1} win -> result`, lv.resultScreen, s2.screen);
     check(`level ${i + 1} no errors`, lv.newErrors.length === 0, lv.newErrors.join(' | '));

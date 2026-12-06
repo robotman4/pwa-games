@@ -76,6 +76,10 @@ import { startMusic } from '../../shared/music.js';
 ```
 Keep only ONE music instance alive (module-level variable; stop the old one in build()).
 
+## Triangle budget
+< 400k triangles per frame (the test checks it; iPads choke above). Anything instanced many times must be low-poly: spheres 10×8,
+cylinders/cones 6–8 segments, capsules (2, 6). 300 flowers × a 2,000-triangle flower = 600k: too much.
+
 ## Camera rule
 Use a simple lead-follow: `api.follow(focusObj, offset, .07)` where focusObj sits at the player + 30% toward the current goal
 (capped ~2.5 units). Never build accumulating "nudge"/integrator framing — it drifts and pushes the player off screen.
