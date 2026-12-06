@@ -4,3 +4,4 @@ games/*/shots/
 games/*/.report.json
 .loop/
 /*.mjs
+tools/.dbg*
