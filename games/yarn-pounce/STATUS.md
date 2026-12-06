@@ -1,5 +1,5 @@
 # Yarn Pounce — status
-phase: develop
+phase: published (polish from feedback)
 iteration: 1
 ## Done checklist
 - [x] Test PASS, no console errors
@@ -19,3 +19,10 @@ iteration: 1
 - Balls wobble when rolling and shed a fluffy fiber trail; yarn wraps around chair legs when the trail passes.
 - Test PASS; draw calls 174–242 (< 250).
 ## Log
+
+## Publish gate (Claude, 2026-12-06)
+- Skill: PERFECT pounce from 2.5–3.5 units (timing the long jump) — slow-mo, gold ring, ball bounces on the kitten's head.
+- Reward: yarn trails tangle around the room, balls pile up in the basket, happy mrrp; stars from perfect ratio.
+- Decision: which ball first, carry several or deliver; route around the sleeping dog and the robot vacuum.
+- New per level: more balls → dog → bigger room → vacuum → zig-zag balls → balls hiding under the sofa.
+- Cute: shared kitten (big eyes, whiskers, wiggle before pounce), plush cat that winks, pompom to bat. Look: sunny cozy room.

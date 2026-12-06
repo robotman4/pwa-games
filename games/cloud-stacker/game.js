@@ -7,7 +7,35 @@ import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 // (Tetris-style, straight down) to build a staircase; the kid climbs it by itself
 // (max 1 row up per column, can't cross gaps). Fewer pieces = more stars.
 
-import { COLS, H, colX, rowY, CANDY, BRICK_COLORS, SHAPES, ROTS, shapeW, SHAPE_COLOR, levels, PASTELS, PENTA } from './data.js';
+import { COLS, H, colX, rowY, CANDY, BRICK_COLORS, SHAPES, ROTS, shapeW, SHAPE_COLOR, levels, PASTELS } from './data.js';
+import { startMusic } from '../../shared/music.js';
+
+// ---------------- soft audio helpers (it's a zen game: everything quiet, sine only) ----------------
+let music = null;                                            // one shared music instance; stopped on every level rebuild
+const musicMoodFor = i => (i <= 4 || i === 9) ? 'dreamy' : 'calm';   // dreamy 1-5, calm 6-9, dreamy 10
+// one soft sine tone (optionally gliding f0 -> f1). No square/sawtooth — ever.
+function soft(ac, { f0, f1 = 0, t = .08, v = .05, when = 0 }) {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + when;
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, s);
+  if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, s + t);
+  g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(v, s + .012);
+  g.gain.exponentialRampToValueAtTime(.001, s + t + .06);
+  o.connect(g).connect(ac.destination); o.start(s); o.stop(s + t + .1);
+}
+const tock = ac => soft(ac, { f0: 180, t: .06, v: .09 });               // brick lands: soft low "tock"
+const softBoing = ac => soft(ac, { f0: 400, f1: 700, t: .12, v: .08 }); // the kid's tiny hop
+function riseNotes() {   // new height reached: a little two-note rise, in harmony with the music
+  const m = music;
+  if (!m) return;
+  m.note(.9); setTimeout(() => m.note(.9), 170);
+}
+function winArpeggio(ac) {   // soft five-note celebration bell — then the music carries on
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+    soft(ac, { f0: f, t: .35, v: .05, when: i * .14 });
+    soft(ac, { f0: f * 2, t: .18, v: .012, when: i * .14 });   // barely-there shimmer
+  });
+}
 
 
 // ---------------- shared geometry & materials ----------------
@@ -74,9 +102,12 @@ function tree(inst, x, y, z, s = 1) {
 }
 
 // fluffy cloud puff cluster
-function cloudPuffs(inst, x, y, z, s) {
+function cloudPuffs(inst, x, y, z, s, rec = null) {
   const puffs = [[0, 0, 0, 1], [.9, -.1, .2, .72], [-.9, -.12, -.1, .68], [.4, .35, -.3, .55], [-.45, .3, .3, .5], [1.5, -.25, 0, .45], [-1.5, -.2, .1, .42]];
-  for (const [px, py, pz, r] of puffs) inst.add(x + px * s, y + py * s, z + pz * s, r * s);
+  for (const [px, py, pz, r] of puffs) {
+    if (rec) rec.push({ i: inst.add(x + px * s, y + py * s, z + pz * s, r * s), x: x + px * s, y: y + py * s, z: z + pz * s, s: r * s });
+    else inst.add(x + px * s, y + py * s, z + pz * s, r * s);
+  }
 }
 
 // rocky sphere underside for islands
@@ -93,6 +124,7 @@ function rocksUnder(inst, x1, x2, yTop, depth = 1) {
 // ================= main build =================
 function build(api, level, index) {
   const { scene } = api;
+  if (music) { music.stop(); music = null; }   // one music instance at a time
   scene.background = new THREE.Color(level.sunset ? 0xffb06e : 0x8fcfff);
 
   // ---- grid state ----
@@ -121,7 +153,23 @@ function build(api, level, index) {
   };
   // big soft cloud sea below + puffs around
   for (let i = 0; i < 13; i++) cloudPuffs(inst.cloud, -17 + i * 2.8 + Math.random(), -3.5 - Math.random() * 2, -4 - Math.random() * 8, 1.4 + Math.random() * 1.4);
-  for (let i = 0; i < 8; i++) cloudPuffs(inst.cloud, -14 + Math.random() * 28, 2 + Math.random() * 14, -10 - Math.random() * 10, .8 + Math.random() * 1.2);
+  // background clouds drift gently across the sky (animated in driftClouds())
+  const bgPuffs = [], bgClusters = [];
+  for (let i = 0; i < 8; i++) {
+    const before = bgPuffs.length;
+    cloudPuffs(inst.cloud, -14 + Math.random() * 28, 2 + Math.random() * 14, -10 - Math.random() * 10, .8 + Math.random() * 1.2, bgPuffs);
+    bgClusters.push({ x0: bgPuffs[before].x });
+  }
+  const DRIFT_LO = -24, DRIFT_SPAN = 48;
+  function driftClouds(t) {
+    for (let k = 0; k < bgPuffs.length; k++) {
+      const p = bgPuffs[k], cl = bgClusters[Math.floor(k / 7)];
+      const cx = ((cl.x0 - DRIFT_LO + t * .55) % DRIFT_SPAN + DRIFT_SPAN) % DRIFT_SPAN + DRIFT_LO;
+      _p.set(cx + (p.x - cl.x0), p.y, p.z); _s.setScalar(p.s);
+      inst.cloud.mesh.setMatrixAt(k + bgPuffs[0].i, _m.compose(_p, _q.identity(), _s));
+    }
+    inst.cloud.mesh.instanceMatrix.needsUpdate = true;
+  }
   // distant islands for depth
   const farIsland = (c1, c2, r, opts) => {
     const x1 = colX(c1) - .5, x2 = colX(c2) + .5, w = x2 - x1;
@@ -419,9 +467,10 @@ function build(api, level, index) {
     }
     for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
     used++; lastPlaceT = api.time;
-    // juice: pentatonic note (higher the higher it lands), pastel burst
-    const note = PENTA[Math.floor(vp.row / 2) % PENTA.length] * (vp.row > 9 ? 2 : 1);
-    api.melody([note]);
+    // juice: a gentle bell in harmony with the music + a soft low "tock", pastel burst
+    if (!music && api.audio) music = startMusic(api.audio, { mood: musicMoodFor(index) });
+    music.note(.7);
+    tock(api.audio);
     api.burst(new THREE.Vector3(colX(vp.cells[0][0]), rowY(vp.row) + .8, .6), PASTELS, 8);
     updateStars(); planWalk();
     return true;
@@ -500,14 +549,14 @@ function build(api, level, index) {
       if (Math.abs(tx - K.x) < .02) {
         K.x = tx; K.col = K.path.shift();
         const r = standOf(K.col);
-        if (r > K.row) { jump = { t: 0, from: K.row * H, to: r * H }; kid.hop(); puff(5, K.row * H + .05); }
+        if (r > K.row) { jump = { t: 0, from: K.row * H, to: r * H }; kid.hop(); puff(5, K.row * H + .05); softBoing(api.audio); }
         K.row = r;
         K.pause = .35;
         if (K.row > K.best) {
           K.best = K.row; kid.cheer();
           api.burst(new THREE.Vector3(K.x, K.row * H + 1.2, .4), [0xffd23f, 0xfff7c0], 10);
           api.sfx('star'); starPop(K.x, K.row * H + 1.5);
-          api.melody([PENTA[(K.row - 1) % PENTA.length]]);   // rising note = progress
+          riseNotes();   // a little two-note rise, in harmony with the music
         }
         if (!K.path.length) planWalk();
       }
@@ -624,6 +673,37 @@ function build(api, level, index) {
     flag.position.y += .9;
   }
 
+  // ---- birds: rare, quiet gliders with soft chirps ----
+  const bird = new THREE.Group();
+  const bBody = new THREE.Mesh(sphGeo, mat(0x8fa8c8)); bBody.scale.set(.16, .12, .26); bird.add(bBody);
+  const bWingGeo = new THREE.BoxGeometry(.5, .03, .16);
+  const bwm = mat(0xa8c0dd);
+  const bW1 = new THREE.Mesh(bWingGeo, bwm), bW2 = new THREE.Mesh(bWingGeo, bwm);
+  bW1.position.x = -.28; bW2.position.x = .28; bird.add(bW1, bW2);
+  bird.visible = false; scene.add(bird);
+  let birdT = 6 + Math.random() * 10, birdX = 0, birdDir = 1, birdY = 8, chirpT = 0;
+  function birds(dt) {
+    if (!bird.visible) {
+      birdT -= dt;
+      if (birdT < 0) {   // a bird sets off across the sky
+        birdT = 14 + Math.random() * 18;
+        birdDir = Math.random() < .5 ? 1 : -1;
+        birdX = birdDir > 0 ? -21 : 21; birdY = 7 + Math.random() * 6;
+        bird.position.set(birdX, birdY, -7); bird.visible = true; chirpT = .3;
+      }
+    } else {
+      birdX += birdDir * 2.2 * dt;
+      bird.position.x = birdX;
+      bird.position.y = birdY + Math.sin(api.time * 1.4) * .35;
+      bird.scale.x = birdDir;
+      const flap = Math.sin(api.time * 6) * .45;
+      bW1.rotation.z = flap; bW2.rotation.z = -flap;
+      chirpT -= dt;
+      if (chirpT < 0) { chirpT = 2.5 + Math.random() * 2.5; soft(api.audio, { f0: 2300, f1: 3100, t: .07, v: .015 }); }
+      if ((birdDir > 0 && birdX > 22) || (birdDir < 0 && birdX < -22)) bird.visible = false;
+    }
+  }
+
   // ---- wind (level 8): gently nudges the ghost one column ----
   let windT = 6;
   function wind(dt) {
@@ -660,7 +740,7 @@ function build(api, level, index) {
     winFlag.position.set(kid.object.position.x + .4, K.row * H, .15);
     winFlag.scale.setScalar(.01); scene.add(winFlag);
     api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xff5a5f, 0x4f8df5, 0x5cc85c], 24);
-    api.melody([659.25, 783.99, 1046.5]);
+    winArpeggio(api.audio);   // soft five-note bell — the music carries on after it
   }
 
   // ---- fireworks ----
@@ -679,6 +759,8 @@ function build(api, level, index) {
   return {
     update(dt, input) {
       const t = api.time;
+      // calm background music: starts on the first tap of a level (api.audio appears then)
+      if (!music && api.playing && api.audio) music = startMusic(api.audio, { mood: musicMoodFor(index) });
       placing = Math.max(0, placing - dt);
       updateStarPops(dt);
       // brick drop / squash animation
@@ -729,6 +811,8 @@ function build(api, level, index) {
       }
       // extras
       wind(dt);
+      driftClouds(t);
+      birds(dt);
       if (driftCloud) driftCloud.position.x = Math.sin(t * .35) * 3;
       if (windmill) windmill.userData.blades.rotation.z -= dt * 2;
       if (butterfly) {

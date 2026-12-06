@@ -39,10 +39,14 @@ export function buildDecor(scene, std, mesh, solid, rand) {
   });
   shelf.add(shelfBooks);
 
-  // ---------- floor cushions in the sunny front corner ----------
-  mesh(new RoundedBoxGeometry(1.8, .62, 1.8, 3, .26), std(0xf2a0b5, { roughness: .95 }), -3.5, .31, 8);
-  mesh(new RoundedBoxGeometry(1.8, .62, 1.8, 3, .26), std(0xf5c74a, { roughness: .95 }), -1.2, .31, 9.6);
-  solid(-3.5, 8, 1.9, 1.9); solid(-1.2, 9.6, 1.9, 1.9);
+  // ---------- small round floor cushions tucked near the back/side walls (never in front of the camera) ----------
+  const cushGeo = new T.SphereGeometry(.72, 14, 10);
+  for (const [cx, cz, col] of [[-10.8, -11.2, 0xf2a0b5], [.6, -12.4, 0xf5c74a], [12.2, -4.5, 0xf2a0b5]]) {
+    const c = mesh(cushGeo, std(col, { roughness: .95 }), cx, .28, cz);
+    c.scale.y = .42; // squashed disc = little round floor cushion
+    mesh(new T.SphereGeometry(.09, 6, 5), std(0xffffff, { roughness: .9 }), cx, .56, cz); // button tuft
+    solid(cx, cz, 1.3, 1.3);
+  }
 
   // ---------- toy mouse (not solid — the kitten can nudge past it) ----------
   const mouse = new T.Group(); mouse.position.set(4.6, 0, 8.4); mouse.rotation.y = -1.2; scene.add(mouse);

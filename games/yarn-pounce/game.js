@@ -731,6 +731,68 @@ startGame({
       }
     }
 
+    // ---------- camera framing: keep the kitten AND its current goal in the safe screen area ----------
+    // safe area = x 15–75%, y 20–70% of the screen → NDC x [-.7, .5], y [-.4, .6];
+    // the big 🐾 action button sits over the bottom-right 25%×30% and must never hide the goal.
+    // api.follow re-aims at its target every frame, so a plain camera pan would not stick —
+    // instead we nudge the FOLLOW TARGET (a dummy focus point) and let follow chase it.
+    const SAFE = { x0: -.7, x1: .5, y0: -.4, y1: .6 };
+    const _pv = new T.Vector3(), _right = new T.Vector3(), _up = new T.Vector3();
+    const focus = new T.Object3D(); // what the chase camera follows (kitten + screen nudge)
+    const nudge = new T.Vector3(); // world-space offset applied to the kitten for framing
+    const camOffset = new T.Vector3(0, 6.5, 9);
+    let zoom = 1;
+    function currentGoal() {
+      if (won) return null;
+      for (const b of balls) if (b.caught && !b.delivered) return { x: BASKETP.x, z: BASKETP.z };
+      let bd = 1e9, gb = null;
+      for (const b of balls) {
+        if (b.caught || b.delivered) continue;
+        const d = Math.hypot(b.x - pos.x, b.z - pos.z);
+        if (d < bd) { bd = d; gb = b; }
+      }
+      return gb ? { x: gb.x, z: gb.z } : null;
+    }
+    function frameShot() {
+      const cam = api.camera;
+      const goal = currentGoal();
+      const pts = [new T.Vector3(pos.x, .9, pos.z).project(cam)];
+      if (goal) pts.push(new T.Vector3(goal.x, .9, goal.z).project(cam));
+      let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+      for (const p of pts) {
+        if (p.x < minx) minx = p.x; if (p.x > maxx) maxx = p.x;
+        if (p.y < miny) miny = p.y; if (p.y > maxy) maxy = p.y;
+      }
+      // zoom out gently when the pair is wider than the safe box
+      const k = Math.max(1, (maxx - minx) / (SAFE.x1 - SAFE.x0), (maxy - miny) / (SAFE.y1 - SAFE.y0));
+      zoom += (Math.min(Math.max(k, .85), 2.2) - zoom) * .08;
+      camOffset.set(0, 6.5 * zoom, 9 * zoom);
+      // screen-space shift needed to bring the pair's center into the safe box's center
+      const dx = (SAFE.x0 + SAFE.x1) / 2 - (minx + maxx) / 2;
+      const dy = (SAFE.y0 + SAFE.y1) / 2 - (miny + maxy) / 2;
+      const d = cam.position.distanceTo(focus.position) || 11;
+      const halfH = d * Math.tan(cam.fov * Math.PI / 360), halfW = halfH * cam.aspect;
+      _right.set(1, 0, 0).applyQuaternion(cam.quaternion);
+      _up.set(0, 1, 0).applyQuaternion(cam.quaternion);
+      // moving the follow target right/down moves the scene left/up on screen — hence the minus signs
+      _pv.set(0, 0, 0).addScaledVector(_right, -dx * halfW).addScaledVector(_up, -dy * halfH);
+      nudge.addScaledVector(_pv, .12); // smooth, persistent nudge of the follow target
+      if (nudge.length() > 8) nudge.setLength(8);
+      focus.position.set(pos.x + nudge.x, nudge.y, pos.z + nudge.z);
+      api.follow(focus, camOffset, .07);
+      // hard clamp: the goal must never end up under the button, even mid-transition
+      const g = goal ? new T.Vector3(goal.x, .9, goal.z).project(cam) : null;
+      if (g && (g.x > SAFE.x1 - .02 || g.x < SAFE.x0 + .02 || g.y < SAFE.y0 + .02 || g.y > SAFE.y1 - .02)) {
+        const gx = Math.max(SAFE.x0 + .02, Math.min(SAFE.x1 - .02, g.x));
+        const gy = Math.max(SAFE.y0 + .02, Math.min(SAFE.y1 - .02, g.y));
+        nudge.addScaledVector(_right, -(gx - g.x) * halfW).addScaledVector(_up, -(gy - g.y) * halfH);
+        if (nudge.length() > 8) nudge.setLength(8);
+        focus.position.set(pos.x + nudge.x, nudge.y, pos.z + nudge.z);
+        cam.position.lerp(focus.position.clone().add(camOffset), .3); // quick catch-up frame
+        cam.lookAt(focus.position);
+      }
+    }
+
     let botTarget = null, wp = null, wpUntil = 0, chkX = 0, chkZ = 0, chkT = 0;
     window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get perfects() { return perfects; }, get catches() { return catches; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKETP.x, pos.z - BASKETP.z).toFixed(1) : null }; } };
     return {
@@ -744,7 +806,7 @@ startGame({
         updateBalls(dt);
         updateTrails(dt);
         updateExtras(dt);
-        api.follow(cat.object, new T.Vector3(0, 6.5, 9), .07);
+        frameShot(); // chase camera: kitten + current goal kept inside the safe screen area
       },
       autoplay() {
         // stuck watch: if we barely moved in the last second, jump to a random clear waypoint

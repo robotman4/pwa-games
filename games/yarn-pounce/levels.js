@@ -4,7 +4,7 @@ import { THREE } from '../../shared/engine.js';
 // ballSpeed: flee speed · zig: zig-zag · hiders: balls nap under the sofa
 export const levels = [
   // level 1 for a 4-year-old: balls close to the kitten, basket nearby, no hiding spots
-  { par: 30, balls: 2, ballSpeed: 1.8, close: true, basket: { x: 2.8, z: 10 } },
+  { par: 30, balls: 2, ballSpeed: 1.8, close: true, basket: { x: -3.5, z: 6.5 } },
   { par: 40, balls: 3, ballSpeed: 2.2 },
   { par: 45, balls: 3, ballSpeed: 2.6, zig: true },
   { par: 50, balls: 4, ballSpeed: 2.8 },
@@ -16,7 +16,7 @@ export const levels = [
 
 export const SOFT = [0xf27a9a, 0x6aa6e0, 0xf5c74a, 0xa98ad6, 0x5cc2b8, 0xf2955a];
 export const BALL_R = .55, KIT_R = .62, POUNCE_LEN = 3.2, ROOM = 27, HALF = ROOM / 2;
-export const BASKET = { x: 7.5, z: 7.5 };
+export const BASKET = { x: -3, z: 6.5 }; // left/center of the room — out from behind the action button
 
 // deterministic per-level RNG so every level plays out the same way each time
 export function mulberry32(a) {
