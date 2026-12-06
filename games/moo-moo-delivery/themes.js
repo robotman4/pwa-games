@@ -11,16 +11,16 @@ import { makeTrees } from './scenery.js';
 // Task 016: warmer, lighter storybook palette — grass toward 0x8cc63f, warm hemi bounce,
 // `horizon` is the warm haze color the sky dome & fog fade into (like the reference picture).
 const THEMES = [
-  { sky: 0x9fd4f2, horizon: 0xffe7c2, sun: 0xffe2b0, sunI: 2.4, sunPos: [-34, 8, 26], hemi: 0xcfe6ff, hemiGround: 0x8a9a55, ground: 0x8cc63f }, // 1 golden-hour home farm (like the reference)
-  { sky: 0x8ecdf4, horizon: 0xffeecf, sun: 0xfff0d8, sunI: 2.3, sunPos: [-26, 22, 24], hemi: 0xcfe6ff, hemiGround: 0x92a860, ground: 0x88c84a }, // 2 sunny midday, high sun
-  { sky: 0xdde8ee, horizon: 0xf4ece0, sun: 0xfff2dc, sunI: 1.7, sunPos: [-22, 16, 24], hemi: 0xdfe9f0, hemiGround: 0x9cc078, ground: 0x8cc860, fog: { near: 30, far: 140 } }, // 3 misty morning
-  { sky: 0x93d3f6, horizon: 0xffe9c6, sun: 0xffe9bc, sunI: 2.3, sunPos: [-28, 14, 24], hemi: 0xcfe6ff, hemiGround: 0x8fa65c, ground: 0x8cc63f }, // 4 orchard morning
-  { sky: 0xa0d4f0, horizon: 0xffe9c8, sun: 0xffe6a8, sunI: 2.3, sunPos: [-30, 14, 22], hemi: 0xc8e2fa, hemiGround: 0x94a860, ground: 0x8ac84e }, // 5 lavender afternoon
-  { sky: 0x9bd4f0, horizon: 0xffecd0, sun: 0xffeed0, sunI: 2.3, sunPos: [-24, 20, 20], hemi: 0xd2ecff, hemiGround: 0x8cae5e, ground: 0x86c84a }, // 6 fresh after rain
-  { sky: 0x8ccdf4, horizon: 0xffe9c4, sun: 0xffe6b4, sunI: 2.3, sunPos: [-28, 16, 22], hemi: 0xcfe6ff, hemiGround: 0x8fa65c, ground: 0x8cc63f }, // 7 lakeside
-  { sky: 0x8dd2f6, horizon: 0xffe9c2, sun: 0xffecac, sunI: 2.35, sunPos: [-26, 18, 20], hemi: 0xcde4fc, hemiGround: 0x92a65e, ground: 0x8cc84c }, // 8 sunflower noon
-  { sky: 0xff8e60, horizon: 0xffd9a0, sun: 0xff9a48, sunI: 2.1, sunPos: [-38, 6, 20], hemi: 0xffc090, hemiGround: 0xa89a50, ground: 0x9ab84e }, // 9 golden-hour sunset
-  { sky: 0xff9950, horizon: 0xffcf98, sun: 0xffa050, sunI: 2, sunPos: [-30, 9, 22], hemi: 0xffc890, hemiGround: 0x96a45c, ground: 0x88c250 }, // 10 evening (lanterns & stars)
+  { sky: 0x9fd4f2, horizon: 0xffe7c2, sun: 0xffe2b0, sunI: 2.4, sunPos: [-34, 8, 26], hemi: 0xcfe6ff, hemiGround: 0x8a9a55, ground: 0x9cc45a }, // 1 golden-hour home farm (like the reference)
+  { sky: 0x8ecdf4, horizon: 0xffeecf, sun: 0xfff0d8, sunI: 2.3, sunPos: [-26, 22, 24], hemi: 0xcfe6ff, hemiGround: 0x92a860, ground: 0x9ac258 }, // 2 sunny midday, high sun
+  { sky: 0xdde8ee, horizon: 0xf4ece0, sun: 0xfff2dc, sunI: 1.7, sunPos: [-22, 16, 24], hemi: 0xdfe9f0, hemiGround: 0x9cc078, ground: 0x9cc45e, fog: { near: 30, far: 140 } }, // 3 misty morning
+  { sky: 0x93d3f6, horizon: 0xffe9c6, sun: 0xffe9bc, sunI: 2.3, sunPos: [-28, 14, 24], hemi: 0xcfe6ff, hemiGround: 0x8fa65c, ground: 0x9cc45a }, // 4 orchard morning
+  { sky: 0xa0d4f0, horizon: 0xffe9c8, sun: 0xffe6a8, sunI: 2.3, sunPos: [-30, 14, 22], hemi: 0xc8e2fa, hemiGround: 0x94a860, ground: 0x9cc257 }, // 5 lavender afternoon
+  { sky: 0x9bd4f0, horizon: 0xffecd0, sun: 0xffeed0, sunI: 2.3, sunPos: [-24, 20, 20], hemi: 0xd2ecff, hemiGround: 0x8cae5e, ground: 0x98c055 }, // 6 fresh after rain
+  { sky: 0x8ccdf4, horizon: 0xffe9c4, sun: 0xffe6b4, sunI: 2.3, sunPos: [-28, 16, 22], hemi: 0xcfe6ff, hemiGround: 0x8fa65c, ground: 0x9cc45a }, // 7 lakeside
+  { sky: 0x8dd2f6, horizon: 0xffe9c2, sun: 0xffecac, sunI: 2.35, sunPos: [-26, 18, 20], hemi: 0xcde4fc, hemiGround: 0x92a65e, ground: 0x9ec65d }, // 8 sunflower noon
+  { sky: 0xff8e60, horizon: 0xffd9a0, sun: 0xff9a48, sunI: 2.1, sunPos: [-38, 6, 20], hemi: 0xffc090, hemiGround: 0xa89a50, ground: 0xa4bc58 }, // 9 golden-hour sunset
+  { sky: 0xff9950, horizon: 0xffcf98, sun: 0xffa050, sunI: 2, sunPos: [-30, 9, 22], hemi: 0xffc890, hemiGround: 0x96a45c, ground: 0x98be56 }, // 10 evening (lanterns & stars)
 ];
 
 export function themeFor(level, index) {

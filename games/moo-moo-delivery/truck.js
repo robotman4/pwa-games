@@ -15,6 +15,39 @@ export function makeTruck(model) {
   m.traverse(o => { // the glb has no metallicRoughness factors (metalness defaults to 1 → renders black); toys are matte
     if (o.isMesh) { o.material.metalness = 0; o.material.roughness = 0.75; }
   });
+  // task 017 fix: the model carries a tangle of dark drivetrain/shadow shapes hanging under the
+  // chassis that rendered as broken jagged bits. Drop every triangle whose verts all sit below
+  // raw y = -0.14 (the glb's positions are quantized int16 normalized to [-1, 1]; the node scale
+  // ~0.5 makes that world y ≈ -0.07). Wheels, fenders and body all reach higher up and survive;
+  // the truck is re-grounded on its filtered bbox right after. Attributes are interleaved
+  // (quantized int16, stride ≠ itemSize), so the mesh has to be rebuilt, not filtered in place.
+  m.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = o.geometry, pos = geo.attributes.position, idx = geo.index;
+    const triCount = (idx ? idx.count : pos.count) / 3;
+    const keep = [];
+    for (let t = 0; t < triCount; t++) {
+      const tri = idx ? [idx.getX(t * 3), idx.getX(t * 3 + 1), idx.getX(t * 3 + 2)] : [t * 3, t * 3 + 1, t * 3 + 2];
+      if (tri.every(v => pos.getY(v) < -.14)) continue; // hanging junk under the chassis
+      keep.push(...tri);
+    }
+    if (keep.length === triCount * 3) return; // nothing to remove
+    const ng = new THREE.BufferGeometry();
+    for (const k of Object.keys(geo.attributes)) {
+      const a = geo.attributes[k];
+      const inter = a.isInterleavedBufferAttribute;
+      const src = inter ? a.data.array : a.array;
+      const stride = inter ? a.data.stride : a.itemSize;
+      const off = inter ? a.offset : 0;
+      const dst = new src.constructor(keep.length * a.itemSize);
+      keep.forEach((v, n) => { for (let c = 0; c < a.itemSize; c++) dst[n * a.itemSize + c] = src[v * stride + off + c]; });
+      const attr = new THREE.BufferAttribute(dst, a.itemSize);
+      attr.normalized = a.normalized;
+      ng.setAttribute(k, attr);
+    }
+    ng.computeVertexNormals();
+    o.geometry = ng; // replace on the clone: the cached model stays untouched
+  });
   m.updateMatrixWorld(true);
   let box = new THREE.Box3().setFromObject(m);
   const size = box.getSize(new THREE.Vector3());
@@ -23,7 +56,7 @@ export function makeTruck(model) {
   box = new THREE.Box3().setFromObject(m);
   m.position.x -= (box.min.x + box.max.x) / 2; // center it
   m.position.z -= (box.min.z + box.max.z) / 2;
-  m.position.y -= box.min.y;                   // wheels rest on the ground
+  m.position.y -= box.min.y;                   // (filtered) underside rests on the ground
   g.add(m);
   // bed group where the delivery crates ride: on top of the model's loaded crate bed
   const f = TRUCK_LEN / size.z;

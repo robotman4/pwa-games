@@ -7,7 +7,7 @@ import { BOX, SPH, SPH_LO, SPH_TINY, DOME, CYL, CONE, CONE12, TOR, ARC, RBOX, ma
 // ----- rolling hills + ponds: merged into ONE mesh. Hills ring the whole (big) world;
 // when nearRoad is given, hills that would sit on the road are skipped. -----
 export function makeHills(scene, snow, autumn, B, nearRoad) {
-  const G = snow ? [0xeef4fb, 0xe2ecf8, 0xf6faff] : autumn ? [0xc9b25a, 0xbda74e, 0xd6bf62] : [0x8fcf5a, 0x7cc04e, 0xa6d86b];
+  const G = snow ? [0xeef4fb, 0xe2ecf8, 0xf6faff] : autumn ? [0xc9b25a, 0xbda74e, 0xd6bf62] : [0x9cc45a, 0x8fb84e, 0xa9ce68]; // warm yellow-green grass (task 017)
   const FAR = snow ? [0xc9d8ea, 0xc0d0e4, 0xd2dcec] : [0x84b895, 0x7fae9b, 0x93c2a4];
   const parts = [];
   const cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2, w = B.x1 - B.x0, d = B.z1 - B.z0;
@@ -130,7 +130,7 @@ export function roadCurve(points) {
   return new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
 }
 export function makeRoad(scene, curve, width = ROAD_W, snow = false) {
-  const C = snow ? [0xffffff, 0xe9eef6, 0xcfd9e6, 0xcfd9e6] : [0xd9a468, 0xc08a52, 0xa5713f, 0xa5713f]; // warm dirt road (Task 016)
+  const C = snow ? [0xffffff, 0xe9eef6, 0xcfd9e6, 0xcfd9e6] : [0xc9975c, 0xb98352, 0x9a6a3c, 0x9a6a3c]; // warm brown dirt road, darker wheel ruts (task 017)
   const m = mergeRibbons([
     ribbonParts(curve, width + .3, .015, C[0]),            // soft lighter edge blending into the ground
     ribbonParts(curve, width, .02, C[1]),                  // the road itself, flush with the ground
@@ -328,56 +328,42 @@ export function makeDirtPath(scene, pts) {
 }
 let seedB = 31; const rndB = () => (seedB = (seedB * 16807) % 2147483647) / 2147483647;
 
-// ----- red dairy barn with white X-trim doors + two grey silos with blue domes -----
-export function makeBarn(scene, x, z) {
+// ----- the dairy barn: the real 3D model (task 017), a bit bigger than the old shape-built
+// one; the delivery ring stays exactly where the game logic expects it (in front of the door) -----
+export function makeBarn(scene, x, z, model) {
   const dairy = new THREE.Group(); dairy.position.set(x, 0, z); scene.add(dairy);
-  const RED = 0xc8402e, WHITE = 0xf7f3e8;
-  blob(dairy, true,
-    [RBOX(8, 4.2, 6, .25), RED, 0, 2.1, -4], // barn body
-    [CONE, 0x8f3325, 0, 5.4, -4, 6.7, 2.6, 5.3, 0, Math.PI / 4, 0], // roof
-    [BOX, WHITE, 0, 4.35, -1.1, 1.2, 1.2, .3], // hay-loft window frame
-    [BOX, 0x8a5c34, 0, 4.35, -1.05, .8, .8, .2],
-    // big doors with white X-trim
-    [BOX, WHITE, 0, 1.5, -.98, 2.6, 3, .12],
-    [BOX, RED, 0, 1.5, -.9, 2.2, 2.6, .1],
-    [BOX, WHITE, 0, 1.5, -.83, .28, 3.1, .08, 0, 0, .72],
-    [BOX, WHITE, 0, 1.5, -.83, .28, 3.1, .08, 0, 0, -.72],
-    [BOX, WHITE, 0, 2.95, -.85, 2.6, .22, .1], [BOX, WHITE, 0, .12, -.85, 2.6, .22, .1],
-    // two grey silos with blue domes
-    [CYL, 0xc9ccd2, 5.6, 2.7, -5.5, 1.3, 5.4, 1.3],
-    [DOME, 0x3d5a99, 5.6, 5.4, -5.5, 1.4, 1.3, 1.4],
-    [CYL, 0xc9ccd2, -5.6, 2.2, -6.5, 1.1, 4.4, 1.1],
-    [DOME, 0x3d5a99, -5.6, 4.4, -6.5, 1.2, 1.15, 1.2],
-  );
+  const b = model.clone(true);
+  b.traverse(o => { if (o.isMesh) { o.material.metalness = 0; o.material.roughness = .8; o.castShadow = true; o.receiveShadow = true; } });
+  dairy.add(b);
+  let box = new THREE.Box3().setFromObject(b);
+  b.scale.multiplyScalar(7.5 / (box.max.y - box.min.y)); // old barn ridge ≈ 6.7 → a bit bigger
+  b.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(b);
+  b.position.x -= (box.min.x + box.max.x) / 2;
+  b.position.z -= (box.min.z + box.max.z) / 2;
+  b.position.y -= box.min.y - .12; // the model's ground patch sinks slightly into the grass
   const ring = new THREE.Mesh(TOR, mat(0xffffff));
   ring.rotation.x = -Math.PI / 2; ring.position.set(3, .3, 3); ring.scale.setScalar(1.6);
   dairy.add(ring);
   return { group: dairy, ring };
 }
 
-// ----- picture-style cow: white rounded body, black patches, pink snout, happy eyes, brass bell -----
-export function makeCow() {
+// ----- the real cow model (task 017): cloned, measured with Box3, scaled to roughly the old
+// cow's height (±10% per cow so the herd isn't uniform), head turned to face −Z like the old
+// shape-built cow, feet planted on the ground -----
+export function makeCow(model) {
   const g = new THREE.Group();
-  blob(g, false,
-    [RBOX(1.25, 1.05, 1.95, .4), 0xfdfdf6, 0, 1.2, 0], // body
-    [SPH, 0x2b2b2b, .35, 1.55, .35, .4, .3, .55], // patches
-    [SPH, 0x2b2b2b, -.45, 1.1, -.4, .3, .45, .4],
-    [SPH, 0x2b2b2b, .1, .95, .95, .35, .3, .25],
-    [RBOX(.72, .68, .62, .28), 0xfdfdf6, 0, 1.75, -1.25], // head
-    [SPH, 0xf5a8b8, 0, 1.58, -1.62, .3, .22, .2], // pink snout
-    [SPH, 0x2b2b2b, -.38, 2.02, -1.2, .14, .18, .1], // ears
-    [SPH, 0x2b2b2b, .38, 2.02, -1.2, .14, .18, .1],
-    // closed happy eyes (dark arcs) + brass bell on a leather strap
-    [ARC, 0x2b2b2b, -.16, 1.86, -1.55, .08, .08, .08],
-    [ARC, 0x2b2b2b, .16, 1.86, -1.55, .08, .08, .08],
-    [BOX, 0x8a5c34, 0, 1.42, -1.32, .5, .1, .5],
-    [SPH, 0xd4a017, 0, 1.28, -1.42, .12],
-    [SPH, 0xf5b8c4, 0, .62, .7, .38, .22, .38], // udder
-    ...[[-.42, .55], [.42, .55], [-.42, -.6], [.42, -.6]].map(([lx, lz]) => [CYL, 0xf4f4ec, lx, .38, lz, .13, .75, .13]),
-    ...[[-.42, .55], [.42, .55], [-.42, -.6], [.42, -.6]].map(([lx, lz]) => [CYL, 0x2b2b2b, lx, .06, lz, .14, .12, .14]),
-    [CYL, 0xf4f4ec, 0, 1.25, 1.05, .05, .6, .05], // tail
-    [SPH, 0x2b2b2b, 0, .9, 1.08, .1],
-  );
+  const c = model.clone(true);
+  c.traverse(o => { if (o.isMesh) { o.material.metalness = 0; o.material.roughness = .7; } });
+  g.add(c);
+  let box = new THREE.Box3().setFromObject(c);
+  c.scale.multiplyScalar((1.95 / (box.max.y - box.min.y)) * (.9 + Math.random() * .2)); // old cow ≈ 2.1 tall
+  c.rotation.y = Math.PI; // the model's head points at +z; the game expects the head at -z
+  c.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(c);
+  c.position.y -= box.min.y; // feet on the ground
+  c.position.x -= (box.min.x + box.max.x) / 2;
+  c.position.z -= (box.min.z + box.max.z) / 2;
   return g;
 }
 

@@ -1,5 +1,5 @@
 import { startGame, THREE } from '../../shared/engine.js';
-import { BOX, SPH, SPH_TINY, CYL, CONE, CONE12, TOR, RBOX, mat, put, mergeMesh, blob, M4, makeItem, itemParts, GLOW } from './art.js';
+import { BOX, SPH, SPH_TINY, CYL, CONE12, TOR, RBOX, mat, put, mergeMesh, blob, M4, makeItem, GLOW } from './art.js';
 import { makeTruck } from './truck.js';
 import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
@@ -16,10 +16,13 @@ let music = null; // the one background-music instance (module-level, stopped in
 let envMap = null; // the one PMREM room-environment map (module-level, shared by all levels)
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾', apple: '🍎', pumpkin: '🎃', cocoa: '☕', present: '🎁' };
-const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a, apple: 0xf4d8a8, pumpkin: 0xf8c880, cocoa: 0xf0e0d0, present: 0xffd0dd };
 
-// the real 3D milk-truck model, loaded once before the game starts (cached by loadModel)
-const truckModel = await loadModel('./models/truck.glb');
+// the real 3D models (truck task 013, cow/barn/house task 017), loaded once before the game
+// starts (cached by loadModel)
+const [truckModel, cowModel, barnModel, houseModel] = await Promise.all([
+  loadModel('./models/truck.glb'), loadModel('./models/cow.glb'),
+  loadModel('./models/barn.glb'), loadModel('./models/house.glb'),
+]);
 
 startGame({
   id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚚', action: '📯', levels,
@@ -73,8 +76,13 @@ startGame({
     {
       const n = ground.geometry.attributes.position.count, col = new Float32Array(n * 3);
       const base = new THREE.Color(theme.ground), tc = new THREE.Color();
+      const gp = ground.geometry.attributes.position; // plane-local coords for the patch waves
       for (let i = 0; i < n; i++) {
         tc.copy(base).offsetHSL((rnd() - .5) * .03, (rnd() - .5) * .08, (rnd() - .5) * .06); // slight warm variation
+        // broad sun-bleached patches: slow waves that lighten & desaturate the grass (task 017)
+        const px = gp.getX(i), pz = gp.getY(i);
+        const patch = Math.sin(px * .055 + pz * .04) * Math.sin(pz * .085 - px * .03);
+        if (patch > .2) tc.offsetHSL(.012, -.1 * patch, .05 * patch);
         col[i * 3] = tc.r; col[i * 3 + 1] = tc.g; col[i * 3 + 2] = tc.b;
       }
       ground.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -110,23 +118,28 @@ startGame({
       }
     });
 
-    // ----- dairy (start): red barn with X-trim doors + grey silos, off to the side -----
-    const { ring: dairyRing } = makeBarn(scene, level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14);
+    // ----- dairy (start): the real barn model, delivery ring right in front of its door -----
+    const { ring: dairyRing } = makeBarn(scene, level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14, barnModel);
 
     // ----- houses with order bubbles -----
-    const HOUSE_COLORS = [0xff8844, 0x66aaff, 0xffcc44, 0xcc77ee, 0x55ddaa, 0xff6688, 0x88dd33];
     const houses = level.houses.map((h, i) => {
+      void i;
       const g = new THREE.Group(); g.position.set(h.pos[0], 0, h.pos[1]); scene.add(g);
-      const inner = new THREE.Group(); inner.scale.setScalar(.6); g.add(inner);
-      const c = HOUSE_COLORS[i % HOUSE_COLORS.length];
-      blob(inner, true,
-        [BOX, c, 0, 1.5, 0, 5, 3, 4],
-        [CONE, level.winter ? 0xf4f8ff : 0xbb4433, 0, 4.2, 0, 4.4, 2.4, 3.6, 0, Math.PI / 4, 0], // roof (snowy in winter)
-        [BOX, 0x775533, 0, 1, 2.05, 1.4, 2, .2], // door
-        [BOX, 0x996644, 1.5, 4.3, -.9, .7, 1.8, .7]); // chimney
-      if (level.evening || level.winter) { // glowing windows (evening & winter): one merged mesh
-        const wg = mergeMesh([[-1.5, 1.8], [1.5, 1.8]].map(([wx, wy]) => ({ geo: BOX, color: 0xffdd66, mat: M4(wx, wy, 2.02, 1.1, .9, .12) })));
-        wg.material = GLOW; inner.add(wg);
+      // real farmhouse model (task 017): one clone per house, scaled to the old cottage's size
+      const hm = houseModel.clone(true);
+      hm.traverse(o => { if (o.isMesh) { o.material.metalness = 0; o.material.roughness = .8; o.castShadow = true; o.receiveShadow = true; } });
+      g.add(hm);
+      let hbox = new THREE.Box3().setFromObject(hm);
+      hm.scale.multiplyScalar(3.2 / (hbox.max.y - hbox.min.y)); // old cottage ≈ 3.2 tall incl. roof
+      hm.updateMatrixWorld(true);
+      hbox = new THREE.Box3().setFromObject(hm);
+      hm.position.x -= (hbox.min.x + hbox.max.x) / 2;
+      hm.position.z -= (hbox.min.z + hbox.max.z) / 2;
+      hm.position.y -= hbox.min.y - .06; // sink the model's ground clutter slightly
+      if (level.evening || level.winter) { // glowing windows on the front gable wall
+        const fz = (hbox.max.z - hbox.min.z) / 2 - .05;
+        const wg = mergeMesh([[-.85, 1.35], [.85, 1.35]].map(([wx, wy]) => ({ geo: BOX, color: 0xffdd66, mat: M4(wx, wy, fz, .8, .7, .12) })));
+        wg.material = GLOW; g.add(wg);
       }
       // ring in front of the house, on the road side (toward the nearest road point)
       let nrP = road[0], nrD = 1e9;
@@ -161,20 +174,10 @@ startGame({
     // soft shadow that follows the truck on the ground
     const truckShadow = new THREE.Group(); scene.add(truckShadow);
     blobShadow(truckShadow, 0, 0, 2.3, 3.6);
-    // crates on the bed (collected up front, delivered from there): box + icon in one mesh each
+    // cargo: the model's bed is already loaded with silver milk cans (task 017) — no more
+    // floating white cards above it; the orders live on as HUD icons and house bubbles
     const allItems = houses.flatMap(h => h.orders);
-    const crates = allItems.map((t, i) => {
-      const iconM = M4(0, .7, 0, .45, .45, .45);
-      const c = mergeMesh([
-        { geo: BOX, color: CRATE_COLORS[t], mat: M4(0, .35, 0, .8) },
-        ...itemParts(t).map(([g, col, x, y, z, sx, sy, sz]) => ({ geo: g, color: col, mat: iconM.clone().multiply(M4(x, y, z, sx, sy, sz)) })),
-      ]);
-      c.scale.setScalar(.5);
-      const col = i % 2, row = Math.floor(i / 2);
-      c.position.set(col ? .5 : -.5, row >= 2 ? .42 : .02, .1 - (row % 2) * .6);
-      truckObj.bed.add(c);
-      return { type: t, mesh: c, row, slosh: 0, ph: Math.random() * 6.28, by: c.position.y };
-    });
+    const crates = allItems.map(t => ({ type: t, mesh: null, row: 0, slosh: 0, ph: Math.random() * 6.28, by: 0 }));
 
     // ----- wooden rail fences beside the road (posts + rails follow the curve, never on the road) -----
     makeFences(scene, curve, level.narrow);
@@ -253,8 +256,8 @@ startGame({
     while (cows.length < cowCount && cowTries++ < 80) {
       const [x, z] = inB(6);
       if (nearRoad(x, z)) continue;
-      const g = makeCow(); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2; scene.add(g);
-      blobShadow(g, 0, 0, 1.35, 1.7);
+      const g = makeCow(cowModel); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2; scene.add(g);
+      blobShadow(g, 0, 0, 1.5, 2);
       cows.push({ mesh: g, jump: 0, spin: 0, baseRot: g.rotation.y });
     }
 
@@ -265,10 +268,10 @@ startGame({
       const s = f * curve.getLength();
       const p = curve.getPointAt(s / curve.getLength()), t = curve.getTangentAt(s / curve.getLength());
       const nx = -t.z, nz = t.x;
-      const g = makeCow();
+      const g = makeCow(cowModel);
       g.position.set(p.x + nx * 5.5, 0, p.z + nz * 5.5);
       g.rotation.y = Math.atan2(nx, nz); // facing across the road (the cow's head is at -Z)
-      scene.add(g); blobShadow(g, 0, 0, 1.35, 1.7);
+      scene.add(g); blobShadow(g, 0, 0, 1.5, 2);
       waiters.push({ mesh: g, start: g.position.clone(), dirX: -nx, dirZ: -nz, t: -1 });
     });
 
@@ -419,9 +422,11 @@ startGame({
       const idx = Math.max(0, remaining.findIndex(c => c.type === want));
       const [item] = remaining.splice(idx, 1);
       delivTotal++;
-      truckObj.bed.remove(item.mesh); scene.add(item.mesh);
-      item.mesh.position.copy(truckObj.bed.localToWorld(new THREE.Vector3(0, .5, 0)));
-      flying.push({ mesh: item.mesh, from: item.mesh.position.clone(), to: new THREE.Vector3(house.px, 6, house.pz), t: 0, house });
+      const flyMesh = makeItem(want); // the ordered item hops from the bed to the house bubble
+      flyMesh.scale.setScalar(.9);
+      flyMesh.position.copy(truckObj.bed.localToWorld(new THREE.Vector3(0, .5, 0)));
+      scene.add(flyMesh);
+      flying.push({ mesh: flyMesh, from: flyMesh.position.clone(), to: new THREE.Vector3(house.px, 6, house.pz), t: 0, house });
       house.remaining--;
       house.orders = house.orders.slice(0, house.remaining);
       house.bubble.children.slice().forEach(o => { if (o !== house.puffs) house.bubble.remove(o); }); // drop old item meshes, keep the puffs
@@ -561,9 +566,11 @@ startGame({
         crates.forEach(c => {
           c.slosh = Math.max(0, Math.min(1, c.slosh + sloshAdd - calm));
           maxSlosh = Math.max(maxSlosh, c.slosh);
-          c.mesh.rotation.x = Math.sin(api.time * 7 + c.ph) * .2 * c.slosh;   // crates wobble more the more they slosh
-          c.mesh.rotation.z = Math.cos(api.time * 9.3 + c.ph) * .2 * c.slosh;
-          c.mesh.position.y = c.by + Math.abs(Math.sin(api.time * 11 + c.ph)) * .07 * c.slosh;
+          if (c.mesh) { // (crates no longer have meshes; the milk cans sway via truckObj.cans)
+            c.mesh.rotation.x = Math.sin(api.time * 7 + c.ph) * .2 * c.slosh;
+            c.mesh.rotation.z = Math.cos(api.time * 9.3 + c.ph) * .2 * c.slosh;
+            c.mesh.position.y = c.by + Math.abs(Math.sin(api.time * 11 + c.ph)) * .07 * c.slosh;
+          }
           if (c.slosh > .55 && Math.random() < dt * 7 * c.slosh) dropMilk();  // milk drops splash out
         });
         truckObj.cans.rotation.z = Math.sin(api.time * 8.5) * .07 * maxSlosh; // the silver milk cans sway too
@@ -695,7 +702,7 @@ startGame({
           a.mesh.rotation.y = api.time * 1.5;
           if (truck.position.distanceTo(a.mesh.position) < 2.4) {
             a.taken = true; scene.remove(a.mesh);
-            crates.forEach(c => { c.slosh = 0; c.mesh.rotation.x = c.mesh.rotation.z = 0; c.mesh.position.y = c.by; });
+            crates.forEach(c => { c.slosh = 0; if (c.mesh) { c.mesh.rotation.x = c.mesh.rotation.z = 0; c.mesh.position.y = c.by; } });
             api.burst(a.mesh.position.clone(), [0xffd700, 0xffee88], 30);
             api.melody([784, 1047], .09); api.sfx('pick'); // crunchy sparkle!
           }
