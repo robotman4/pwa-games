@@ -2,7 +2,7 @@ import { startGame, THREE } from '../../shared/engine.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { startMusic } from '../../shared/music.js';
 import { levels } from './levels.js';
-import { makeCritter, makePlow, addCottage, addBarn, addFences, makeBubble, makeSnowman, makeOwl, makeStall, makeFestivalTree, makeSled } from './props.js';
+import { makeCritter, makePlow, addCottage, addBarn, addFences, makeBubble, makeSnowman, makeOwl, makeStall, makeFestivalTree, makeSled, addHomes, HOME_KIND } from './props.js';
 
 // Snow Buddies — clear the snowy paths with a little plow so the animal friends can hop home.
 let music = null; // the ONE background-music instance (module-level, stopped in build)
@@ -98,8 +98,8 @@ startGame({
     const trees = (decor.trees || []).map(t => { const p = fixSpot(t[0], t[1], true); return p && [p[0], p[1], t[2]]; }).filter(Boolean);
     // lamps are tall and thin: keep them 3 tiles off any path so they never overlap the plow on screen
     const lamps = (decor.lamps || []).map(l => fixSpot(l[0], l[1], true)).filter(l => l && distToPath(l[0], l[1]) > 3);
-    const DRIFTS = 18, driftPos = [];
-    for (let tries = 0; tries < 120 && driftPos.length < DRIFTS; tries++) {
+    const DRIFTS = 30, driftPos = [];
+    for (let tries = 0; tries < 220 && driftPos.length < DRIFTS; tries++) {
       const x = (rnd() - .5) * (B * 2 + 10), z = (rnd() - .5) * (B * 2 + 10);
       if (nearPath(Math.round(x), Math.round(z), 1) || inCamBand(x, z)) continue;  // no big lumps in front of the camera
       driftPos.push([x, z, 1.2 + rnd() * 1.6, .9 + rnd() * .9]);
@@ -300,58 +300,7 @@ startGame({
     }
 
     // ----- homes + goal rings -----
-    const KIND = { bunny: 'burrow', fox: 'den', penguin: 'igloo', deer: 'barn' };
-    const homes = [];
-    const homeSeen = new Set();
-    for (const a of level.animals) {
-      const hkey = a.home.join(',');
-      const first = !homeSeen.has(hkey); homeSeen.add(hkey);
-      if (!first) { homes.push({ ring: null }); continue; } // one home per cell (sled family shares)
-      const [hx, hz] = a.home, [dx, dz] = a.homeDir;
-      const g = new THREE.Group(); g.position.set(hx + dx * 1.6, 0, hz + dz * 1.6);
-      g.rotation.y = Math.atan2(-dx, -dz); scene.add(g);
-      const kind = KIND[a.type];
-      if (kind === 'burrow') {
-        const mound = new THREE.Mesh(new THREE.SphereGeometry(.85, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: .8 }));
-        g.add(mound);
-        const hole = new THREE.Mesh(new THREE.SphereGeometry(.42, 10, 8), new THREE.MeshBasicMaterial({ color: 0x241a14 }));
-        hole.position.set(0, .18, .55); hole.scale.z = .5; g.add(hole);
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 3), new THREE.MeshStandardMaterial({ color: 0xf4f8ff }));
-        cap.position.y = .35; g.add(cap);
-        // carrot sign post
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(.05, .06, .9, 6), new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: .8 }));
-        post.position.set(.9, .45, .5); g.add(post);
-        const board = new THREE.Mesh(new RoundedBoxGeometry(.42, .34, .08, 2, .04), new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7 }));
-        board.position.set(.9, .8, .5); g.add(board);
-        const carrot = new THREE.Mesh(new THREE.ConeGeometry(.08, .26, 7), new THREE.MeshStandardMaterial({ color: 0xff7f3f, roughness: .5 }));
-        carrot.position.set(.9, .72, .56); carrot.rotation.x = Math.PI; g.add(carrot);
-        const leaf = new THREE.Mesh(new THREE.SphereGeometry(.06, 6, 5), new THREE.MeshStandardMaterial({ color: 0x4fae6a, roughness: .6 }));
-        leaf.position.set(.9, .89, .55); g.add(leaf);
-      } else if (kind === 'den') {
-        const box = new THREE.Mesh(new RoundedBoxGeometry(1.5, 1.1, 1.1, 2, .15), new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: .7 }));
-        box.position.y = .55; g.add(box);
-        const hole = new THREE.Mesh(new THREE.CircleGeometry(.4, 12), new THREE.MeshBasicMaterial({ color: 0x241a14 }));
-        hole.position.set(0, .45, .56); g.add(hole);
-        const cap = new THREE.Mesh(new RoundedBoxGeometry(1.6, .25, 1.2, 2, .1), new THREE.MeshStandardMaterial({ color: 0xf4f8ff }));
-        cap.position.y = 1.18; g.add(cap);
-      } else if (kind === 'igloo') {
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(.95, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xeef4fb, roughness: .6 }));
-        g.add(dome);
-        const hole = new THREE.Mesh(new THREE.SphereGeometry(.4, 10, 8), new THREE.MeshBasicMaterial({ color: 0x2a3444 }));
-        hole.position.set(0, .1, .7); hole.scale.set(1, 1, .6); g.add(hole);
-      } else { // barn
-        const box = new THREE.Mesh(new RoundedBoxGeometry(1.8, 1.3, 1.4, 2, .12), new THREE.MeshStandardMaterial({ color: 0xd9534f, roughness: .6 }));
-        box.position.y = .65; g.add(box);
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.5, .8, 4), new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: .6 }));
-        roof.position.y = 1.7; roof.rotation.y = Math.PI / 4; g.add(roof);
-        const door = new THREE.Mesh(new RoundedBoxGeometry(.7, .85, .1, 1, .04), new THREE.MeshStandardMaterial({ color: 0x8a2e2a }));
-        door.position.set(0, .43, .71); g.add(door);
-      }
-      // pulsing goal ring on the home cell
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.55, .07, 6, 20), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .85 }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(hx, .35, hz); scene.add(ring);
-      homes.push({ ring });
-    }
+    const { homes, ringSpots, ringOn, paintRings } = addHomes(scene, level);
 
     // ----- animals (1.4× bigger, each with a speech bubble showing its home icon) -----
     let sledN = 0;
@@ -360,7 +309,7 @@ startGame({
       const sI = a.sled ? sledN++ : 0;
       const sx = a.at[0], sz = a.at[1] - sI * .7; // the sled family queues up behind the top of the run
       cr.object.position.set(sx, a.sled ? .45 : 0, sz); cr.object.scale.setScalar(1.4); scene.add(cr.object);
-      const bubble = makeBubble(KIND[a.type]); scene.add(bubble);
+      const bubble = makeBubble(HOME_KIND[a.type]); scene.add(bubble);
       const sled = a.sled ? makeSled(scene) : null;
       if (sled) sled.position.set(sx, 0, sz);
       return { ...a, cr, bubble, sled, sledI: sI, delay: 0, gather: null, state: 'wait', path: null, pi: 0, hopT: 0, homeI: i };
@@ -385,6 +334,13 @@ startGame({
     lamps.forEach(([x, z]) => colliders.push({ x, z, r: .22 }));
     level.animals.forEach(a => colliders.push({ x: a.home[0] + a.homeDir[0] * 1.6, z: a.home[1] + a.homeDir[1] * 1.6, r: .42 }));
     if (level.hill) colliders.push({ x: level.hill[0], z: level.hill[1], r: 2.6 });
+    // safety net: a collider that sits ON a path cell would trap the plow (it can never get
+    // close enough to the waypoint), so any collider covering a snow cell is dropped
+    const cellList = [...cells.values()];
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const c = colliders[i];
+      if (cellList.some(cell => Math.hypot(cell.x - c.x, cell.z - c.z) < c.r - .15)) colliders.splice(i, 1);
+    }
     // ----- market stalls, owls and the festival tree -----
     (decor.stalls || []).forEach(([sx, sz, sr, kind]) => {
       const g = makeStall(scene, sx, sz, sr, kind);
@@ -451,7 +407,7 @@ startGame({
       // connectivity: does any waiting animal now reach its home?
       for (const a of animals) {
         if (a.state !== 'wait') continue;
-        const p = bfsPath(cells, a.at, a.home, c2 => c2.cleared);
+        const p = bfsPath(cells, a.at, a.home, c2 => c2.cleared && passable(c2));
         if (p) {
           a.state = 'going'; a.path = p; a.pi = 0; a.hopT = 0;
           a.delay = a.sled ? a.sledI * .9 : 0; // the sled family sets off one by one
@@ -469,6 +425,9 @@ startGame({
     };
 
     // ----- autoplay bot -----
+    // the festival tree stands in the middle of the plaza and its collider keeps the plow away:
+    // every cell too close to the trunk is off-limits, so routes (and the animals' walk) skirt around it
+    const passable = c => !(level.festival && Math.hypot(c.x, c.z) < 2.9);
     let route = null, rIdx = 0;
     const cellOf = (x, z) => cells.get(Math.round(x) + ',' + Math.round(z));
     function planRoute() {
@@ -476,8 +435,8 @@ startGame({
       if (!a) { route = null; return; }
       const pc = cellOf(pos.x, pos.z);
       let r = [];
-      if (pc) { const p1 = bfsPath(cells, [pc.x, pc.z], a.at); if (p1) r = p1.slice(1); }
-      const plan = bfsPath(cells, a.at, a.home) || [];
+      if (pc) { const p1 = bfsPath(cells, [pc.x, pc.z], a.at, passable); if (p1) r = p1.slice(1); }
+      const plan = bfsPath(cells, a.at, a.home, passable) || [];
       r = r.concat(plan.slice(1)).filter(c => { const k = cells.get(c[0] + ',' + c[1]); return k && !k.cleared; });
       if (!r.length) r = [a.home];
       route = r; rIdx = 0;
@@ -497,7 +456,7 @@ startGame({
         const target = playing ? input.y * maxV : 0;
         v += clamp(target - v, -7 * dt, 5 * dt);
         if (Math.abs(v) < .02 && target === 0) v = 0;
-        const steer = (playing ? input.x : 0) * 2.3 * (.4 + .6 * Math.min(1, Math.abs(v) / 2.2));
+        const steer = (playing ? input.x : 0) * 1.8 * (.4 + .6 * Math.min(1, Math.abs(v) / 2.2));
         heading += steer * dt;
         const fwd = V3(Math.sin(heading), 0, -Math.cos(heading));
         velDir.lerp(fwd, Math.min(1, dt * (ice ? 3 : 9))).normalize();
@@ -571,7 +530,7 @@ startGame({
               o.position.set(tx, a.sled ? .45 : 0, tz); a.pi++;
               if (a.pi >= a.path.length) { // home!
                 a.state = 'home'; a.cr.face(0, 1);
-                if (homes[a.homeI].ring) homes[a.homeI].ring.visible = false;
+                if (homes[a.homeI].ring !== null) ringOn[homes[a.homeI].ring] = false;
                 api.burst(o.position.clone().add(V3(0, 1.2, 0)), [0xff6699, 0xffa8c5, 0xffd23f], 18);
                 api.sfx('star'); if (music) music.note(1.2);
                 api.setHud(animals.map(x => x.state === 'wait' ? EMOJI[x.type] : '💗').join(''));
@@ -639,7 +598,7 @@ startGame({
         }
 
         // ----- goal rings pulse; ghost line breathes -----
-        for (const h of homes) if (h.ring && h.ring.visible) { const s = 1 + Math.sin(t * 4) * .12; h.ring.scale.set(s, s, 1); }
+        if (ringSpots.length) paintRings(1 + Math.sin(t * 4) * .12);
         if (ghost) ghost.material.opacity = .32 + Math.sin(t * 3) * .18;
 
         // ----- sparkles twinkle on the snow mounds -----
