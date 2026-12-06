@@ -512,11 +512,13 @@ startGame({
     }
 
     // ---------- hot-air balloons (levels 9-10): touch → bump + boing, bounce away (instanced) ----------
+    // one spare slot (the +1) stays hidden until a rare surprise might send a golden balloon in
     const balloons = [];
     const NB = level.balloons || 0;
-    const envIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1.15, 14, 12), S(0xffffff), Math.max(1, NB));
-    const basketIM = new THREE.InstancedMesh(new RoundedBoxGeometry(.5, .4, .5, 2, .08), S(0x8d6e63), Math.max(1, NB));
+    const envIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1.15, 14, 12), S(0xffffff), Math.max(1, NB) + 1);
+    const basketIM = new THREE.InstancedMesh(new RoundedBoxGeometry(.5, .4, .5, 2, .08), S(0x8d6e63), Math.max(1, NB) + 1);
     for (const im of [envIM, basketIM]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; scene.add(im); }
+    for (let i = 0; i < envIM.count; i++) { envIM.setMatrixAt(i, ZERO); basketIM.setMatrixAt(i, ZERO); }   // spare slots stay invisible
     for (let i = 0; i < NB; i++) {
       const y0 = rand(6.5, 9);
       envIM.setColorAt(i, tmpC.setHex(RAINBOW[i % RAINBOW.length]));
@@ -528,6 +530,56 @@ startGame({
     }
     if (envIM.instanceColor) envIM.instanceColor.needsUpdate = true; // null when the level has no balloons
 
+    // ---------- rare surprise (about every 3rd level): a rainbow, a V-flock, or a golden balloon ----------
+    // fires once, mid-level, purely decorative — never blocks winning or the autoplay bot
+    const surpriseType = levelIndex % 3 === 2 ? Math.floor(srnd() * 3) : -1;
+    const surpriseAt = rand(7, 14);
+    let surpriseDone = false;
+    // the V-flock is pre-built hidden (3 instanced meshes, 0 draw calls until it flies)
+    const VF = 5, VF_DUR = 9;
+    let vfT = 0, vfBody = null, vfWings = null;
+    const vfStart = new THREE.Vector3();
+    if (surpriseType === 1) {
+      vfBody = new THREE.InstancedMesh(new THREE.SphereGeometry(.3, 8, 6), S(0x6b6b76), VF);
+      vfWings = new THREE.InstancedMesh(new THREE.BoxGeometry(.95, .06, .4), S(0x8a8a96), VF * 2);
+      for (const im of [vfBody, vfWings]) {
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        im.frustumCulled = false; im.visible = false; scene.add(im);
+      }
+    }
+    const vd = new THREE.Object3D(), vwd = new THREE.Object3D(), vbm = new THREE.Matrix4(), vwm = new THREE.Matrix4();
+    const runSurprise = () => {
+      if (surpriseType === 0) {                          // a big rainbow arcs over the town
+        rainbowT = 6; rainbow.visible = true;
+        api.melody([523, 659, 784, 1047, 1319], .12);
+        api.burst(new THREE.Vector3(0, 9, 0), RAINBOW, 24);
+      } else if (surpriseType === 1) {                  // birds fly across in a friendly V
+        vfT = VF_DUR; vfBody.visible = vfWings.visible = true;
+        vfStart.set(srnd() < .5 ? -28 : 28, 10.5, rand(-8, 8));
+        api.melody([784, 880, 1047, 880, 1319], .1);
+        api.sfx('whoosh');
+      } else {                                          // a surprise golden balloon drifts in
+        const i = envIM.count - 1;
+        const a = rand(0, Math.PI * 2);
+        balloons.push({
+          i, x: rand(-BOUND + 4, BOUND - 4), z: rand(-BOUND + 4, BOUND - 4), y0: rand(7, 9.5),
+          vx: Math.cos(a) * .8, vz: Math.sin(a) * .8, ph: rand(0, 6), cool: 0, ry: rand(0, 6),
+        });
+        envIM.setColorAt(i, tmpC.setHex(0xffd700));
+        envIM.instanceColor.needsUpdate = true;
+        api.melody([659, 784, 988], .12);
+        api.burst(new THREE.Vector3(balloons[balloons.length - 1].x, 9, balloons[balloons.length - 1].z), [0xffd700, 0xffffff], 14);
+      }
+    };
+
+    // ---------- easter egg: every level 3★ → fireworks over the town on the menu ----------
+    let allThree = false;
+    try {
+      const sv = JSON.parse(localStorage.getItem('pwa-games:splashy-copter') || '{"stars":[]}').stars;
+      allThree = sv.length >= levels.length && sv.every(v => v >= 3);
+    } catch (e) { /* private mode etc. — no fireworks */ }
+    let menuFwT = .4;
+
     // ---------- copter ----------
     const L1 = levelIndex === 0;                   // level 1: extra-guided for little kids
     const { copter, rollG, rotorG, tailRotor, pilot, nozzle } = makeCopter(THREE);
@@ -538,15 +590,18 @@ startGame({
       const fz = fires.reduce((s, f) => s + f.z, 0) / fires.length;
       copter.rotation.y = Math.atan2(fx - copter.position.x, fz - copter.position.z);
     }
-    // tapping the copter → barrel roll + "whee!"
-    let rollT = 0;
-    const ROLL_DUR = .8;
+    // tapping the copter → barrel roll + pilot waves + a happy loop-the-loop wobble + "whee!"
+    let rollT = 0, wobbleT = 0;
+    const ROLL_DUR = .8, WOBBLE_DUR = 1.4;
     api.onTap(ray => {
       startBg();
       if (rollT <= 0 && ray.intersectObject(copter, true).length) {
-        rollT = ROLL_DUR;
+        rollT = ROLL_DUR; wobbleT = WOBBLE_DUR;
+        pilot.wave();
         blip(300, 1400, .7, 'sine', .1);
         api.sfx('whoosh');
+        api.burst(copter.position.clone().add(new THREE.Vector3(0, 1.5, 0)), [0xffd700, 0xff8fb8, 0xffffff], 12);
+        if (music) music.note(.9);
       }
     });
 
@@ -622,6 +677,7 @@ startGame({
     // ---------- state ----------
     const vel = new THREE.Vector3();
     let won = false, celebrate = 0, fwT = 0;
+    let fountainCool = 0;                               // re-spray cooldown for the park fountain
     // victory happy loop + the pilot waving at fires
     let loopT = 0, pilotWaveT = 2;
     const LOOP_DUR = 1.8;
@@ -689,6 +745,15 @@ startGame({
     return {
       update(dt, input) {
         if (input.actionPressed || input.action || Math.abs(input.x) + Math.abs(input.y) > .01) startBg();
+        // menu backdrop with all levels 3★: fireworks over the town!
+        if (allThree && !api.playing) {
+          menuFwT -= dt;
+          if (menuFwT <= 0) {
+            menuFwT = .7 + Math.random() * .5;
+            api.burst(new THREE.Vector3(rand(-14, 14), rand(9, 16), rand(-14, 6)), pick(RAINBOW), 18);
+            if (api.audio) api.sfx('whoosh');
+          }
+        }
         if (loopT > 0) {
           // happy victory loop: a little vertical circle, nose pitching all the way round
           loopT = Math.max(0, loopT - dt);
@@ -727,6 +792,14 @@ startGame({
           const p = 1 - rollT / ROLL_DUR;
           rollG.rotation.z = p * Math.PI * 2;
           if (rollT === 0) rollG.rotation.z = 0;
+        }
+        // happy tap wobble: little loop-the-loop hops and wiggles on top of normal flight (never blocks play)
+        if (wobbleT > 0 && loopT <= 0) {
+          wobbleT = Math.max(0, wobbleT - dt);
+          const p = 1 - wobbleT / WOBBLE_DUR, w = wobbleT / WOBBLE_DUR;
+          copter.position.y += Math.abs(Math.sin(p * Math.PI * 3)) * .8 * w;
+          copter.rotation.x += Math.sin(p * Math.PI * 6) * .22 * w;
+          copter.rotation.z += Math.sin(p * Math.PI * 5) * .18 * w;
         }
         rotorG.rotation.y += dt * 26;
         tailRotor.rotation.x += dt * 40;
@@ -838,6 +911,24 @@ startGame({
                 blip(850, 480, .25, 'triangle', .1);            // meow slide
                 blip(600, 900, .12, 'triangle', .1, .22);
               }
+            }
+            // spray the park fountain → it shoots water way up with a glug!
+            fountainCool = Math.max(0, fountainCool - dt);
+            if (fountainCool <= 0 && Math.hypot(sx - town.fountain.x, sz - town.fountain.z) < 6.5) {
+              fountainCool = 2.5;
+              town.fountainBlast();
+              blip(180, 900, .5, 'sine', .1); blip(900, 240, .5, 'sine', .09, .35);
+              api.sfx('splash');
+              api.burst(new THREE.Vector3(town.fountain.x, 2.4, town.fountain.z), [0x9fdcff, 0xffffff, 0x66bbff], 16);
+            }
+            // spray a tree → it bursts into flowers!
+            const ti = town.treeAt(sx, sz);
+            if (ti >= 0 && town.bloomTree(ti)) {
+              const [tx2, tz2] = town.treeSpots[ti];
+              api.burst(new THREE.Vector3(tx2, 2.4, tz2), [0xff8fb8, 0xffd23f, 0xffffff, 0xff5566], 16);
+              blip(600, 900, .12, 'triangle', .09); blip(900, 1350, .15, 'triangle', .09, .12);
+              api.sfx('pop');
+              if (music) music.note(1.1);
             }
           }
         }
@@ -1079,6 +1170,30 @@ startGame({
 
         // toy cars cruise along the roads (decoration only)
         updateCars(dt);
+
+        // --- rare surprise + the V-flock flight (decorative, never blocks anything) ---
+        if (surpriseType >= 0 && !surpriseDone && api.time > surpriseAt) { surpriseDone = true; runSurprise(); }
+        if (vfT > 0) {
+          vfT = Math.max(0, vfT - dt);
+          const p = 1 - vfT / VF_DUR, dir = vfStart.x < 0 ? 1 : -1;
+          const hx = vfStart.x + dir * p * 62, hz = vfStart.z + Math.sin(p * Math.PI) * 3;
+          const yaw = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          for (let i = 0; i < VF; i++) {
+            const k = i === 0 ? 0 : Math.ceil(i / 2), side = i % 2 ? 1 : -1;
+            const bx = hx - dir * k * 1.25, bz = hz + side * k * .95;
+            const by = vfStart.y + Math.sin(api.time * 2 + i * 1.3) * .18;
+            vd.position.set(bx, by, bz); vd.rotation.set(0, yaw, 0); vd.scale.setScalar(1); vd.updateMatrix();
+            vfBody.setMatrixAt(i, vd.matrix);
+            vbm.copy(vd.matrix);
+            const flap = Math.sin(api.time * 12 + i * 1.1) * .55;
+            vwd.position.set(-.6, .06, 0); vwd.rotation.set(0, 0, flap); vwd.updateMatrix();
+            vwm.multiplyMatrices(vbm, vwd.matrix); vfWings.setMatrixAt(i * 2, vwm);
+            vwd.position.set(.6, .06, 0); vwd.rotation.set(0, 0, -flap); vwd.updateMatrix();
+            vwm.multiplyMatrices(vbm, vwd.matrix); vfWings.setMatrixAt(i * 2 + 1, vwm);
+          }
+          vfBody.instanceMatrix.needsUpdate = vfWings.instanceMatrix.needsUpdate = true;
+          if (vfT === 0) vfBody.visible = vfWings.visible = false;
+        }
 
         // --- level 10 finale: fireworks in the sky for 2 s, then win ---
         if (celebrate > 0) {

@@ -26,3 +26,12 @@ iteration: 1
 - Decision: which ball first, carry several or deliver; route around the sleeping dog and the robot vacuum.
 - New per level: more balls → dog → bigger room → vacuum → zig-zag balls → balls hiding under the sofa.
 - Cute: shared kitten (big eyes, whiskers, wiggle before pounce), plush cat that winks, pompom to bat. Look: sunny cozy room.
+
+## Task 008 log — easter eggs & surprises
+- Tap the kitten → happy somersault onto its back (paws in the air) + mrrp + pink/white burst. A pounce cancels the roll.
+- Sunbeam nap: stand still 2 s in the warm floor patch (3, −7.5) → kitten curls up, floating "z" bubbles, then a big
+  stretch + boing on waking. Any movement cancels.
+- Rare events (~once per 3 levels): guaranteed butterfly visit through the window on levels 3 & 6 (chime + head-follow);
+  a dancing red laser dot on the finale level (level 8) that sparkles + melody when chased.
+- Secret menu: all levels 3-starred → menu backdrop shows the kitten wearing a golden crown on a pile of yarn.
+- All surprises are invisible (0 draw calls) during normal play; nothing blocks winning or the autoplay bot.

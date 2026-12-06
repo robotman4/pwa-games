@@ -174,8 +174,10 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .24, 1, 8), S(0x8d6e63), TREES);
   const crownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x6cc04a, { roughness: .8 }), TREES * 6);
   trunkIM.frustumCulled = crownIM.frustumCulled = false;
+  const treeScales = [];
   spots.forEach(([x, z], i) => {
     const s = .85 + Math.random() * .5;
+    treeScales.push(s);
     dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
     dummy.position.set(x, .5 * s, z); dummy.scale.set(s, s, s); dummy.updateMatrix();
     trunkIM.setMatrixAt(i, dummy.matrix);
@@ -188,6 +190,38 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
     }
   });
   scene.add(trunkIM, crownIM);
+
+  // ---------- surprise blossoms: a sprayed tree bursts into flowers (1 instanced mesh, hidden until used) ----------
+  const BLOOM_PER = 6;
+  const BLOOM_COLS = [0xff8fb8, 0xffffff, 0xff5566, 0xffd23f, 0xd9c9ff];
+  const bloomIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.14, 6, 5), S(0xffffff), TREES * BLOOM_PER);
+  bloomIM.frustumCulled = false; bloomIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < TREES * BLOOM_PER; i++) {
+    dummy.rotation.set(0, 0, 0); dummy.position.set(0, -10, 0); dummy.scale.setScalar(0); dummy.updateMatrix();
+    bloomIM.setMatrixAt(i, dummy.matrix);
+    bloomIM.setColorAt(i, col.setHex(BLOOM_COLS[i % BLOOM_COLS.length]));
+  }
+  bloomIM.instanceColor.needsUpdate = true;
+  scene.add(bloomIM);
+  // fixed flower spots on each crown
+  const bloomOff = spots.map(([x, z], i) => {
+    const s = treeScales[i], out = [];
+    for (let k = 0; k < BLOOM_PER; k++) {
+      const a = k / BLOOM_PER * Math.PI * 2 + i * 1.7, rr = (.5 + Math.random() * .4) * s;
+      out.push([Math.cos(a) * rr, (1.4 + Math.sin(k * 2.3 + i) * .3) * s + .35, Math.sin(a) * rr]);
+    }
+    return out;
+  });
+  const blooms = new Array(TREES).fill(0);          // 0 = no flowers, otherwise 0→1 pop animation
+  const treeAt = (x, z) => {
+    for (let i = 0; i < spots.length; i++) if (Math.hypot(spots[i][0] - x, spots[i][1] - z) < 2) return i;
+    return -1;
+  };
+  const bloomTree = i => {
+    if (i < 0 || i >= TREES || blooms[i] > 0) return false;
+    blooms[i] = .0001;
+    return true;
+  };
 
   // ---------- flower bushes ----------
   const BUSHES = 10;
@@ -358,23 +392,52 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   const [tx, tz, tr] = truckPos(0);
   truck.position.set(tx, 0, tz); truck.rotation.y = tr;
 
+  // fountain blast: sprayed from below → the fountain shoots way up for a moment
+  let blastT = 0;
+  const fountainBlast = () => { blastT = 1.8; };
+
   return {
+    fountain: { x: PX, z: PZ },
+    treeSpots: spots,
+    treeAt, bloomTree, fountainBlast,
     update(dt, time) {
       tt += dt * 1.1;
       const [x, z, r] = truckPos(tt);
       truck.position.set(x, Math.sin(time * 8) * .02, z);
       truck.rotation.y = r;
       setWheels();
-      // fountain water spheres bob up and down
+      // fountain water spheres bob up and down (and shoot up when blasted)
+      blastT = Math.max(0, blastT - dt);
+      const boost = blastT > 0 ? 1 + blastT * 1.3 : 1;
       for (let i = 0; i < 10; i++) {
         const a = i / 10 * Math.PI * 2;
         const ph = (time * 1.4 + i * .37) % 1;
         dummy.rotation.set(0, 0, 0);
-        dummy.position.set(PX + Math.cos(a) * (.5 + ph * 1), .7 + Math.sin(ph * Math.PI) * .9, PZ + Math.sin(a) * (.5 + ph * 1));
-        dummy.scale.setScalar(1 - ph * .4);
+        dummy.position.set(PX + Math.cos(a) * (.5 + ph * 1) * boost, .7 + Math.sin(ph * Math.PI) * .9 * boost, PZ + Math.sin(a) * (.5 + ph * 1) * boost);
+        dummy.scale.setScalar((1 - ph * .4) * (blastT > 0 ? 1.3 : 1));
         dummy.updateMatrix(); fwDrops.setMatrixAt(i, dummy.matrix);
       }
       fwDrops.instanceMatrix.needsUpdate = true;
+      // blossoming trees: flowers pop on with a springy overshoot, then gently breathe
+      let bloomDirty = false;
+      for (let i = 0; i < TREES; i++) {
+        if (blooms[i] <= 0) continue;
+        blooms[i] = Math.min(1, blooms[i] + dt * 2.2);
+        const t = blooms[i];
+        const s = t < 1 ? Math.max(.05, 1.7 * t - .7 * t * t) * (1 + Math.sin(t * 9) * .12)
+          : 1 + Math.sin(time * 3 + i) * .1;
+        const [tx, tz] = spots[i];
+        for (let k = 0; k < BLOOM_PER; k++) {
+          const [ox, oy, oz] = bloomOff[i][k];
+          dummy.rotation.set(0, 0, 0);
+          dummy.position.set(tx + ox, oy + Math.sin(time * 2.5 + k) * .04, tz + oz);
+          dummy.scale.setScalar(s);
+          dummy.updateMatrix();
+          bloomIM.setMatrixAt(i * BLOOM_PER + k, dummy.matrix);
+        }
+        bloomDirty = true;
+      }
+      if (bloomDirty) bloomIM.instanceMatrix.needsUpdate = true;
     },
   };
 }

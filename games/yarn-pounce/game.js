@@ -313,6 +313,7 @@ startGame({
     cat.object.traverse(o => { if (o.isGroup && Math.abs(o.position.y - .66) < .001 && Math.abs(o.position.z - .36) < .001) head = o; });
     const pos = new T.Vector3(0, 0, 5);
     let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0, faceT = 0, idleT = 0, slowT = 0, sampleT = 0, purrWanted = false;
+    let napT = 0, napping = 0, wakeT = 0; // sunbeam nap state
     const fwd = new T.Vector3();
     const getFwd = () => fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
     const hist = []; // past positions for the yarn trail (sampled ~7×/s so tubes curve smoothly)
@@ -395,19 +396,66 @@ startGame({
       api.melody([784, 1047], .09); api.sfx('star'); // two-tone "mew!" chirp
     }
 
-    // ---------- butterfly easter egg ----------
+    // ---------- butterfly easter egg: RARE — visits only ~1 level in 3, flying in through the window ----------
     const butterfly = new T.Group(); butterfly.visible = false; scene.add(butterfly);
     const wingGeo = new T.CircleGeometry(.22, 8);
     const wingMat = new T.MeshBasicMaterial({ color: 0xa98ad6, side: T.DoubleSide, transparent: true, opacity: .9 });
     const wings = [-1, 1].map(s => { const w = mesh(wingGeo, wingMat, s * .2, 0, 0, butterfly); w.scale.y = .7; return w; });
     mesh(new T.CapsuleGeometry(.05, .3, 3, 6), std(0x4a4a55), 0, 0, 0, butterfly).rotation.x = Math.PI / 2;
-    let butterflyT = 6 + Math.random() * 8, butterflyLife = 0;
+    let butterflyT = index % 3 === 2 ? 7 : 1e9, butterflyLife = 0; // one guaranteed visit on levels 3 & 6
 
-    // taps: plush cat wink, pompom bat
+    // ---------- rare red laser dot (finale level): dances across the floor, chase it for sparkles ----------
+    const laser = new T.Group(); laser.visible = false; scene.add(laser);
+    const laserDot = mesh(new T.CircleGeometry(.14, 12), new T.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: .9, depthWrite: false }), 0, .05, 0, laser);
+    laserDot.rotation.x = -Math.PI / 2;
+    const laserHalo = mesh(new T.CircleGeometry(.34, 14), new T.MeshBasicMaterial({ color: 0xff6060, transparent: true, opacity: .3, depthWrite: false }), 0, .04, 0, laser);
+    laserHalo.rotation.x = -Math.PI / 2;
+    let laserT = index === 7 ? 10 : -1, laserLife = 0, laserGot = false; // one dance on the last level
+
+    // ---------- "z" sleep bubbles for the sunbeam nap (three tiny bars per z, visible only while napping) ----------
+    const zbGeo = new T.BoxGeometry(.16, .05, .035);
+    const zzz = [];
+    for (let i = 0; i < 3; i++) {
+      const g = new T.Group();
+      const zm = () => new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+      mesh(zbGeo, zm(), 0, .09, 0, g);                                   // top bar
+      const mid = mesh(zbGeo, zm(), 0, 0, 0, g); mid.rotation.z = .75; mid.scale.x = 1.5; // diagonal
+      mesh(zbGeo, zm(), 0, -.09, 0, g);                                  // bottom bar
+      g.visible = false; scene.add(g); zzz.push(g);
+    }
+
+    // ---------- secret menu surprise: all levels 3-starred → kitten wears a crown on a pile of yarn ----------
+    const crown = new T.Group(); crown.visible = false;
+    const goldM = std(0xf5c74a, { emissive: 0x8a6510, emissiveIntensity: .3, roughness: .35 });
+    mesh(new T.CylinderGeometry(.16, .19, .14, 10), goldM, 0, 0, 0, crown);
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2;
+      mesh(new T.ConeGeometry(.05, .15, 6), goldM, Math.cos(a) * .15, .13, Math.sin(a) * .15, crown);
+    }
+    mesh(new T.SphereGeometry(.045, 8, 6), std(0xf27a9a, { roughness: .3 }), 0, .01, .18, crown); // little gem
+    if (head) { head.add(crown); crown.position.set(0, .36, 0); crown.scale.setScalar(.9); }
+    else { cat.object.add(crown); crown.position.set(0, 1.55, .3); }
+    const yarnPile = new T.Group(); yarnPile.visible = false; yarnPile.position.set(0, 0, 5); scene.add(yarnPile);
+    [[0, .5, 0, 0], [.8, .45, .3, 1], [-.75, .45, -.2, 2], [.25, .45, -.8, 3], [-.3, .45, .75, 4], [0, 1.15, .05, 5]]
+      .forEach(([x, y, z, c]) => { const m = makeYarnBall(yarnPile, SOFT[c % SOFT.length]); m.position.set(x, y, z); });
+    let crowned = false, wasMenu = false, wiggleT = 0;
+    const isCrowned = () => {
+      try {
+        const s = JSON.parse(localStorage.getItem('pwa-games:yarn-pounce') || '{"stars":[]}').stars || [];
+        return levels.length > 0 && levels.every((_, i) => s[i] === 3);
+      } catch { return false; }
+    };
+
+    // taps: plush cat wink, pompom bat, and — surprise! — the kitten rolls onto its back
+    let rollT = -1;
     api.onTap((ray) => {
       const hitPlush = ray.intersectObject(plush, true);
       if (hitPlush.length) { plushWink = .9; api.sfx('pop'); api.burst(plush.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, .5, 0)), [0xffc2cf, 0xffffff], 8); }
       else if (ray.intersectObject(pompom, false).length) batPompom();
+      else if (rollT < 0 && !pounce && !won && ray.intersectObject(cat.object, true).length) {
+        rollT = 0; cat.happy(1.5); mrrp(); // happy "mrrp!" mid-roll
+        api.burst(new T.Vector3(pos.x, .9, pos.z), [0xffc2cf, 0xffffff, 0xa98ad6], 16);
+      }
     });
     function batPompom() {
       pomSwing = 1; api.sfx('boing');
@@ -459,6 +507,7 @@ startGame({
         cat.wiggle(); cat.setStretch(-1);
       }
       if (pounce) {
+        rollT = -1; cat.object.rotation.x = 0; // a pounce cancels any belly-roll
         pounce.t += dt;
         if (pounce.phase === 'crouch') {
           if (pounce.t >= .25) {
@@ -517,6 +566,41 @@ startGame({
       cat.object.position.set(pos.x, pos.y, pos.z);
       cat.object.rotation.y = yaw;
       cat.update(dt, moveAmt);
+      // belly-roll after a tap: somersault onto the back (paws in the air) and back up
+      if (rollT >= 0) {
+        if (pounce) { rollT = -1; cat.object.rotation.x = 0; }
+        else {
+          rollT += dt;
+          const k = Math.min(rollT / .9, 1);
+          cat.object.rotation.x = Math.sin(k * Math.PI) * Math.PI;
+          cat.object.position.y = pos.y + Math.sin(k * Math.PI) * .45;
+          if (k >= 1) { rollT = -1; cat.object.rotation.x = 0; cat.happy(.6); }
+        }
+      }
+      // ---------- sunbeam nap: stand still in the warm floor patch for 2 s → curl up, "z" bubbles, stretch awake ----------
+      const inBeam = Math.abs(pos.x - 3) < 2.4 && Math.abs(pos.z + 7.5) < 3.2 && pos.y === 0;
+      if (napping > 0) {
+        napping -= dt;
+        if (moving || input.actionPressed) { napping = 0; cat.setStretch(0); cat.object.scale.setScalar(1.6); wakeT = .45; } // any move wakes up
+        else if (napping <= 0) {
+          cat.setStretch(1); wakeT = .45; api.sfx('boing'); // big stretch when waking
+          api.burst(new T.Vector3(pos.x, 1.2, pos.z), [0xfff3c0, 0xffffff], 10);
+        }
+      } else if (wakeT > 0) {
+        wakeT -= dt;
+        if (wakeT <= 0) cat.setStretch(0);
+      } else if (inBeam && !moving && !pounce && !won && rollT < 0 && idleT > .4) {
+        napT += dt;
+        if (napT >= 2) { napT = 0; napping = 5; cat.setStretch(-1); cat.object.scale.set(1.6, 1.32, 1.6); } // curled up, squashed cozy
+      } else napT = 0;
+      zzz.forEach((g, i) => {
+        g.visible = napping > 0;
+        if (!g.visible) return;
+        const k = (api.time * .45 + i / 3) % 1;
+        g.position.set(pos.x + .55 + k * .5, 1.5 + k * 1.7, pos.z + .35);
+        g.scale.setScalar(.7 + k * .9);
+        g.children.forEach(c => { c.material.opacity = .85 * (1 - k); });
+      });
       // turn the head toward the nearest ball (or the butterfly) — very cute
       if (head) {
         if (faceCam) {
@@ -710,7 +794,19 @@ startGame({
       // butterfly visits now and then; the kitten watches it
       decor.update(dt, api.time, balls);
       butterflyT -= dt;
-      if (butterflyT <= 0 && butterflyLife <= 0) { butterflyLife = 8; butterfly.visible = true; butterflyT = 14 + Math.random() * 10; }
+      if (butterflyT <= 0 && butterflyLife <= 0) { butterflyLife = 8; butterfly.visible = true; api.melody([880, 1175], .1); } // one gentle chime as it arrives
+      // laser dot: dances in on the finale level, chased for a sparkle
+      if (laserT > 0) { laserT -= dt; if (laserT <= 0) { laserLife = 12; laser.visible = true; api.sfx('tap'); } }
+      if (laserLife > 0) {
+        laserLife -= dt;
+        laser.position.set(Math.sin(api.time * 1.2) * 6, 0, -2 + Math.sin(api.time * 1.9 + 1.3) * 5);
+        laserHalo.scale.setScalar(1 + Math.sin(api.time * 9) * .25);
+        if (!laserGot && Math.hypot(laser.position.x - pos.x, laser.position.z - pos.z) < 1.3) {
+          laserGot = true; laserLife = 0; laser.visible = false;
+          api.burst(new T.Vector3(laser.position.x, .4, laser.position.z), [0xffd23f, 0xff6060, 0xffffff], 24);
+          api.sfx('star'); api.melody([784, 988, 1319], .09); cat.happy(1.5);
+        } else if (laserLife <= 0) laser.visible = false;
+      }
       if (butterflyLife > 0) {
         butterflyLife -= dt;
         const k = 1 - butterflyLife / 8;
@@ -831,6 +927,16 @@ startGame({
         updateBalls(dt);
         updateTrails(dt);
         updateExtras(dt);
+        // menu backdrop: if every level is 3-starred, the kitten poses with a crown on a pile of yarn
+        const menuMode = !api.playing;
+        if (menuMode !== wasMenu) { wasMenu = menuMode; if (menuMode) crowned = isCrowned(); }
+        crown.visible = yarnPile.visible = crowned && menuMode;
+        if (crowned && menuMode) {
+          cat.object.position.set(0, 1.55, 5);
+          cat.object.rotation.set(0, .3 + Math.sin(api.time * .6) * .35, 0);
+          wiggleT -= dt;
+          if (wiggleT <= 0) { wiggleT = 2.5; cat.wiggle(); cat.happy(1); }
+        }
         frameShot(); // chase camera: kitten + current goal kept inside the safe screen area
       },
       autoplay() {

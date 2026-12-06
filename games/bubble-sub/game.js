@@ -59,7 +59,7 @@ function makeFish(color, s = 1) {
 // ---------- the submarine ----------
 function makeSub() {
   const sub = new THREE.Group(), hull = new THREE.Group(); sub.add(hull);
-  const Y = mat(0xffd23f), O = mat(0xff8c42), metal = mat(0x9fb2bd, { roughness: .35 });
+  const Y = mat(0xffd23f), O = mat(0xff8a3d), metal = mat(0x9fb2bd, { roughness: .35 });
   const add = (ge, m, p, sc = [1, 1, 1], rot) => { const me = new THREE.Mesh(ge, m); me.position.set(...p); me.scale.set(...sc); if (rot) me.rotation.set(...rot); me.castShadow = true; hull.add(me); return me; };
   add(geo.sphHi, Y, [0, 0, 0], [1.15, .9, 1.45]);                          // fat round hull
   add(geo.sphHi, Y, [0, -.06, -1.2], [.72, .58, .62]);                     // nose bump
@@ -103,16 +103,22 @@ function instances(scene, ge, material, list, colors) {
 
 // ---------- lush reef: dunes, coral clusters, seaweed ribbons, rocks, starfish, shells ----------
 function buildReef(scene, rng, level, avoid) {
-  // sandy floor with gentle dunes (blue-beige, underwater)
+  // warm sunny sand floor with gentle dunes
+  const sandY = (x, z) => Math.sin(x * .25) * Math.cos(z * .22) * .5 + Math.sin((x + z) * .11) * .4;
   const fg = new THREE.PlaneGeometry(110, 110, 44, 44); fg.rotateX(-Math.PI / 2);
   const pos = fg.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i, Math.sin(x * .25) * Math.cos(z * .22) * .5 + Math.sin((x + z) * .11) * .4);
-  }
+  for (let i = 0; i < pos.count; i++) pos.setY(i, sandY(pos.getX(i), pos.getZ(i)));
   fg.computeVertexNormals();
-  const floor = new THREE.Mesh(fg, mat(0xd9cfa0, { roughness: .9 }));
+  const floor = new THREE.Mesh(fg, mat(0xf4e3b5, { roughness: .9 }));
   floor.receiveShadow = true; scene.add(floor);
+
+  // gentle darker ripple stripes on the sand
+  const ripples = [];
+  for (let i = 0; i < 18; i++) {
+    const a = rng() * TAU, r = 3 + rng() * 26, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    ripples.push({ p: [x, sandY(x, z) + .05, z], r: [-Math.PI / 2, 0, rng() * TAU], s: [1.6 + rng() * 2.6, .35 + rng() * .3, 1] });
+  }
+  instances(scene, geo.disc, mat(0xe8d39c, { roughness: .9 }), ripples);
 
   const free = (x, z) => avoid.every(a => Math.hypot(a[0] - x, a[1] - z) > 3.5) && Math.hypot(x, z) < 30;
   const spot = () => { for (let k = 0; k < 20; k++) { const a = rng() * TAU, r = 4 + rng() * 25; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (free(x, z)) return [x, z]; } return null; };
@@ -124,68 +130,57 @@ function buildReef(scene, rng, level, avoid) {
   const sparks = Array.from({ length: 30 }, () => ({ x: (rng() - .5) * 90, z: (rng() - .5) * 90, ph: rng() * TAU }));
   scene.add(sparkle);
 
-  // caustics: ~20 soft additive light ellipses that drift and wobble on the sand
+  // caustics: ~30 bright additive light patches drifting and wobbling on the sand
   const caustics = new THREE.InstancedMesh(geo.disc,
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .15, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }), 20);
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false }), 30);
   caustics.renderOrder = 2; scene.add(caustics);
-  const caus = Array.from({ length: 20 }, () => ({ x: (rng() - .5) * 70, z: (rng() - .5) * 70, s: 1.2 + rng() * 2.2, ph: rng() * TAU, rot: rng() * TAU }));
+  const caus = Array.from({ length: 30 }, () => ({ x: (rng() - .5) * 66, z: (rng() - .5) * 66, s: 1.2 + rng() * 2.2, ph: rng() * TAU, rot: rng() * TAU }));
 
-  // pink branching coral = dense clusters of tilted capsules
-  const branch = [], branchC = [];
-  const CORAL_COLORS = [0xff7aa2, 0xff9e7a, 0xc08cff, 0xff6f91];
-  for (let i = 0; i < 15; i++) {
-    const s = spot(); if (!s) continue;
-    const col = CORAL_COLORS[i % CORAL_COLORS.length];
-    const n = 5 + Math.floor(rng() * 3);
+  // dense saturated coral clusters: every ~7 units along the level edge + hugging each parent home
+  const CORALS = [0xff5fa2, 0xff7f50, 0xa35cff, 0xffd84a, 0x2ed1c5];
+  const clusters = [];
+  const edgeN = Math.round(TAU * 26 / 7);
+  for (let i = 0; i < edgeN; i++) {
+    const a = i / edgeN * TAU + (rng() - .5) * .35, r = 26 + (rng() - .5) * 5;
+    clusters.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  (level.homes || []).forEach(h => { // 3 extra clusters around each parent home
+    for (let k = 0; k < 3; k++) {
+      const a = rng() * TAU, d = 3.7 + rng() * .9;
+      clusters.push([h[1] + Math.cos(a) * d, h[2] + Math.sin(a) * d]);
+    }
+  });
+  const branch = [], branchC = [], bump = [], bumpC = [], fans = [], fanC = [], tubes = [], tubeC = [];
+  clusters.forEach((c, ci) => {
+    const n = 5 + Math.floor(rng() * 8); // 5–12 mixed pieces per cluster
     for (let b = 0; b < n; b++) {
-      const a = rng() * TAU, lean = .25 + rng() * .5, h = .9 + rng() * 1.3;
-      branch.push({ p: [s[0] + Math.cos(a) * .35, h * .45, s[1] + Math.sin(a) * .35], r: [Math.sin(a) * lean, 0, Math.cos(a) * -lean], s: [.16 + rng() * .1, h * .5, .16 + rng() * .1] });
-      branchC.push(new THREE.Color(rng() < .3 ? light(col, .3) : col));
+      const a = rng() * TAU, d = rng() * 1.1;
+      const x = c[0] + Math.cos(a) * d, z = c[1] + Math.sin(a) * d, y0 = sandY(x, z);
+      const col = CORALS[(ci + b) % CORALS.length];
+      const kind = Math.floor(rng() * 4);
+      if (kind === 0) { // tilted branching capsule
+        const lean = .25 + rng() * .5, h = .9 + rng() * 1.3;
+        branch.push({ p: [x, y0 + h * .45, z], r: [Math.sin(a) * lean, 0, Math.cos(a) * -lean], s: [.16 + rng() * .1, h * .5, .16 + rng() * .1] });
+        branchC.push(new THREE.Color(rng() < .3 ? light(col, .3) : col));
+      } else if (kind === 1) { // brain coral with a lighter knob
+        const br = .35 + rng() * .4;
+        bump.push({ p: [x, y0 + br * .5, z], s: [br, br * .8, br] }); bumpC.push(new THREE.Color(col));
+        bump.push({ p: [x + (rng() - .5) * .3, y0 + br * .95, z + (rng() - .5) * .3], s: [br * .45, br * .45, br * .45] }); bumpC.push(new THREE.Color(light(col, .35)));
+      } else if (kind === 2) { // upright sea fan
+        const h = .9 + rng() * .9, ry = rng() * TAU;
+        fans.push({ p: [x, y0 + h * .55, z], r: [(rng() - .5) * .3, ry, (rng() - .5) * .25], s: [h * .7, h, .09] });
+        fanC.push(new THREE.Color(rng() < .3 ? light(col, .3) : col));
+      } else { // open tube coral
+        const h = .7 + rng() * 1.1;
+        tubes.push({ p: [x, y0 + h * .5, z], r: [(rng() - .5) * .25, 0, (rng() - .5) * .25], s: [.5 + rng() * .3, h, .5 + rng() * .3] });
+        tubeC.push(new THREE.Color(rng() < .25 ? light(col, .35) : col));
+      }
     }
-  }
-  instances(scene, geo.cap, mat(0xffffff, { roughness: .55 }), branch, branchC);
-
-  // brain coral = bumpy sphere clusters (orange / purple)
-  const bump = [], bumpC = [];
-  for (let i = 0; i < 13; i++) {
-    const s = spot(); if (!s) continue;
-    const col = [0xb98cff, 0xffa53f, 0xff7aa2][i % 3], r = .6 + rng() * .7;
-      bump.push({ p: [s[0], r * .5, s[1]], s: [r, r * .8, r] }); bumpC.push(new THREE.Color(col));
-      for (let b = 0; b < 7; b++) {
-        const a = rng() * TAU, e = rng() * .9, br = r * (.3 + rng() * .18);
-        bump.push({ p: [s[0] + Math.cos(a) * Math.sin(e) * r * .8, r * .5 + Math.cos(e) * r * .55, s[1] + Math.sin(a) * Math.sin(e) * r * .8], s: [br, br, br] });
-        bumpC.push(new THREE.Color(light(col, .38)));
-    }
-  }
-  instances(scene, geo.sph, mat(0xffffff, { roughness: .6 }), bump, bumpC);
-
-  // yellow fan coral = thin flattened spheres, standing upright facing random ways
-  const fans = [], fanC = [];
-  for (let i = 0; i < 12; i++) {
-    const s = spot(); if (!s) continue;
-    const col = [0xffd23f, 0xffb347][i % 2];
-    const n = 2 + Math.floor(rng() * 2), ry = rng() * TAU;
-    for (let b = 0; b < n; b++) {
-      const h = .9 + rng() * .9;
-      fans.push({ p: [s[0] + Math.cos(ry + 1.57) * (b - n * .5) * .5, h * .55, s[1] + Math.sin(ry + 1.57) * (b - n * .5) * .5], r: [(rng() - .5) * .3, ry, (rng() - .5) * .25], s: [h * .7, h, .09] });
-      fanC.push(new THREE.Color(rng() < .3 ? light(col, .3) : col));
-    }
-  }
-  instances(scene, geo.sph, mat(0xffffff, { roughness: .55 }), fans, fanC);
-
-  // blue tube coral = clusters of open cylinders
+  });
   const tubeGe = new THREE.CylinderGeometry(.16, .22, 1, 10, 1, true);
-  const tubes = [], tubeC = [];
-  for (let i = 0; i < 9; i++) {
-    const s = spot(); if (!s) continue;
-    const col = [0x4f9dff, 0x6fd0ff][i % 2];
-    const n = 3 + Math.floor(rng() * 2);
-    for (let b = 0; b < n; b++) {
-      const h = .7 + rng() * 1.1, a = rng() * TAU, d = rng() * .45;
-      tubes.push({ p: [s[0] + Math.cos(a) * d, h * .5, s[1] + Math.sin(a) * d], r: [(rng() - .5) * .25, 0, (rng() - .5) * .25], s: [.5 + rng() * .3, h, .5 + rng() * .3] });
-      tubeC.push(new THREE.Color(rng() < .25 ? light(col, .35) : col));
-    }
-  }
+  instances(scene, geo.cap, mat(0xffffff, { roughness: .55 }), branch, branchC);
+  instances(scene, geo.sph, mat(0xffffff, { roughness: .6 }), bump, bumpC);
+  instances(scene, geo.sph, mat(0xffffff, { roughness: .55 }), fans, fanC);
   instances(scene, tubeGe, mat(0xffffff, { roughness: .5, side: THREE.DoubleSide }), tubes, tubeC);
 
   // sea anemones: purple base + many short swaying pink tentacles (animated below)
@@ -198,8 +193,8 @@ function buildReef(scene, rng, level, avoid) {
       anemTent.push({ x: s[0] + Math.cos(a) * .28, z: s[1] + Math.sin(a) * .28, a, ph: rng() * TAU });
     }
   }
-  instances(scene, geo.sph, mat(0x9b5fc0, { roughness: .5 }), anemBase);
-  const tentMesh = instances(scene, geo.cap, mat(0xff8fc0, { roughness: .45 }), anemTent.map(() => ({ p: [0, -10, 0] })));
+  instances(scene, geo.sph, mat(0xa35cff, { roughness: .5 }), anemBase);
+  const tentMesh = instances(scene, geo.cap, mat(0xff5fa2, { roughness: .45 }), anemTent.map(() => ({ p: [0, -10, 0] })));
 
   // fewer but thicker seaweed: bent ribbon strips, swaying (2 greens)
   const ribbon = new THREE.PlaneGeometry(.62, 1, 1, 6);
@@ -242,6 +237,15 @@ function buildReef(scene, rng, level, avoid) {
     scene.add(ray); rays.push(ray);
   }
 
+  // schools of tiny bright background fish swimming in slow loops in the distance
+  const mkSchool = (cols, R, y, spd) => ({
+    N: 15, R, y, spd, t: 0,
+    mesh: instances(scene, geo.sph, mat(0xffffff, { roughness: .4 }),
+      Array.from({ length: 15 }, () => ({ p: [0, -30, 0], s: [.1, .08, .17] })),
+      Array.from({ length: 15 }, (_, i) => new THREE.Color(cols[i % cols.length]))),
+  });
+  const schools = [mkSchool([0xffd23f, 0xff8a3d, 0xffd84a], 24, 6.5, .12), mkSchool([0xff5fa2, 0x6fd6ff, 0xffffff], 28, 9, -.09)];
+
   const UP = new THREE.Vector3(0, 1, 0);
   return {
     update(t) {
@@ -261,7 +265,8 @@ function buildReef(scene, rng, level, avoid) {
       tentMesh.instanceMatrix.needsUpdate = true;
       caus.forEach((c, i) => {
         const s = c.s * (1 + Math.sin(t * .9 + c.ph) * .25);
-        P.set(c.x + Math.sin(t * .1 + c.ph) * 1.5, 1, c.z + Math.cos(t * .08 + c.ph) * 1.5);
+        const cx2 = c.x + Math.sin(t * .1 + c.ph) * 1.5, cz2 = c.z + Math.cos(t * .08 + c.ph) * 1.5;
+        P.set(cx2, sandY(cx2, cz2) + .18, cz2);
         E.set(-Math.PI / 2, 0, c.rot + t * .05); Q.setFromEuler(E); S.set(s, s * .6, 1);
         M4.compose(P, Q, S); caustics.setMatrixAt(i, M4);
       });
@@ -273,6 +278,16 @@ function buildReef(scene, rng, level, avoid) {
       });
       sparkle.instanceMatrix.needsUpdate = true;
       rays.forEach((r, i) => { r.rotation.z = Math.sin(t * .15 + i * 2) * .06; r.rotation.x = Math.cos(t * .12 + i) * .05; });
+      schools.forEach((sc, si) => {
+        for (let i = 0; i < sc.N; i++) {
+          const a = t * sc.spd + si * 2.4 + i / sc.N * .9; // arc spread behind the leader
+          const r = sc.R + Math.sin(i * 2.7) * 1.4;
+          P.set(Math.cos(a) * r, sc.y + Math.sin(i * 1.9) * .9 + Math.sin(t * 1.5 + i) * .25, Math.sin(a) * r);
+          E.set(0, sc.spd > 0 ? -a : Math.PI - a, Math.sin(t * 3 + i) * .12); Q.setFromEuler(E);
+          S.set(.1, .08, .17); M4.compose(P, Q, S); sc.mesh.setMatrixAt(i, M4);
+        }
+        sc.mesh.instanceMatrix.needsUpdate = true;
+      });
     },
   };
 }
@@ -390,12 +405,12 @@ startGame({
   build(api, level, index) {
     if (music) { music.stop(); music = null; }
     const { scene } = api, rng = mulberry(index * 991 + 7);
-    scene.background = new THREE.Color(0x3cbfd0);
-    scene.fog = new THREE.Fog(0x3cbfd0, 8, 45);
-    // underwater tint: teal hemisphere light + pale sun from above
+    scene.background = new THREE.Color(0x5fd3e0);
+    scene.fog = new THREE.Fog(0x5fd3e0, 25, 70); // nearby keeps full color, only far distance fades to turquoise
+    // bright sunny lagoon: white sky bounce, white sun — never tint the materials
     scene.traverse(o => {
-      if (o.isHemisphereLight) { o.color.set(0x9ff0ff); o.groundColor.set(0x2a7f8f); }
-      if (o.isDirectionalLight) { o.color.set(0xe8fbff); o.position.set(0, 40, 5); }
+      if (o.isHemisphereLight) { o.color.set(0xffffff); o.groundColor.set(0x9fd8d0); o.intensity = 1.1; }
+      if (o.isDirectionalLight) { o.color.set(0xffffff); o.intensity = 1.6; o.position.set(0, 40, 5); }
     });
 
     // ----- actors -----
@@ -460,7 +475,7 @@ startGame({
         for (let k = 0; k < 3; k++) {
           const h = 1.4 + rng() * 1.4;
           list.push({ p: [x + (rng() - .5) * 1.6, h * .45, z + (rng() - .5) * 1.2], r: [(rng() - .5) * .4, 0, (rng() - .5) * .4], s: [.22, h * .5, .22] });
-          cols.push(new THREE.Color([0xff6f91, 0xc08cff, 0xff9e7a][Math.floor(rng() * 3)]));
+          cols.push(new THREE.Color([0xff5fa2, 0xa35cff, 0xff7f50][Math.floor(rng() * 3)]));
         }
       }
       instances(scene, geo.cap, mat(0xffffff, { roughness: .5 }), list, cols);
