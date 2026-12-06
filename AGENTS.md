@@ -81,7 +81,7 @@ Keep only ONE music instance alive (module-level variable; stop the old one in b
 cylinders/cones 6–8 segments, capsules (2, 6). 300 flowers × a 2,000-triangle flower = 600k: too much.
 
 ## Pacing and controls (player feedback)
-Each level should take a calm player 1–2 minutes (par ~60–120 s); worlds must be big enough for that. Controls must be gentle:
+Each level should take a calm player 1–2 minutes; the test fails any level the autoplay bot wins in under 40 s (bot is faster than a kid); worlds must be big enough for that. Controls must be gentle:
 smoothed steering, turn rates ≤ ~1.8 rad/s, gentle acceleration. Small kids can't handle twitchy controls.
 
 ## Camera rule

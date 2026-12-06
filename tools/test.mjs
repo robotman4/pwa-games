@@ -85,6 +85,8 @@ try {
     await page.evaluate(() => window.__game.autoplay(false));
     if (i === 2) await page.screenshot({ path: join(shots, 'bot-level-3.png') });
     check(`level ${i + 1} beatable by autoplay`, hasBot && (b.won || b.screen !== 'play'), hasBot ? `screen=${b.screen} gameTime=${b.time.toFixed(1)} par=${b.par} hits=${b.hits}` : 'no autoplay() returned from build()');
+    // pacing (player feedback: 1–2 min per level). The bot is faster than a child, so ≥ 40 s of bot time ≈ 60+ s for a kid.
+    if (hasBot && b.won && !process.env.NO_PACING) check(`level ${i + 1} lasts ≥ 40 s (bot time)`, b.time >= 40, `botTime=${b.time.toFixed(1)}`);
     const lv = { botTime: +b.time.toFixed(1), botHits: b.hits,
       level: i + 1, startObjects: s0.objects, timeAdvanced: s1.time > s0.time, hitsDuringDrive: s1.hits,
       resultScreen: s2.screen === 'result', calls: s1.calls, tris: s1.tris, fps: Math.round(s1.fps), newErrors: errors.slice(before),
