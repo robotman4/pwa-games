@@ -5,6 +5,7 @@ import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
   makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad } from './scenery.js';
 import { makeSeason, makePines } from './seasons.js';
+import { themeFor, addMood } from './themes.js';
 import { levels } from './levels.js';
 import { startMusic } from '../../shared/music.js';
 import { makeSkyEvent, makeSecretStar, makeGoldenTrail, makePartyHat, RAINBOW, GOLD } from './surprise.js';
@@ -19,18 +20,17 @@ startGame({
   build(api, level, index) {
     if (music) { music.stop(); music = null; } // only ONE music instance alive
     const { scene } = api;
-    scene.background = new THREE.Color(level.evening ? 0xff9950 : level.winter ? 0xbcd4e8 : level.season === 'autumn' ? 0xf4d8a4 : 0x9fd3f5);
-    // warm golden-hour light: low sun + blue sky / grass-green bounce
+    // per-level mood: sky, sun color/angle, hemisphere bounce, ground tint, optional fog (themes.js)
+    const theme = themeFor(level, index);
+    scene.background = new THREE.Color(theme.sky);
+    if (theme.fog) scene.fog = new THREE.Fog(theme.sky, theme.fog.near, theme.fog.far);
     scene.traverse(o => {
       if (o.isDirectionalLight) {
-        o.color.set(level.evening ? 0xffa050 : level.winter ? 0xeef2ff : level.season === 'autumn' ? 0xffe0a8 : 0xffe2b0); o.intensity = level.evening ? 2 : 2.2;
-        o.position.set(30, level.evening ? 9 : 14, 22);
-        // NOTE: real shadow maps are off — the engine disposes all materials on every level
-        // load, which forces the software renderer to recompile the shadow shader variants
-        // (~1 s freeze per level on slow GPUs). We paint soft blob shadows instead.
+        o.color.set(theme.sun); o.intensity = theme.sunI; o.position.set(theme.sunPos[0], theme.sunPos[1], theme.sunPos[2]);
+        // NOTE: real shadow maps are off (shader-recompile hitch on slow GPUs) — soft blob shadows instead.
         o.castShadow = false;
       } else if (o.isHemisphereLight) {
-        o.color.set(level.evening ? 0xffc890 : level.winter ? 0xdfe9ff : 0xbfe3ff); o.groundColor.set(level.winter ? 0xdfe8f2 : level.season === 'autumn' ? 0xbfb05a : 0x9bc46a); o.intensity = 1.5;
+        o.color.set(theme.hemi); o.groundColor.set(theme.hemiGround); o.intensity = 1.5;
       }
     });
     // soft painted blob shadow (one shared geometry + material, very cheap)
@@ -43,7 +43,7 @@ startGame({
     };
 
     // ----- ground -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(level.winter ? 0xeef3fa : level.season === 'autumn' ? 0xa8b85a : 0x86cc57));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(theme.ground));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
     // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
@@ -178,6 +178,8 @@ startGame({
     }
     // seasonal decor: autumn leaves/pumpkins/leaf piles, or winter snow/ice/snowman
     const season = makeSeason(scene, level, road, rnd);
+    // hero landmark + time-of-day touch for levels 1–10 (themes.js); 11–12 keep autumn/winter
+    const mood = addMood(scene, index, level, curve, rnd, nearRoad);
 
     // ----- rocks, pebbles, puddles -----
     makeRocks(scene, rnd, nearRoad);
@@ -529,6 +531,7 @@ startGame({
         // mud bubbles pulse
         mudBubbles.forEach(b => { b.m.scale.y = b.r * (1 + Math.sin(api.time * 3 + b.ph) * .5); });
         if (season) season.update(dt, api, truck); // autumn leaves & piles / winter snowfall & snowman
+        if (mood) mood.update(dt, api.time); // windmill sails, dew sparkles, boat rocking, lamp twinkle…
 
         // winter finale: fireworks while the farm family waves goodbye
         if (finaleT > 0) {

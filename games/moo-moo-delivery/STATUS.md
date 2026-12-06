@@ -30,3 +30,6 @@ Finesse "Don't spill the milk!": every crate on the truck has a slosh value — 
 - New per level: more houses → sheep → mud → bridges/streams → duck crossing → narrow fenced lanes → evening finale.
 - Cute: chibi families (shared toys), smiling cows, cream milk truck with cow logo, honk-to-moo, golden chicken egg.
 - Look: golden-hour hills, smooth winding road, fences, buttercups — close to ref. Verdict: publish, keep polishing from feedback.
+
+## Log (task 013)
+New themes.js: every level 1–10 now has its own time of day & place — themeFor() drives sky/sun color/angle/hemisphere/ground tint (+ dense fog for the misty level), and addMood() places a hero landmark near the start: 1 golden-morning home farm (veggie patch, water pump, low sun disc), 2 windmill on a hill (spinning sails), 3 misty duck pond (pulsing dew sparkles, fog), 4 apple-tree orchard rows, 5 lavender field + beehives, 6 after-rain rainbow + roadside puddles, 7 lakeside with sailboat & jetty, 8 sunflower rows + parked red tractor, 9 golden-hour sunset (big low sun), 10 evening with glowing lanterns along the road + first stars. Levels 11–12 keep autumn/winter. Routes, difficulty and mechanics untouched; all landmark meshes instanced/merged (max 201 draw calls, 160k tris). Test PASS (12).
