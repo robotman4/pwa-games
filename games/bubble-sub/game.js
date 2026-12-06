@@ -2,7 +2,8 @@ import { startGame, THREE } from '../../shared/engine.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { makeChibi } from '../../shared/toys.js';
 import { startMusic } from '../../shared/music.js';
-import { addReef } from '../../shared/reef.js';
+import { addReef } from './reef-lite.js';
+import { addKelp, makeShip, makeOctopus, addCave, addLoopCurrent, glowify, addGlowPool } from './props.js';
 import { TAU, mulberry, geo, mat, basic, light, dark, sandY, instances, buildReef } from './seascape.js';
 
 // ---------- little helpers ----------
@@ -190,6 +191,43 @@ const levels = [
     jellies: [[[8, 6], [8, -4]], [[12, 10], [18, 8]]],
     urchins: [[-8, 0], [10, -10]],
     currents: [], tunnel: { x: 6, gap: [-2.5, 2.5] }, turtle: true },
+  // 6 — kelp forest maze: tall swaying kelp walls with gaps; babies hide between the stems
+  { par: 75, start: [0, 18],
+    babies: [[0xff7aa2, -6, -9, 0], [0xff7aa2, -6, 4, 0], [0xffa53f, 6, -3, 1], [0xffa53f, 6, 9, 1], [0xb98cff, 3, -11, 2]],
+    homes: [[0xff7aa2, -20, -15], [0xffa53f, 20, -13], [0xb98cff, 0, -24]],
+    jellies: [], urchins: [], currents: [], turtle: false,
+    kelp: [
+      { axis: 'z', at: -12, from: -14, to: 14, gaps: [[-4, 0]] },
+      { axis: 'z', at: 0, from: -14, to: 10, gaps: [[2, 6]] },
+      { axis: 'z', at: 12, from: -14, to: 14, gaps: [[-8, -4]] },
+      { axis: 'x', at: -6, from: -12, to: 12, gaps: [[4, 8]] },
+      { axis: 'x', at: 6, from: -12, to: 12, gaps: [[-8, -4]] },
+    ] },
+  // 7 — sunken ship: babies hide inside/around the wreck; a friendly octopus waves
+  { par: 80, start: [0, 17],
+    babies: [[0xff7aa2, 8, -4, 0], [0xff7aa2, 11, -9, 0], [0xff7aa2, 7, -11, 0], [0x59a7ff, -8, 3, 1], [0x59a7ff, -16, -6, 1]],
+    homes: [[0xff7aa2, -16, -15], [0x59a7ff, 17, 9]],
+    jellies: [[[6, 8], [6, -2]]], urchins: [[-4, -10]], currents: [], turtle: false,
+    ship: { x: 9, z: -7, rot: -.6 }, octopus: [-12, 9] },
+  // 8 — glowing cave: darker water, emissive coral, glow-in-the-dark babies, rays at the entrance
+  { par: 85, start: [0, 18], cave: true,
+    babies: [[0xff7aa2, -10, 8, 0], [0xff7aa2, 9, 10, 0], [0x59a7ff, -6, -5, 1], [0x59a7ff, 6, -7, 1], [0x59a7ff, 0, -11, 1]],
+    homes: [[0xff7aa2, -8, -9], [0x59a7ff, 8, -9]],
+    jellies: [], urchins: [], currents: [], turtle: false },
+  // 9 — big current loop: ride the circular current around the reef; crossing it is tricky
+  { par: 85, start: [0, 13],
+    babies: [[0xff7aa2, 13, 1, 0], [0xff7aa2, 6, -11, 0], [0xffa53f, -8, -10, 1], [0xffa53f, -12.5, -4, 1], [0x59a7ff, 10, 8, 2], [0x59a7ff, -5, 12, 2]],
+    homes: [[0xff7aa2, -19, -14], [0xffa53f, 21, -5], [0x59a7ff, -4, -23]],
+    jellies: [], urchins: [[4, 4]], currents: [], turtle: false,
+    loop: { r: 13, w: 5, s: 6 } },
+  // 10 — grand finale: 4 families, jellyfish, a current and the turtle; a big parade when all are home
+  { par: 110, start: [2, 20], parade: true,
+    babies: [[0xff7aa2, -14, 10, 0], [0xff7aa2, 14, 12, 0], [0x59a7ff, -17, -6, 1], [0x59a7ff, 17, -8, 1],
+             [0xffa53f, -7, -14, 2], [0xffa53f, 8, -16, 2], [0xb98cff, -20, 3, 3], [0xb98cff, 20, 2, 3]],
+    homes: [[0xff7aa2, -12, -19], [0x59a7ff, 12, -19], [0xffa53f, -21, 9], [0xb98cff, 21, 9]],
+    jellies: [[[0, 6], [0, -8]], [[10, 14], [16, 8]], [[-14, 13], [-8, 17]]],
+    urchins: [[6, -4], [-8, -2]],
+    currents: [{ at: 2, w: 6, dx: 1, dz: 0 }], turtle: true },
 ];
 
 const FISH_SPACING = 1.2, PICK_R = 2.4, HOME_R = 4.2, CRUISE_Y = 2.3, SPEED = 8.5;
@@ -206,6 +244,14 @@ startGame({
       if (o.isHemisphereLight) { o.color.set(0xffffff); o.groundColor.set(0x9fd8d0); o.intensity = 1.1; }
       if (o.isDirectionalLight) { o.color.set(0xffffff); o.intensity = 1.6; o.position.set(0, 40, 5); }
     });
+    if (level.cave) { // the glowing cave: darker water, only the coral and homes light the way
+      scene.background = new THREE.Color(0x16324e);
+      scene.fog = new THREE.Fog(0x16324e, 20, 60);
+      scene.traverse(o => {
+        if (o.isHemisphereLight) o.intensity = .45;
+        if (o.isDirectionalLight) o.intensity = .5;
+      });
+    }
 
     // ----- actors -----
     const { sub, hull, prop, pilot } = makeSub();
@@ -257,7 +303,7 @@ startGame({
     // ----- decor -----
     const avoid = [level.start, ...babies.map(b => [b.hide.x, b.hide.z]), ...homes.map(h => [h.x, h.z])];
     const reef = buildReef(scene, rng, level, avoid);
-    babies.forEach(c => { // tuck each baby right next to a coral cluster, peeking out from behind it
+    if (!level.kelp && !level.ship) babies.forEach(c => { // tuck each baby right next to a coral cluster, peeking out from behind it
       let best = null, bd = 1e9;
       reef.centers.forEach(cc => { const d = Math.hypot(cc[0] - c.root.position.x, cc[1] - c.root.position.z); if (d < bd) { bd = d; best = cc; } });
       if (!best) return;
@@ -274,16 +320,43 @@ startGame({
       }
     });
     makeChest(scene, (rng() - .5) * 30, (rng() - .5) * 30);
-    const bubbles = buildBubbles(scene, 90);
+    const bubbles = buildBubbles(scene, 60);
     scene.add(bubbles.mesh);
+
+    // ----- new props (levels 6-10): kelp maze, shipwreck + octopus, glowing cave, current loop -----
+    let kelp = null, kelpPos = null, octo = null, octoFx = 0, cave = null, loopVis = null;
+    if (level.kelp) {
+      const stalks = [];
+      level.kelp.forEach(w => {
+        const n = Math.max(1, Math.round((w.to - w.from) / 2.4));
+        for (let i = 0; i <= n; i++) {
+          const s = w.from + i * (w.to - w.from) / n;
+          if (w.gaps.some(g => s > g[0] && s < g[1])) continue; // gaps are the maze paths
+          stalks.push(w.axis === 'z'
+            ? { x: w.at + (rng() - .5) * .8, z: s, h: 5.5 + rng() * 2.5, ph: rng() * TAU }
+            : { x: s, z: w.at + (rng() - .5) * .8, h: 5.5 + rng() * 2.5, ph: rng() * TAU });
+        }
+      });
+      kelp = addKelp(scene, stalks);
+      kelpPos = stalks.map(s => [s.x, s.z]);
+    }
+    if (level.ship) makeShip(scene, level.ship.x, level.ship.z, level.ship.rot);
+    if (level.octopus) {
+      octo = makeOctopus(); octo.root.position.set(level.octopus[0], .3, level.octopus[1]); scene.add(octo.root);
+    }
+    if (level.cave) {
+      cave = addCave(scene, 0, -2, rng, avoid);
+      babies.forEach(f => { glowify(f.root); addGlowPool(scene, f.hide.x, f.hide.z, f.color); }); // glow-in-the-dark babies
+    }
+    if (level.loop) loopVis = addLoopCurrent(scene, level.loop.r, level.loop.w);
 
     // narrow coral tunnel (level 5): dense wall of designed coral with a gap
     let tunnelReef = null;
     if (level.tunnel) {
       const { x, gap } = level.tunnel, spots = [];
-      for (let z = -28; z <= 28; z += 1.1) {
+      for (let z = -28; z <= 28; z += 2) {
         if (z > gap[0] && z < gap[1]) continue;
-        for (let k = 0; k < 3; k++) spots.push([x + (rng() - .5) * 2.2, z + (rng() - .5) * 1, 1.3 + rng() * .5]);
+        for (let k = 0; k < 2; k++) spots.push([x + (rng() - .5) * 2.2, z + (rng() - .5) * 1.2, 1.3 + rng() * .5]);
       }
       tunnelReef = addReef(scene, spots, { rng, groundY: sandY });
     }
@@ -320,6 +393,7 @@ startGame({
     // ----- state -----
     const line = [];               // fish following the sub, head first
     let heading = 0, t = 0, deliverT = 0, won = false, hudLeft = -1, perfect = true, prevLineLen = 0, waveT = 2, winT = -1;
+    let paradeT = -1, paradeFx = 0, paradeNote = 0;
     const effects = [];            // golden rings etc.
     const trail = Array.from({ length: 22 }, () => ({ life: 0, p: new THREE.Vector3() }));
     let trailI = 0, trailT = 0;
@@ -345,6 +419,15 @@ startGame({
     function update(dt, input) {
       t += dt;
       reef.update(t, dt);
+      if (kelp) kelp.update(t);
+      if (cave) cave.update(dt);
+      if (loopVis) loopVis.update(dt, t);
+      if (octo) { // the friendly octopus waves and blows bubbles when the sub swims by
+        const near = dist2(octo.root.position, sub.position) < 7;
+        octo.update(dt, t, near);
+        octoFx -= dt;
+        if (near && octoFx <= 0) { octoFx = 1.6; api.burst(tmp.set(octo.root.position.x, 2.2, octo.root.position.z), 0xdffbff, 6); }
+      }
       if (tunnelReef) tunnelReef.update(dt);
       pilot.update(dt, 0);
       if (!music && api.playing && api.audio) music = startMusic(api.audio, { mood: 'dreamy' });
@@ -362,6 +445,10 @@ startGame({
         sub.position.x += input.x * SPEED * dt;
         sub.position.z -= input.y * SPEED * dt;
         if (level.currents) level.currents.forEach(c => { if (pushCurrent(c, sub.position)) { sub.position.x += c.dx * 6 * dt; sub.position.z += c.dz * 6 * dt; } });
+        if (level.loop) { // the big circular current: ride it around the reef (crossing it gets you pushed off course)
+          const L = level.loop, lx = sub.position.x, lz = sub.position.z, lr = Math.hypot(lx, lz) || 1;
+          if (Math.abs(lr - L.r) < L.w / 2) { sub.position.x += -lz / lr * L.s * dt; sub.position.z += lx / lr * L.s * dt; }
+        }
         const r = Math.hypot(sub.position.x, sub.position.z);
         if (r > 30) { sub.position.x *= 30 / r; sub.position.z *= 30 / r; }
       }
@@ -516,11 +603,36 @@ startGame({
       }
       prevLineLen = line.length;
 
-      // --- win: every baby home ---
+      // --- win: every baby home (level 10: a grand parade first) ---
       const left = babies.filter(b => b.state !== 'home').length;
       if (left !== hudLeft) { hudLeft = left; api.setHud('🐟'.repeat(left)); }
-      if (!won && left === 0) { won = true; winT = .7; api.burst(sub.position, [0xffd23f, 0xff7aa2, 0x59a7ff, 0x6fd66f], 30); }
-      if (winT > 0) { winT -= dt; if (winT <= 0) api.win(); } // game-time delay: lets the confetti burst play
+      if (!won && left === 0) {
+        won = true;
+        api.burst(sub.position, [0xffd23f, 0xff7aa2, 0x59a7ff, 0x6fd66f], 30);
+        if (level.parade) { paradeT = 5; paradeFx = 0; api.melody([523, 659, 784, 1047]); }
+        else winT = .7; // game-time delay: lets the confetti burst play
+      }
+      if (winT > 0) { winT -= dt; if (winT <= 0) api.win(); }
+      if (paradeT > 0) { // every family swims in one big circle, bubbles + confetti everywhere, the pilot waves
+        paradeT -= dt; paradeFx -= dt;
+        let i = 0;
+        babies.forEach(f => {
+          if (f.state !== 'home') return; i++;
+          const a = t * 1.1 + i * (TAU / babies.length), R2 = 4.5 + (i % 4) * .9;
+          tmp2.set(Math.sin(a) * R2, 3 + Math.sin(t * 2 + i) * .4, Math.cos(a) * R2);
+          f.root.position.lerp(tmp2, Math.min(1, dt * 2.5));
+          f.root.rotation.y = Math.atan2(Math.cos(a), -Math.sin(a));
+          f.tail.rotation.y = Math.sin(t * 10) * .6;
+        });
+        sub.position.x += (0 - sub.position.x) * dt * 1.5;
+        sub.position.z += (15 - sub.position.z) * dt * 1.5;
+        if (paradeFx <= 0) {
+          paradeFx = .5;
+          api.burst(tmp.set((Math.random() - .5) * 12, 3 + Math.random() * 4, (Math.random() - .5) * 12), [0xffd23f, 0xff7aa2, 0x59a7ff], 12);
+          pilot.wave(); api.melody([[523, 659, 784, 880, 1047][paradeNote++ % 5]]);
+        }
+        if (paradeT <= 0) api.win();
+      }
 
       // --- bubbles: ambient + sub trail + current streams ---
       bubbles.update(dt, t, sub.position.x, sub.position.z);
@@ -593,6 +705,7 @@ startGame({
       };
       jellies.forEach(j => avoid(j.root.position.x, j.root.position.z, 6, 3));
       urchinPos.forEach(u => avoid(u.x, u.z, 5, 3));
+      if (kelpPos) kelpPos.forEach(kp => avoid(kp[0], kp[1], 2.4, 1.5)); // weave through the kelp maze
       const dx = tx - sub.position.x + ax, dz = tz - sub.position.z + az, l = Math.hypot(dx, dz) || 1;
       if (l < .5) return { x: 0, y: 0, action: false };
       return { x: dx / l, y: -dz / l, action: false };

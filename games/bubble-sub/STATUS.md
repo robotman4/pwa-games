@@ -1,7 +1,11 @@
 # Bubble Sub — status
-phase: published (adding levels 6-10)
-iteration: 2
+phase: published (levels 6-10 added)
+iteration: 3
 ## Log
+- 006: levels 6-10 (props.js): kelp-forest maze (swaying instanced kelp, bot weaves gaps), sunken toy shipwreck
+  + waving octopus friend, dark glowing cave (emissive coral, glow-in-the-dark babies, entrance rays), big circular
+  current loop (ride it, arrows + bubble stream), grand finale (4 families + jellyfish + current + turtle, fish
+  parade + confetti + waving pilot on win). Levels 1-5 untouched; all 10 beatable by autoplay, 76-122 draw calls.
 - 002: underwater look — teal hemisphere/sun lights, fog 8→45 (0x3cbfd0), blue-beige sand, water surface +
   sparkles, drifting additive caustics, lush instanced reef (branching/brain/fan/tube coral, swaying anemones,
   starfish, shells), fewer-but-thicker swaying seaweed ribbons, camera (0,7,10), side portholes + pilot waving

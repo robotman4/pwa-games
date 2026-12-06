@@ -1,18 +1,19 @@
 // Bubble Sub seascape: the underwater world (sand, caustics, coral reef, seaweed, rocks, schools).
 // Split out of game.js so the gameplay file stays small. Shared helpers live here too.
 import { THREE } from '../../shared/engine.js';
-import { addReef } from '../../shared/reef.js';
+import { addReef } from './reef-lite.js';
 
 export const TAU = Math.PI * 2;
 export const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 // shared geometries + material cache (kept small: fewer shader programs, reused everywhere)
 export const geo = {
-  sph: new THREE.SphereGeometry(1, 16, 12),
-  sphHi: new THREE.SphereGeometry(1, 24, 16),
-  hemi: new THREE.SphereGeometry(1, 20, 12, 0, TAU, 0, Math.PI / 2),
-  cap: new THREE.CapsuleGeometry(1, 1, 4, 10),
-  cone: new THREE.ConeGeometry(1, 1, 10),
+  sph: new THREE.SphereGeometry(1, 12, 8),
+  sphHi: new THREE.SphereGeometry(1, 16, 12),
+  sphLo: new THREE.SphereGeometry(1, 8, 6),
+  hemi: new THREE.SphereGeometry(1, 14, 8, 0, TAU, 0, Math.PI / 2),
+  cap: new THREE.CapsuleGeometry(1, 1, 2, 6),
+  cone: new THREE.ConeGeometry(1, 1, 8),
   disc: new THREE.CircleGeometry(1, 14),
 };
 export const MATS = new Map();
@@ -73,7 +74,7 @@ export function instances(scene, ge, material, list, colors) {
 // ---------- lush reef: dunes, coral clusters, seaweed ribbons, rocks, starfish, shells ----------
 export function buildReef(scene, rng, level, avoid) {
   // warm sunny sand floor with gentle dunes
-  const fg = new THREE.PlaneGeometry(110, 110, 44, 44); fg.rotateX(-Math.PI / 2);
+  const fg = new THREE.PlaneGeometry(110, 110, 32, 32); fg.rotateX(-Math.PI / 2);
   const pos = fg.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, sandY(pos.getX(i), pos.getZ(i)));
   fg.computeVertexNormals();
@@ -106,7 +107,7 @@ export function buildReef(scene, rng, level, avoid) {
 
   // dense saturated coral clusters: every ~7 units along the level edge + hugging each parent home
   const clusters = [];
-  const edgeN = Math.round(TAU * 26 / 7);
+  const edgeN = Math.round(TAU * 26 / 9.5); // sparser edge ring (fog hides the far rim anyway)
   for (let i = 0; i < edgeN; i++) {
     const a = i / edgeN * TAU + (rng() - .5) * .35, r = 26 + (rng() - .5) * 5;
     clusters.push([Math.cos(a) * r, Math.sin(a) * r]);
@@ -117,8 +118,8 @@ export function buildReef(scene, rng, level, avoid) {
       clusters.push([h[1] + Math.cos(a) * d, h[2] + Math.sin(a) * d]);
     }
   });
-  // 8–12 small clusters INSIDE the play area, along the baby→home routes (2.5+ free around start/babies/homes)
-  for (let i = 0; i < 10; i++) {
+  // 7 small clusters INSIDE the play area, along the baby→home routes (2.5+ free around start/babies/homes)
+  for (let i = 0; i < 7; i++) {
     const b = level.babies[i % level.babies.length], h = level.homes[b[3]];
     const f = .3 + rng() * .4;
     const x = b[1] + (h[1] - b[1]) * f + (rng() - .5) * 7, z = b[2] + (h[2] - b[2]) * f + (rng() - .5) * 7;
@@ -126,7 +127,7 @@ export function buildReef(scene, rng, level, avoid) {
   }
   const reefSpots = [];
   clusters.forEach(c => {
-    const n = c[2] || 6 + Math.floor(rng() * 4); // big edge clusters 6–9 corals, small inner ones 3–5
+    const n = c[2] || 3 + Math.floor(rng() * 3); // big edge clusters 3–5 corals, small inner ones 3–4
     for (let b = 0; b < n; b++) {
       const a = rng() * TAU, d = rng() * 1.3;
       reefSpots.push([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d, 1.4 + rng() * 1.0]);
@@ -143,7 +144,7 @@ export function buildReef(scene, rng, level, avoid) {
   // mostly near rocks and coral, all swaying — two InstancedMeshes total
   const weeds = [];
   const near = [...rockXY, ...clusters];
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 12; i++) {
     const s = near[Math.floor(rng() * near.length)];
     const x = s[0] + (rng() - .5) * 3, z = s[1] + (rng() - .5) * 3;
     if (Math.hypot(x, z) > 29 || avoid.some(a => Math.hypot(a[0] - x, a[1] - z) < 1.6)) continue;
