@@ -12,8 +12,8 @@ const M4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), SV = new THREE.Vect
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 // ---------------------------------------------------------------- level 6: vegetable patch + scarecrow
-export function addVegetablePatch(scene, groundY) {
-  const cx = 13, cz = 4.5;
+export function addVegetablePatch(scene, groundY, px = 13, pz = 4.5) {
+  const cx = px, cz = pz;
   const rowZ = [cz - 2.5, cz, cz + 2.5];
   // soil rows
   const soil = new THREE.InstancedMesh(new RoundedBoxGeometry(11.5, .3, .9, 2, .1), M(0x6b4a32, { roughness: 1 }), 3);
@@ -135,8 +135,8 @@ export function addGreenhouse(scene, groundY, cx, cz) {
 // ---------------------------------------------------------------- level 9: tall sunflower ring
 export function addSunflowers(scene, groundY, avoid = []) {
   const spots = [];
-  for (let i = 0; i < 26; i++) {
-    const a = i / 26 * Math.PI * 2, r = 19 + rnd(-.8, .8);
+  for (let i = 0; i < 34; i++) {
+    const a = i / 34 * Math.PI * 2, r = 26 + rnd(-.8, .8);
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (avoid.some(([ax, az, ar]) => Math.hypot(x - ax, z - az) < ar)) continue;
     spots.push([x, z]);
@@ -163,10 +163,10 @@ export function addSunflowers(scene, groundY, avoid = []) {
 export function addBunting(scene, groundY, shed = [-16, -14]) {
   // garlands around the garden edge (they must not cross the bee's flight space)
   const strings = [
-    [[-22, -22], [22, -22]],
-    [[-22, -22], [-22, 22]],
-    [[22, -22], [22, 22]],
-    [[shed[0], shed[1] < 0 ? -22 : 22], [shed[0], shed[1]]], // tail from the fence to the shed roof area
+    [[-31, -31], [31, -31]],
+    [[-31, -31], [-31, 31]],
+    [[31, -31], [31, 31]],
+    [[shed[0], shed[1] < 0 ? -31 : 31], [shed[0], shed[1]]], // tail from the fence to the shed roof area
   ];
   const flagM = M(0xffffff, { roughness: .6, side: THREE.DoubleSide });
   const flags = new THREE.InstancedMesh(new THREE.ConeGeometry(.17, .34, 4), flagM, strings.length * 14);
@@ -193,12 +193,12 @@ export function addBunting(scene, groundY, shed = [-16, -14]) {
 
 // ---------------------------------------------------------------- level 8: fireflies
 export function addFireflies(scene) {
-  const N = 40;
+  const N = 56;
   const im = new THREE.InstancedMesh(new THREE.SphereGeometry(.06, 6, 4),
     new THREE.MeshBasicMaterial({ color: 0xd9ff8a, transparent: true, opacity: .9 }), N);
   im.frustumCulled = false; scene.add(im);
   const f = [];
-  for (let i = 0; i < N; i++) f.push({ x: rnd(-20, 20), y: .6 + Math.random() * 3, z: rnd(-20, 20), ph: Math.random() * 9 });
+  for (let i = 0; i < N; i++) f.push({ x: rnd(-28, 28), y: .6 + Math.random() * 3, z: rnd(-28, 28), ph: Math.random() * 9 });
   return { update(t) {
     for (let i = 0; i < N; i++) { const o = f[i];
       PV.set(o.x + Math.sin(t * .7 + o.ph) * 1.6, o.y + Math.sin(t * 1.1 + o.ph * 2) * .5, o.z + Math.cos(t * .5 + o.ph) * 1.6);
@@ -233,15 +233,15 @@ export function makeBird(scene) {
 // Control points for the pebble path. 'bridge' crosses the level-4 pond (11, 5, r4.5);
 // 'loop' circles a tree at (0.5, -4); gate shapes end at a little fence gate.
 export const PATH_SHAPES = {
-  loop: [[-15, -13], [-9, -10], [-4.5, -8], [-2.5, -4], [0.5, -2], [3.5, -4], [4.5, -8], [1, -9.5], [-2, -7], [-1, -2.5], [3, 1.5], [9, 5], [15, 9]],
-  s1:   [[-15, -12], [-8, -8], [-4, -2], [-6, 4], [0, 7], [7, 6], [11, 10], [16, 14]],
-  s2:   [[-15, 11], [-9, 7], [-11, 1], [-6, -4], [1, -5], [6, -9], [13, -12]],
-  s3:   [[15, -12], [8, -8], [4, -2], [6, 4], [0, 7], [-7, 6], [-11, 10], [-16, 14]],
-  s4:   [[15, 11], [9, 7], [11, 1], [6, -4], [-1, -5], [-6, -9], [-13, -12]],
-  gate: [[-15, 12], [-9, 8], [-3, 4], [3, 0], [9, -4], [14, -8], [18.5, -11]],
-  gate2: [[15, 12], [9, 8], [3, 4], [-3, 0], [-9, -4], [-14, -8], [-18.5, -11]],
-  bridge: [[-14, -10], [-8, -5], [-2, -1], [4, 1.5], [7.5, 3], [11, 5], [14.5, 7.5], [16.5, 11]],
-  gh:   [[13, 15], [13, 11], [13, 7.5], [13, 4.2]],
+  loop: [[-22, -19], [-13, -14], [-6, -11], [-3.5, -6], [0.5, -2.5], [4.5, -6], [6, -12], [1, -14.5], [-3.5, -10], [-1.5, -3], [4, 3], [13, 8], [22, 13]],
+  s1:   [[-22, -17], [-12, -11], [-6, -3], [-9, 6], [0, 10], [10, 8], [16, 14], [23, 20]],
+  s2:   [[-22, 16], [-13, 10], [-16, 1], [-9, -6], [1, -7], [9, -13], [19, -17]],
+  s3:   [[22, -17], [12, -11], [6, -3], [9, 6], [0, 10], [-10, 8], [-16, 14], [-23, 20]],
+  s4:   [[22, 16], [13, 10], [16, 1], [9, -6], [-1, -7], [-9, -13], [-19, -17]],
+  gate: [[-22, 17], [-13, 11], [-4, 6], [4, 0], [13, -6], [20, -11], [26, -15]],
+  gate2: [[22, 17], [13, 11], [4, 6], [-4, 0], [-13, -6], [-20, -11], [-26, -15]],
+  bridge: [[-20, -14], [-12, -7], [-4, -2], [3, 2], [7, 4], [11, 5], [15, 8], [18, 11], [22, 15]],
+  gh:   [[13, 20], [13, 14], [13, 8], [13, 4.2]],
 };
 // which shape each level takes (level 7 walks straight up to the greenhouse door)
 export const PATH_ORDER = ['loop', 'gate', 's1', 'bridge', 's2', 'loop', 'gh', 'gate2', 's3', 's4'];
@@ -484,7 +484,7 @@ export function buildPath(scene, groundY, mat, kind, pond) {
 }
 
 // merge helper: parts [{geo, matrix, color}] → one non-indexed geometry with vertex colors
-function mergeParts(parts) {
+export function mergeParts(parts) {
   const pos = [], nrm = [], col = [];
   const nm3 = new THREE.Matrix3(), v = new THREE.Vector3(), nv = new THREE.Vector3();
   for (const { geo, matrix, color } of parts) {
@@ -572,7 +572,7 @@ export function addFlowerBeds(scene, groundY, mat, beds) {
 
 // white picket fence (2 instanced meshes)
 export function addFence(scene, groundY) {
-  const posts = [], F = 23, step = 1.15;
+  const posts = [], F = 31, step = 1.15;
   for (let v = -F; v <= F; v += step) { posts.push([v, -F], [v, F], [-F, v], [F, v]); }
   // plain boxes: at 14 cm wide the rounded corners are invisible, and RoundedBox(seg2) would be 300 tris each
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, .75, .07), M(0xffffff, { roughness: .4 }), posts.length);
@@ -591,7 +591,7 @@ export function addFence(scene, groundY) {
 
 // tall round trees + rounded hedges behind the fence (instanced)
 export function addBorderTrees(scene, groundY) {
-  const treeSpots = [[-14, -28], [-2, -30], [7, -29], [23, -21], [28, -6], [26, 8], [24, 20], [-25, -18], [-28, -2], [-25, 10], [-16, 27], [2, 30], [15, 27]];
+  const treeSpots = [[-20, -38], [-3, -40], [10, -38], [31, -28], [38, -8], [35, 10], [32, 27], [-34, -25], [-38, -3], [-34, 13], [-22, 36], [3, 40], [20, 36]];
   const trunkIM = new THREE.InstancedMesh(CYL, M(0x9a6a3e, { roughness: .9 }), treeSpots.length);
   const leafIM = new THREE.InstancedMesh(SPH, M(0xffffff, { roughness: .7 }), treeSpots.length * 3);
   const lc = new THREE.Color(); let li = 0;
@@ -605,7 +605,7 @@ export function addBorderTrees(scene, groundY) {
     }
   });
   trunkIM.castShadow = true; leafIM.castShadow = true; scene.add(trunkIM, leafIM);
-  const hedgeSpots = [[-16, -25, 0], [-9, -25.5, 0], [10, -25.5, 0], [17, -24.5, 0], [-25.5, 15, Math.PI / 2], [25.5, 15, Math.PI / 2]];
+  const hedgeSpots = [[-22, -34.5, 0], [-11, -35, 0], [13, -35, 0], [23, -34, 0], [-35, 20, Math.PI / 2], [35, 20, Math.PI / 2]];
   const him = new THREE.InstancedMesh(new RoundedBoxGeometry(6.5, 1.7, 1.5, 3, .55), M(0x4faf46, { roughness: .7 }), hedgeSpots.length);
   hedgeSpots.forEach(([hx, hz, ry], i) => {
     PV.set(hx, groundY(hx, hz) + .75, hz); QQ.setFromEuler(EE.set(0, ry, 0)); SV.set(1, 1, 1);

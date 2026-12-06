@@ -3,7 +3,7 @@ import { startMusic } from '../../shared/music.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { addVegetablePatch, addGreenhouse, addSunflowers, addBunting, addFireflies, tintSunset, makeBird,
   addHero, addFence, addBorderTrees, addBushes, addCottage, addClouds,
-  buildPath, addFlowerBeds, PATH_ORDER } from './props.js';
+  buildPath, addFlowerBeds, mergeParts, PATH_ORDER } from './props.js';
 
 // ---------------------------------------------------------------- palette
 const COLORS = {
@@ -17,59 +17,75 @@ const NOTES = [523, 587, 659, 784, 880, 1047, 1175];
 const SPEED = 5.6;                 // bee top speed
 
 // Levels are pure data. Each level adds one new idea.
+// The garden is big (playable area ±29): buds sit in several areas (front garden south,
+// orchard west, vegetable patch east, pond) and givers are spread out, so routes matter.
+// par = bot time × 1.2 (measured).
 const levels = [
-  // 1 — one color, 3 buds right next to the giver
-  { par: 30, givers: [['pink', 0, -8]],
-    buds: [['pink', 3, -6], ['pink', -3, -6], ['pink', 0, -11]] },
-  // 2 — two colors, six buds, choose your route
-  { par: 45, givers: [['pink', -9, -9], ['yellow', 9, -9]],
-    buds: [['pink', -11, 0], ['pink', -5, 2], ['pink', -10, 7],
-           ['yellow', 10, 1], ['yellow', 5, 4], ['yellow', 9, 8]] },
-  // 3 — + the sprinkler that washes pollen off
-  { par: 55, givers: [['pink', -10, -9], ['yellow', 10, -9]], sprinklers: [[0, 1]],
-    buds: [['pink', -12, 2], ['pink', -6, 5], ['pink', -10, 9],
-           ['yellow', 11, 3], ['yellow', 6, 7], ['yellow', 10, 10], ['pink', 0, 9]] },
-  // 4 — + a third color and the pond with lily-pad flowers
-  { par: 60, pond: [11, 5, 4.5],
-    givers: [['pink', -10, -9], ['yellow', 9, -8], ['blue', -9, 8]],
-    buds: [['pink', -12, 1], ['pink', -6, 3], ['yellow', 11, 2], ['yellow', 5, 6],
-           ['blue', 12, 4], ['blue', 10, 7], ['blue', 12.5, 7.5], ['pink', 0, -2]] },
+  // 1 — one color, 6 buds in two clusters across the big front garden
+  { par: 65, givers: [['pink', 0, -15]],
+    buds: [['pink', -8, -8], ['pink', 7, -9], ['pink', -15, 9], ['pink', -19, 3],
+           ['pink', 15, 10], ['pink', 19, 4]] },
+  // 2 — two colors, 8 buds: orchard (west) vs. sunny side (east), choose your route
+  { par: 84, givers: [['pink', -13, -13], ['yellow', 13, -12]],
+    buds: [['pink', -17, -4], ['pink', -12, 3], ['pink', -16, 10], ['pink', -7, 12],
+           ['yellow', 17, -3], ['yellow', 12, 4], ['yellow', 16, 11], ['yellow', 7, 12]] },
+  // 3 — + the sprinklers that wash pollen off (two of them, mid-garden)
+  { par: 82, givers: [['pink', -10, -9], ['yellow', 10, -9]], sprinklers: [[-3, -1], [4, 2]],
+    buds: [['pink', -13, -2], ['pink', -9, 3], ['pink', -12, 9], ['pink', -5, 11], ['pink', 0, -13],
+           ['yellow', 13, -2], ['yellow', 9, 4], ['yellow', 12, 9], ['yellow', 5, 11], ['yellow', 14, 3]] },
+  // 4 — + a third color and the pond with lily-pad flowers (blue buds on the pads)
+  { par: 84, pond: [11, 5, 4.5],
+    givers: [['pink', -10, -8], ['yellow', 8, -7], ['blue', 5, 9]],
+    buds: [['pink', -11, -2], ['pink', -7, 2], ['pink', -9, 6], ['pink', -3, 10],
+           ['yellow', 12, -2], ['yellow', 15, 9], ['yellow', 7, 11], ['yellow', 11, 12],
+           ['blue', 11.3, 5.3], ['blue', 9.8, 7.2], ['blue', 12.6, 7.8], ['blue', -4, 8]] },
   // 5 — + wind gusts, the snoozing hedgehog, and a gnome who dances when the shed flowers bloom
-  { par: 70, wind: true, hedgehog: [-2, 3], sprinklers: [[-7, -2], [7, -2]],
-    givers: [['pink', -10, -9], ['yellow', 10, -9], ['purple', 0, 10]],
-    buds: [['pink', -15, -13], ['pink', -12.5, -10.5], ['pink', -8, 2],
-           ['yellow', 12, -1], ['yellow', 8, 3], ['yellow', 13, -12],
-           ['purple', -4, 8], ['purple', 4, 8], ['purple', 0, -3]] },
-  // 6 — vegetable patch: cabbages, carrots, pumpkins, a waving scarecrow
-  { par: 75, patch: true,
-    givers: [['pink', -10, -9], ['yellow', 9, -10]],
-    buds: [['pink', -12, 1], ['pink', -7, 4], ['pink', -12, 9], ['pink', -3, 13],
-           ['yellow', 9, 3.3], ['yellow', 12.5, 3.3], ['yellow', 16, 3.3],
-           ['yellow', 10.5, 5.7], ['yellow', 14, 5.7]] },
+  { par: 95, wind: true, hedgehog: [-2, 3], sprinklers: [[-5, -2], [5, 0]],
+    givers: [['pink', -10, -9], ['yellow', 10, -8], ['purple', 0, 11]],
+    buds: [['pink', -13, -2], ['pink', -8, 2], ['pink', -11, 8],
+           ['yellow', 13, -2], ['yellow', 9, 2], ['yellow', 11, 8], ['yellow', 12, -7],
+           ['purple', -4, 9], ['purple', 5, 8], ['purple', -7, -5], ['purple', 8, -6],
+           ['pink', 2, -2], ['yellow', -2, -10]] },
+  // 6 — vegetable patch: cabbages, carrots, pumpkins, a waving scarecrow (yellow buds between the rows)
+  { par: 94, patch: true,
+    givers: [['pink', -8, -8], ['yellow', 10, -5]],
+    buds: [['pink', -12, -2], ['pink', -8, 1], ['pink', -11, 7], ['pink', -4, 8],
+           ['pink', -9, -4], ['pink', -2, 5], ['pink', -6, -1],
+           ['yellow', 9.5, 3.3], ['yellow', 13, 3.3], ['yellow', 16.5, 3.3],
+           ['yellow', 9.5, 5.8], ['yellow', 13, 5.8], ['yellow', 16.5, 5.8],
+           ['yellow', 12, -3], ['yellow', 16, 9]] },
   // 7 — the glass greenhouse: fly in through the door to the buds on the shelves' floor
-  { par: 80, greenhouse: [13, -1],
-    givers: [['pink', -10, -8], ['yellow', -3, -13]],
-    buds: [['pink', -10, 2], ['pink', 11, -3.5], ['pink', 15, -3.5], ['pink', 13, -1],
-           ['yellow', -6, 8], ['yellow', 11, 1.2], ['yellow', 15, 1.2]] },
+  { par: 112, greenhouse: [13, -1],
+    givers: [['pink', -1, -5], ['yellow', 2, 10]],
+    buds: [['pink', -13, -2], ['pink', -9, 3], ['pink', -12, 8], ['pink', -6, -7], ['pink', 0, 13],
+           ['pink', 10.8, -2.6], ['pink', 15, -2.6], ['pink', 13, -1],
+           ['yellow', -7, 6], ['yellow', 0, 9], ['yellow', 6, 10], ['yellow', 13, 6],
+           ['yellow', 15, 11], ['yellow', 11, 0.8], ['yellow', 15, 0.8], ['yellow', 3, -8]] },
   // 8 — sunset garden: golden-pink light, fireflies, glowing night-blooming white flowers
-  { par: 85, sunset: true,
-    givers: [['white', -9, -9], ['pink', 9, -8]],
-    buds: [['white', -12, -1], ['white', -6, 3], ['white', -11, 8], ['white', 2, -13],
-           ['white', 8, -12], ['white', 0, 9],
-           ['pink', 12, -3], ['pink', 10, 6], ['pink', -2, 12]] },
+  { par: 112, sunset: true,
+    givers: [['white', -9, -5], ['pink', 9, -4]],
+    buds: [['white', -12, -2], ['white', -8, 2], ['white', -10, 7], ['white', 1, -8],
+           ['white', 5, -5], ['white', 0, 6], ['white', -4, 7], ['white', 5, 7], ['white', 11, 4],
+           ['pink', 12, -2], ['pink', 8, 2], ['pink', 11, 7], ['pink', -6, -4],
+           ['pink', 10, -6], ['pink', -7, 9], ['pink', 2, 1], ['pink', -10, 9]] },
   // 9 — butterfly friends: perfect blooms make butterflies follow you; windy sunflower ring
-  { par: 85, wind: true, friends: true, sunflowers: true,
-    givers: [['yellow', 10, -10], ['pink', -10, -9], ['purple', 0, 12]],
-    buds: [['yellow', 13, -3], ['yellow', 9, -6], ['yellow', 15, -11],
-           ['pink', -11, 1], ['pink', -6, 5], ['pink', -12, 9],
-           ['purple', -3, 13], ['purple', 4, 11], ['purple', 1, -4]] },
+  { par: 118, wind: true, friends: true, sunflowers: true,
+    givers: [['yellow', 9, -9], ['pink', -9, -9], ['purple', 0, 12]],
+    buds: [['yellow', 11, -2], ['yellow', 8, 2], ['yellow', 11, 7], ['yellow', 5, 8],
+           ['yellow', 10, -5], ['yellow', 2, -11],
+           ['pink', -11, -2], ['pink', -8, 2], ['pink', -11, 7], ['pink', -5, 8],
+           ['pink', -10, -5], ['pink', -2, -10],
+           ['purple', -2, 9], ['purple', 3, 8], ['purple', 0, -2], ['purple', 6, 1],
+           ['purple', 11, 2], ['purple', -11, 2], ['purple', 0, 4]] },
   // 10 — grand finale, the flower show: party bunting, and the whole garden bursts open in a wave
-  { par: 110, party: true,
-    givers: [['pink', -10, -9], ['yellow', 10, -9], ['purple', 0, 10], ['blue', -9, 8]],
-    buds: [['pink', -13, -1], ['pink', -8, 3], ['pink', -13, 8],
-           ['yellow', 11, -3], ['yellow', 8, -8], ['yellow', 13, 2],
-           ['purple', -3, -13], ['purple', -6, 12], ['purple', 3, 14],
-           ['blue', 15, -10], ['blue', 16, 6], ['blue', 5, -13]] },
+  { par: 116, party: true,
+    givers: [['pink', -8, -7], ['yellow', 8, -7], ['purple', 1, 9], ['blue', -8, 7]],
+    buds: [['pink', -11, -2], ['pink', -6, 2], ['pink', -9, 6], ['pink', -3, 6],
+           ['pink', -11, -10], ['pink', -1, -10],
+           ['yellow', 11, -2], ['yellow', 6, 2], ['yellow', 9, 6], ['yellow', 4, 7],
+           ['yellow', 11, -10], ['yellow', 2, -10],
+           ['purple', -2, 8], ['purple', 3, 7], ['purple', 0, 13], ['purple', 6, -4], ['purple', -5, -10],
+           ['blue', -11, 10], ['blue', -6, 11], ['blue', -12, 5], ['blue', -1, 4], ['blue', 7, 10]] },
 ];
 
 let music = null; // only ONE music instance ever lives
@@ -79,6 +95,7 @@ startGame({
   build(api, level, index) {
     music?.stop(); music = null;
     const { scene } = api;
+
     scene.background = new THREE.Color(level.sunset ? 0xffa46b : 0xbfe8ff); // sunset: golden-pink sky
 
     // -------------------------------------------------- seeded layout variation (task 006): every level is a new place
@@ -96,13 +113,14 @@ startGame({
     ];
     const clearOf = (x, z, r = 3) => occupied.every(([ox, oz]) => Math.hypot(ox - x, oz - z) > r);
     const inPondArea = (x, z, extra = 1) => !!level.pond && Math.hypot(x - level.pond[0], z - level.pond[1]) < level.pond[2] + extra;
-    const shedPos = spick([[-16, -14], [15, -14], [-15, 13], [16, 13]]);
+    const shedPos = spick([[-24, -20], [23, -21], [-22, 20], [24, 21]]);
     const shedRy = spick([.5, 2.2, -1.2, 3.6]);
     // one hero feature per level near the start (level 7's hero IS the greenhouse)
     const heroKind = ['hive', 'apple', 'swing', 'ducks', 'arch', 'laundry', null, 'apple', 'swing', 'laundry'][index];
     const heroSpot = (() => {
       if (!heroKind || heroKind === 'arch' || heroKind === 'ducks') return null;
-      const cands = [[-5, -3], [5, -3], [-5, 5], [5, 5], [0, -5], [0, 6], [-7, 1], [7, 1]].filter(([x, z]) => clearOf(x, z, 3.4));
+      const cands = [[-9, -4], [9, -4], [-9, 7], [9, 7], [0, -6], [0, 9], [-13, 1], [13, 1],
+        [-16, -9], [16, -9], [0, 15], [-5, -12]].filter(([x, z]) => clearOf(x, z, 3.4));
       return cands.length ? spick(cands) : [-6, -6];
     })();
     // bee start: level 1 sets off from the beehive, level 7 stands on the path facing the greenhouse
@@ -118,9 +136,6 @@ startGame({
     const DISC = new THREE.CircleGeometry(1, 14);
     const RING = new THREE.TorusGeometry(1, .07, 6, 16);
     const petalMats = {}; for (const k in COLORS) petalMats[k] = mat(COLORS[k].c, { roughness: .55 });
-    const leafM = mat(0x4faf46, { roughness: .6 });
-    const stemM = mat(0x3f9a3a, { roughness: .6 });
-    const fuzzyM = mat(0xffe08a, { roughness: 1 });
 
     // gentle hills, flattened where the pond sits
     const HILL = (x, z) => .55 * Math.sin(x * .16) * Math.cos(z * .14) + .25 * Math.sin(z * .29 + 1);
@@ -137,7 +152,7 @@ startGame({
     };
 
     // -------------------------------------------------- ground (mowing stripes on hills) + path
-    const gGeo = new THREE.PlaneGeometry(64, 64, 30, 30); gGeo.rotateX(-Math.PI / 2);
+    const gGeo = new THREE.PlaneGeometry(96, 96, 44, 44); gGeo.rotateX(-Math.PI / 2);
     { const p = gGeo.attributes.position, cols = new Float32Array(p.count * 3);
       const cA = new THREE.Color(0x7ccf5a).multiplyScalar(.88), cB = new THREE.Color(0x8fd96a), c = new THREE.Color();
       for (let i = 0; i < p.count; i++) {
@@ -165,9 +180,9 @@ startGame({
     // -------------------------------------------------- flower beds: this level gets 3–6 of them, round or long
     // rectangular borders, placed away from the gameplay spots (shared with bush placement below)
     const beds = (() => {
-      const cands = [[-14, -20.5], [-7, -21], [0, -21], [7, -20.5], [14, -20], [-20.5, -12], [-21, -3], [-20.5, 6],
-        [20.5, -12], [21, -3], [20, 6], [-12, 20.5], [-3, 21], [6, 20.5], [-4, -9], [5, -4],
-        [12, -17], [-17, 16], [17, -16], [-20, 15]]
+      const cands = [[-20, -28], [-10, -28.5], [0, -29], [10, -28.5], [20, -27], [-28.5, -16], [-29, -4],
+        [-28.5, 8], [28.5, -16], [29, -4], [28, 8], [-16, 28], [-4, 29], [8, 28.5], [-6, -12],
+        [7, -6], [16, -24], [-24, 22], [23, -22], [-28, 21], [4, 14], [-14, 4], [18, 22], [-21, -24]]
         .filter(([x, z]) => clearOf(x, z, 3) && !inPondArea(x, z, 3));
       const want = 3 + Math.floor(srnd() * 4), out = [];
       while (out.length < want && cands.length) {
@@ -180,7 +195,8 @@ startGame({
     })();
 
     // -------------------------------------------------- bushes (one instanced mesh of blobs)
-    const bushSpots = [[-20, 6], [18, -6], [16, 14], [-18, -4], [3, 14], [-4, -16], [20, 3], [-20, 16], [8, -16], [level.hedgehog?.[0] ?? -30, level.hedgehog?.[1] ?? -30]]
+    const bushSpots = [[-28, 8], [26, -8], [23, 20], [-26, -6], [4, 20], [-6, -23], [28, 4], [-28, 23],
+      [11, -23], [-20, 28], [26, 27], [-29, -26], [-13, -18], [17, 16], [level.hedgehog?.[0] ?? -40, level.hedgehog?.[1] ?? -40]]
       .filter(([bx, bz]) => !beds.some(([bx2, bz2]) => Math.hypot(bx2 - bx, bz2 - bz) < 2.8));
     addBushes(scene, groundY, bushSpots);
 
@@ -189,11 +205,11 @@ startGame({
     const M4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), SV = new THREE.Vector3(), PV = new THREE.Vector3(), EE = new THREE.Euler();
     const nearPath = (x, z, r) => pathPts.some(p => Math.hypot(p.x - x, p.z - z) < r);
     const inPond = (x, z) => level.pond && Math.hypot(x - level.pond[0], z - level.pond[1]) < level.pond[2] + 1.5;
-    { // 400 tufts × 3 thin blades = 1200 cone instances, one draw call
-      const im = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 5), mat(0xffffff, { roughness: .8 }), 1200);
+    { // 630 tufts × 3 thin blades = 1900 cone instances, one draw call
+      const im = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 5), mat(0xffffff, { roughness: .8 }), 1900);
       const gc = new THREE.Color(); let i = 0, guard = 0;
-      while (i < 1200 && guard++ < 8000) {
-        const x = rnd(-21, 21), z = rnd(-21, 21);
+      while (i + 3 <= 1900 && guard++ < 14000) { // never overshoot the instance buffer (garbage draws!)
+        const x = rnd(-28, 28), z = rnd(-28, 28);
         if (nearPath(x, z, 1.1) || inPond(x, z)) continue;
         const s = rnd(.75, 1.35);
         for (let k = 0; k < 3; k++) {
@@ -207,10 +223,10 @@ startGame({
       im.count = i; scene.add(im);
     }
     { // tiny daisies (white) + buttercups (yellow)
-      const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat(0xffffff, { roughness: .5 }), 150);
+      const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat(0xffffff, { roughness: .5 }), 230);
       const wc = new THREE.Color(); let i = 0, guard = 0;
-      while (i < 150 && guard++ < 4000) {
-        const x = rnd(-20, 20), z = rnd(-20, 20);
+      while (i < 230 && guard++ < 7000) {
+        const x = rnd(-28, 28), z = rnd(-28, 28);
         if (nearPath(x, z, .8) || inPond(x, z)) continue;
         PV.set(x, groundY(x, z) + .13, z); QQ.identity(); SV.set(.1, .05, .1);
         im.setMatrixAt(i, M4.compose(PV, QQ, SV));
@@ -229,18 +245,18 @@ startGame({
     const { im: cloudIM, list: clouds } = addClouds(scene);
 
     // -------------------------------------------------- cottage with red roof + round windows (seeded corner)
-    { const [cx, cz] = spick([[17, -29], [-17, -29], [29, 9], [-29, 11]]);
+    { const [cx, cz] = spick([[26, -38], [-26, -38], [38, 12], [-38, 14]]);
       addCottage(scene, groundY, cx, cz, Math.atan2(-cx, -cz) + (srnd() - .5) * .6);
     }
 
     // -------------------------------------------------- bench + bird bath beside the path (seeded spots)
     const BATH = (() => {
       const opts = [sideSpot(12, -1.9), sideSpot(15, 2.1), sideSpot(20, -2.2)]
-        .filter(([x, z]) => Math.abs(x) < 21 && Math.abs(z) < 21 && !inPondArea(x, z) && clearOf(x, z, 1.8));
+        .filter(([x, z]) => Math.abs(x) < 29 && Math.abs(z) < 29 && !inPondArea(x, z) && clearOf(x, z, 1.8));
       return opts.length ? opts[0] : [1.5, -6.5];
     })();
     { const spot = spick([sideSpot(30, 2), sideSpot(34, -2), sideSpot(38, 2.2), sideSpot(26, -2.2)]);
-      const [bxs, bzs] = Math.abs(spot[0]) < 21 && Math.abs(spot[1]) < 21 && !inPondArea(spot[0], spot[1]) ? spot : [3, 10];
+      const [bxs, bzs] = Math.abs(spot[0]) < 29 && Math.abs(spot[1]) < 29 && !inPondArea(spot[0], spot[1]) ? spot : [3, 10];
       const bench = new THREE.Group();
       bench.position.set(bxs, groundY(bxs, bzs), bzs); bench.rotation.y = srnd() * 6.3; scene.add(bench);
       const woodM = mat(0xb98a5a, { roughness: .8 });
@@ -307,59 +323,72 @@ startGame({
     }
 
     // -------------------------------------------------- flowers (givers open, buds closed)
+    // Merged geometry keeps every flower cheap: a bud is ~7 draw calls (stem+leaf+mound share one
+    // vertex-colored mesh, the 6 petals bake into one), so the big garden with 20+ buds stays
+    // inside the draw-call budget. Shared geometries, one material per color.
+    const bakeM = (x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+    const PET = new THREE.SphereGeometry(1, 8, 6);
+    const C = (hex) => new THREE.Color(hex);
+    const plantM = mat(0xffffff, { roughness: .6, vertexColors: true });
+    const stemLeaf = (h) => [
+      { geo: CYL, matrix: bakeM(0, h / 2, 0, .07, h, .07), color: C(0x3f9a3a) },
+      { geo: PET, matrix: bakeM(.28, h * .45, 0, .3, .09, .16, 0, 0, -.5), color: C(0x4faf46) },
+    ];
+    const PLANT_OPEN = mergeParts(stemLeaf(1.5));
+    // bud plant: stem + leaf + soil mound (pre-scale; the plant group grows it 1.5×)
+    const PLANT_BUD = mergeParts([...stemLeaf(1.05), { geo: PET, matrix: bakeM(0, .03, 0, .6, .17, .6), color: C(0x8a5a34) }]);
+    // open head: 6 petals + fuzzy center, vertex colors (one mesh per giver)
+    const openHeadM = mat(0xffffff, { roughness: .55, vertexColors: true });
+    const openHeads = {}, budPetalGeos = {};
+    for (const k in COLORS) {
+      openHeads[k] = mergeParts([
+        ...Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2;
+          return { geo: PET, matrix: bakeM(Math.cos(a) * .52, .05, Math.sin(a) * .52, .34, .14, .22, 0, -a, 0), color: C(COLORS[k].c) }; }),
+        { geo: PET, matrix: bakeM(0, .12, 0, .3, .22, .3), color: C(0xffe08a) },
+      ]);
+      // closed-bud petals baked at their open spread — the bloom animation just scales them up;
+      // the fuzzy gold center is baked in too (it grows at .28× the petals, same curve)
+      budPetalGeos[k] = mergeParts([...Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2;
+        return { geo: PET, matrix: bakeM(Math.cos(a) * .55, .04, Math.sin(a) * .55, .32, .13, .21, 0, -a, 0), color: C(COLORS[k].c) }; }),
+        { geo: PET, matrix: bakeM(0, 0, 0, .28, .28, .28), color: C(0xffe08a) }]);
+    }
+    const budPetalM = mat(0xffffff, { roughness: .55, vertexColors: true });
+    // target rings: white hover ring + gold PERFECT ring merged into one mesh
+    const RING2 = mergeParts([
+      { geo: RING, matrix: bakeM(0, 0, 0, 1.15, 1.15, 1.15, -Math.PI / 2), color: C(0xffffff) },
+      { geo: RING, matrix: bakeM(0, .02, 0, .55, .55, .55, -Math.PI / 2), color: C(0xffd700) },
+    ]);
+    const ringM = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .45 });
+
     const flowers = [];
     function makeFlower(colorKey, x, z, open, onPad = false) {
       const col = COLORS[colorKey];
       const gy = onPad ? -.08 : groundY(x, z);
       const h = open ? 1.5 : 1.05;
       const g = new THREE.Group(); g.position.set(x, gy, z); scene.add(g);
-      // buds grow 1.5× on a little soil mound so they stand out from the decoration
       const plant = new THREE.Group(); if (!open) plant.scale.setScalar(1.5); g.add(plant);
-      if (!open) {
-        const mound = add(SPH, mat(0x8a5a34, { roughness: 1 }), 0, .02, 0, g);
-        mound.scale.set(.85, .24, .85); mound.castShadow = false;
-      }
-      add(CYL, stemM, 0, h / 2, 0, plant).scale.set(.07, h, .07);
-      const leaf = add(SPH, leafM, .28, h * .45, 0, plant); leaf.scale.set(.3, .09, .16); leaf.rotation.z = -.5; leaf.castShadow = false;
+      const stemMesh = new THREE.Mesh(open ? PLANT_OPEN : PLANT_BUD, plantM);
+      stemMesh.castShadow = open; plant.add(stemMesh);
       const head = new THREE.Group(); head.position.y = h; plant.add(head);
       if (open) {
-        const n = 6;
-        for (let i = 0; i < n; i++) {
-          const a = i / n * Math.PI * 2;
-          const p = add(SPH, petalMats[colorKey], Math.cos(a) * .52, .05, Math.sin(a) * .52, head);
-          p.scale.set(.34, .14, .22); p.rotation.y = -a; p.castShadow = false;
-        }
-        const c = add(SPH, fuzzyM, 0, .12, 0, head); c.scale.set(.3, .22, .3); c.castShadow = false;
+        head.scale.setScalar(1.25);
+        head.add(new THREE.Mesh(openHeads[colorKey], openHeadM));
         const glow = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: col.c, transparent: true, opacity: .5 }));
         glow.rotation.x = -Math.PI / 2; glow.position.y = .04 - gy; glow.scale.setScalar(1.1); g.add(glow);
-        head.scale.setScalar(1.25);
-      } else {
-        // closed bud: pointy teardrop tinted with the flower color
-        const bud = add(SPH, mat(col.c, { roughness: .5 }), 0, .18, 0, head); bud.scale.set(.22, .34, .22); bud.castShadow = false;
-        const n = 6, pet = [];
-        for (let i = 0; i < n; i++) {
-          const a = i / n * Math.PI * 2;
-          const p = add(SPH, petalMats[colorKey], 0, 0, 0, head);
-          p.userData.a = a; p.scale.setScalar(.001); p.castShadow = false; pet.push(p);
-        }
-        const c = add(SPH, fuzzyM, 0, 0, 0, head); c.scale.setScalar(.001); c.castShadow = false;
-        // golden sparkle bobbing above the bud
-        const spark = add(new THREE.OctahedronGeometry(.13), new THREE.MeshBasicMaterial({ color: 0xffe36e }), 0, h + .55, 0, plant);
-        spark.castShadow = false;
-        // target rings on the ground: soft colored glow + outer (hover zone) + inner gold (PERFECT zone)
-        const glowR = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: col.c, transparent: true, opacity: .3, depthWrite: false }));
-        glowR.rotation.x = -Math.PI / 2; glowR.position.y = .04 - gy; glowR.scale.setScalar(1.5); g.add(glowR);
-        const outer = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35 }));
-        outer.rotation.x = -Math.PI / 2; outer.position.y = .06 - gy; outer.scale.setScalar(1.15); g.add(outer);
-        const inner = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: .5 }));
-        inner.rotation.x = -Math.PI / 2; inner.position.y = .07 - gy; inner.scale.setScalar(.55); g.add(inner);
-        const fill = new THREE.Mesh(DISC, new THREE.MeshBasicMaterial({ color: col.c, transparent: true, opacity: .4, depthWrite: false }));
-        fill.rotation.x = -Math.PI / 2; fill.position.y = .05 - gy; fill.scale.setScalar(.001); g.add(fill);
-        flowers.push({ kind: 'bud', color: colorKey, group: g, plant, head, budMesh: bud, petals: pet, center: c, fill, spark,
-          x, z, state: 'bud', hover: 0, perfect: 0, anim: 0, perfectBloom: false, ph: Math.random() * 6.3, h });
+        flowers.push({ kind: 'giver', color: colorKey, group: g, head, x, z, glow: null });
         return flowers[flowers.length - 1];
       }
-      flowers.push({ kind: 'giver', color: colorKey, group: g, head, x, z, glow: null });
+      // closed bud: pointy teardrop tinted with the flower color
+      const budMesh = new THREE.Mesh(PET, petalMats[colorKey]);
+      budMesh.position.y = .18; budMesh.scale.set(.22, .34, .22); head.add(budMesh);
+      const petals = new THREE.Mesh(budPetalGeos[colorKey], budPetalM);
+      petals.scale.setScalar(.001); head.add(petals);
+      // the hover-fill disc grows while the bee hovers; the spark + target rings are instanced below
+      const fill = new THREE.Mesh(DISC, new THREE.MeshBasicMaterial({ color: col.c, transparent: true, opacity: .4, depthWrite: false }));
+      fill.rotation.x = -Math.PI / 2; fill.position.y = .06 - gy; fill.scale.setScalar(.001); g.add(fill);
+      flowers.push({ kind: 'bud', color: colorKey, group: g, plant, head, budMesh, petals, fill,
+        x, z, state: 'bud', hover: 0, perfect: 0, anim: 0, perfectBloom: false, ph: Math.random() * 6.3, h });
       return flowers[flowers.length - 1];
     }
     const givers = level.givers.map(([c, x, z]) => makeFlower(c, x, z, true));
@@ -368,6 +397,19 @@ startGame({
       if (level.pond) { const [px, pz, pr] = level.pond; pad = Math.hypot(x - px, z - pz) < pr - .5; }
       return makeFlower(c, x, z, false, pad);
     });
+    // golden sparks bobbing above the buds + target rings: two instanced meshes for ALL buds
+    // (a plain mesh per bud would cost 2 draw calls each — 40+ on the big levels)
+    const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p3 = new THREE.Vector3(), _s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+    const sparkIM = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.13), new THREE.MeshBasicMaterial({ color: 0xffe36e }), buds.length);
+    sparkIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const ringIM = new THREE.InstancedMesh(RING2, ringM, buds.length);
+    buds.forEach((b, i) => {
+      b.sparkIdx = i; b.spin = Math.random() * 6.3;
+      ringIM.setMatrixAt(i, _m4.compose(_p3.set(b.x, .05, b.z), _q.identity(), _s3.set(1, 1, 1)));
+      // buds sit in a plant group scaled 1.5×, so the spark rides at 1.5× its local height
+      sparkIM.setMatrixAt(i, _m4.compose(_p3.set(b.x, b.group.position.y + 1.5 * (b.h + .55), b.z), _q.identity(), _s3.set(1, 1, 1)));
+    });
+    scene.add(sparkIM, ringIM);
 
     // -------------------------------------------------- sprinklers
     const sprinklers = (level.sprinklers || []).map(([x, z]) => {
@@ -419,7 +461,7 @@ startGame({
         w.scale.set(1, .1, .7); w.position.x = s * .2; g.add(w); return w;
       });
       g.traverse(o => o.castShadow = false);
-      butterflies.push({ g, wings, cx: Math.sin(i * 4) * 10, cz: Math.cos(i * 3) * 8, ph: i * 2.1, follow: false, idx: i });
+      butterflies.push({ g, wings, cx: Math.sin(i * 4) * 16, cz: Math.cos(i * 3) * 13, ph: i * 2.1, follow: false, idx: i });
     }
 
     // -------------------------------------------------- level 6–10 scenery (props.js)
@@ -434,7 +476,7 @@ startGame({
     const FLUFF = 34;
     const fluffIM = new THREE.InstancedMesh(SPH, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8 }), FLUFF);
     const fluff = [];
-    for (let i = 0; i < FLUFF; i++) fluff.push({ x: (Math.random() - .5) * 44, y: .5 + Math.random() * 5, z: (Math.random() - .5) * 44, ph: Math.random() * 9 });
+    for (let i = 0; i < FLUFF; i++) fluff.push({ x: (Math.random() - .5) * 62, y: .5 + Math.random() * 5, z: (Math.random() - .5) * 62, ph: Math.random() * 9 });
     scene.add(fluffIM);
 
     // -------------------------------------------------- the bee
@@ -513,7 +555,9 @@ startGame({
 
     function bloom(b) {
       b.state = 'bloom'; b.anim = 0;
-      b.budMesh.visible = false; b.spark.visible = false;
+      b.budMesh.visible = false;
+      sparkIM.setMatrixAt(b.sparkIdx, _m4.compose(_p3.set(0, -10, 0), _q.identity(), _s3.set(0, 0, 0)));
+      sparkIM.instanceMatrix.needsUpdate = true;
       b.perfectBloom = b.perfect >= .5;
       pollenCount--; if (pollenCount <= 0) { pollenColor = null; pollenDots.forEach(d => d.visible = false); }
       const pos = new THREE.Vector3(b.x, groundY(b.x, b.z) + (b.fill ? 1.25 : 1.2), b.z);
@@ -568,15 +612,16 @@ startGame({
           if (gust > 0) { gustDir = Math.random() < .5 ? -1 : 1; api.sfx('whoosh'); } }
         if (gust > 0) { gust -= dt; vel.x += gustDir * 4.5 * dt; gusting = true; }
       }
-      bee.position.x = THREE.MathUtils.clamp(bee.position.x + vel.x * dt, -22, 22);
-      bee.position.z = THREE.MathUtils.clamp(bee.position.z + vel.z * dt, -22, 22);
+      bee.position.x = THREE.MathUtils.clamp(bee.position.x + vel.x * dt, -29, 29);
+      bee.position.z = THREE.MathUtils.clamp(bee.position.z + vel.z * dt, -29, 29);
       const speed = Math.hypot(vel.x, vel.z);
       bobPh += dt * (2.5 + speed * .5);
       bee.position.y = 1.5 + Math.sin(bobPh) * .09 + Math.min(speed, SPEED) * .05; // rises gently when hurrying
 
-      // facing, bank into turns via yaw rate, shake-dry wiggle
+      // facing (turn rate capped at 1.8 rad/s so big joystick reversals stay gentle), bank via yaw rate, shake-dry wiggle
       if (speed > .4) { const ty = Math.atan2(vel.x, vel.z); let d = ty - yaw;
-        d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, dt * 6); }
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -1.8 * dt, 1.8 * dt); }
       bee.rotation.y = yaw + (shakeT > 0 ? Math.sin(t * 40) * .35 * shakeT : 0);
       shakeT = Math.max(0, shakeT - dt);
       const yawRate = dt > 0 ? (yaw - prevYaw) / dt : 0; prevYaw = yaw;
@@ -609,7 +654,12 @@ startGame({
         if (d < 1.4) {
           if (!gv.armed) {
             gv.armed = true;
-            if (pollenCount > 0 && pollenColor !== gv.color) {
+            // swapping mid-flight would ping-pong the bee between givers, so only swap when the
+            // load is full, no buds of the carried color are left, or this giver is the one the
+            // bot's current target needs (the kid-friendly no-dead-ends rule)
+            const mineLeft = buds.some(b => b.state === 'bud' && b.color === pollenColor);
+            const wanted = botTarget && botTarget.bud.state === 'bud' && botTarget.bud.color === gv.color;
+            if (pollenCount > 0 && pollenColor !== gv.color && (pollenCount >= 3 || !mineLeft || wanted)) {
               // different color in hands: swap the load at the giver (kid-friendly, no dead ends)
               pollenColor = gv.color; pollenCount = 1;
               pollenDots.forEach((dd, i) => { dd.visible = i === 0; dd.material.color.setHex(COLORS[gv.color].c); });
@@ -630,9 +680,11 @@ startGame({
       for (const b of buds) {
         if (b.state === 'bud') {
           b.plant.rotation.z = Math.sin(t * 1.6 + b.ph) * .06; // gentle sway
-          b.spark.rotation.y += dt * 3;
-          b.spark.position.y = b.h + .55 + Math.sin(t * 2.5 + b.ph) * .12;
-          b.spark.scale.setScalar(.85 + Math.sin(t * 5 + b.ph) * .25);
+          b.spin += dt * 3; // instanced spark: bob + spin + pulse
+          sparkIM.setMatrixAt(b.sparkIdx, _m4.compose(
+            _p3.set(b.x, b.group.position.y + 1.5 * (b.h + .55 + Math.sin(t * 2.5 + b.ph) * .12), b.z),
+            _q.setFromAxisAngle(UP, b.spin), _s3.setScalar(1.5 * (.85 + Math.sin(t * 5 + b.ph) * .25))));
+          sparkIM.instanceMatrix.needsUpdate = true;
           const d = Math.hypot(bee.position.x - b.x, bee.position.z - b.z);
           const canHover = d < 1.15 && speed < 2.4 && pollenCount > 0 && pollenColor === b.color;
           if (canHover) {
@@ -645,12 +697,7 @@ startGame({
           b.anim = Math.min(1, b.anim + dt * 2);
           const a = b.anim, s = (b.perfectBloom ? 1.25 : 1) * (1 + 2.7 * Math.pow(a - 1, 3) + 1.7 * Math.pow(a - 1, 2)); // easeOutBack
           b.head.scale.setScalar(Math.max(.001, s));
-          for (const p of b.petals) {
-            const spread = .55 * a;
-            p.position.set(Math.cos(p.userData.a) * spread, .04, Math.sin(p.userData.a) * spread);
-            p.scale.set(.32, .13, .21); p.rotation.y = -p.userData.a;
-          }
-          b.center.scale.setScalar(Math.max(.001, .28 * a));
+          b.petals.scale.setScalar(Math.max(.001, a)); // petals + baked center (baked at full spread) pop open
         }
         if (b.halo) b.halo.scale.setScalar(.75 + Math.sin(t * 2.5 + b.ph) * .13); // night-blooming glow
       }
@@ -740,7 +787,7 @@ startGame({
         const windX = gusting ? gustDir * 3 : .25;
         for (let i = 0; i < FLUFF; i++) { const f = fluff[i];
           f.x += (windX + Math.sin(t + f.ph) * .3) * dt; f.z += Math.cos(t * .7 + f.ph) * .3 * dt; f.y += Math.sin(t * 1.3 + f.ph) * .25 * dt;
-          if (f.x > 24) f.x = -24; if (f.x < -24) f.x = 24;
+          if (f.x > 32) f.x = -32; if (f.x < -32) f.x = 32;
           pos.set(f.x, f.y, f.z); s.setScalar(.05 + (i % 3) * .02);
           fluffIM.setMatrixAt(i, m4.compose(pos, q, s)); }
         fluffIM.instanceMatrix.needsUpdate = true; }
