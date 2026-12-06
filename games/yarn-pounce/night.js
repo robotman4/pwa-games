@@ -11,7 +11,7 @@ export function buildNight(scene, std, mesh, solid) {
     color: 0xffe0b0, emissive: 0xffa64d, emissiveIntensity: 1.5,
     roughness: .5, side: T.DoubleSide,
   });
-  const poolMat = new T.MeshBasicMaterial({ color: 0xffc177, transparent: true, opacity: .28, depthWrite: false });
+  const poolMat = new T.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: .42, depthWrite: false });
   const lamp = (x, z) => {
     mesh(new T.CylinderGeometry(.06, .09, 3.3, 8), poleMat, x, 1.65, z);
     mesh(new T.CylinderGeometry(.5, .85, .95, 12, 1, true), shadeMat, x, 3.55, z);
@@ -21,7 +21,7 @@ export function buildNight(scene, std, mesh, solid) {
     }
   };
   lamp(-8.5, -9.5); lamp(11.3, -2.5);
-  const light = new T.PointLight(0xffb46b, 60, 30, 1.7);
+  const light = new T.PointLight(0xffc070, 75, 30, 1.7);
   light.position.set(-8.5, 3.5, -9.5); scene.add(light);
 
   // ---------- a dog curled up asleep on a little blanket, front-right corner ----------
@@ -61,8 +61,8 @@ export function buildNight(scene, std, mesh, solid) {
       // lamp flicker: warm and alive, never scary
       const fl = 1 + Math.sin(time * 7.3) * .04 + Math.sin(time * 13.1) * .02;
       shadeMat.emissiveIntensity = 1.5 * fl;
-      light.intensity = 60 * fl;
-      poolMat.opacity = .28 * fl;
+      light.intensity = 75 * fl;
+      poolMat.opacity = .42 * fl;
       // ear twitch after a tap
       if (pokeT > 0) {
         pokeT -= dt;

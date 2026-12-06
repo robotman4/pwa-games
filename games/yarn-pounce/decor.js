@@ -9,7 +9,7 @@ export function buildDecor(scene, std, mesh, solid, rand, night = false) {
   // soft warm fills from both sides so neither side wall looks grey-brown and gloomy
   // (at night: dim cool moonlight instead)
   for (const sx of [-9, 9]) {
-    const fill = new T.DirectionalLight(night ? 0x8a93c9 : 0xfff1de, night ? .75 : 2.6);
+    const fill = new T.DirectionalLight(night ? 0xd9c4a8 : 0xfff1de, night ? .75 : 2.6);
     fill.position.set(sx, 2.5, 2); scene.add(fill);
   }
 

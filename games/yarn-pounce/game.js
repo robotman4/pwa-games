@@ -44,11 +44,11 @@ startGame({
     const T = THREE;
     const rand = mulberry32(1234 + index * 7717);
     const night = !!level.night; // level 9: the room after dark, lit by the warm lamp
-    scene.background = new T.Color(night ? 0x252a52 : 0xf6ead8);
+    scene.background = new T.Color(night ? 0x3a2a40 : 0xf6ead8); // evening: warm dark, no ceiling
     // warm afternoon light: replace the engine's cool default lights
     for (const o of [...scene.children]) if (o.isLight) scene.remove(o);
-    scene.add(new T.HemisphereLight(night ? 0x4a548c : 0xfff6ea, night ? 0x332b45 : 0xd8bc98, night ? 1.5 : 1.35));
-    const sun = new T.DirectionalLight(night ? 0xb4c2f5 : 0xffe7c4, night ? 1.1 : 1.8);
+    scene.add(new T.HemisphereLight(night ? 0xffd9b0 : 0xfff6ea, night ? 0x40342c : 0xd8bc98, night ? 1 : 1.35));
+    const sun = new T.DirectionalLight(night ? 0xffc080 : 0xffe7c4, night ? .8 : 1.8);
     sun.position.set(-4, 10, 14); sun.castShadow = true; // from the room side, so wall faces get lit
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18 });
     sun.shadow.mapSize.set(1024, 1024);
@@ -92,10 +92,21 @@ startGame({
         mesh(new T.BoxGeometry(w, h, .18), frameMat, wx + ox, 3.15 + oy, -HALF + .1);
     }
     // bright sky panels behind the openings + leafy clusters just outside
-    const skyPanel = new T.InstancedMesh(new T.PlaneGeometry(5.4, 3.5), new T.MeshBasicMaterial({ color: night ? 0x2e3a72 : 0xfef8dd }), 2);
+    const skyPanel = new T.InstancedMesh(new T.PlaneGeometry(5.4, 3.5), new T.MeshBasicMaterial({ color: night ? 0x1a2a55 : 0xfef8dd }), 2);
     const spm = new T.Matrix4();
     [-5, 3].forEach((wx, i) => { spm.identity().setPosition(wx, 3.15, -HALF - 1); skyPanel.setMatrixAt(i, spm); });
     scene.add(skyPanel);
+    if (night) { // deep-blue evening sky: twinkling stars + a moon, one instanced mesh + one sphere
+      const stars = new T.InstancedMesh(new T.SphereGeometry(.06, 6, 5), new T.MeshBasicMaterial({ color: 0xfff6d8 }), 24);
+      const stm = new T.Matrix4();
+      for (let i = 0; i < 24; i++) {
+        const wx = i < 12 ? -5 : 3;
+        stm.identity().setPosition(wx + (rand() - .5) * 4.6, 1.9 + rand() * 2.7, -HALF - .88);
+        stars.setMatrixAt(i, stm);
+      }
+      scene.add(stars);
+      mesh(new T.SphereGeometry(.55, 12, 10), new T.MeshBasicMaterial({ color: 0xfff3c4 }), -3.5, 4.3, -HALF - .9);
+    }
     const blobs = new T.InstancedMesh(new T.SphereGeometry(.55, 7, 6), std(night ? 0x3f5f47 : 0x77b25e, { roughness: .8 }), 20);
     const bmm = new T.Matrix4(), bsc = new T.Vector3();
     for (let i = 0; i < 20; i++) {
