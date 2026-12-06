@@ -3,6 +3,26 @@ import { makeKitten } from '../../shared/toys.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
 import { buildDecor } from './decor.js';
+import { startMusic } from '../../shared/music.js';
+
+// gentle background music: ONE instance, started on the first tap, stopped when a level rebuilds
+let music = null;
+let musicTimers = [];
+function stopMusic() {
+  for (const t of musicTimers) clearTimeout(t);
+  musicTimers = [];
+  if (music) { music.stop(); music = null; }
+}
+// one note now, or a few notes quick-fire after each other (a "melody beat")
+function notes(list) {
+  if (!music) return;
+  let delay = 0;
+  for (const v of list) {
+    if (delay === 0) music.note(v);
+    else musicTimers.push(setTimeout(() => music && music.note(v), delay));
+    delay += 140;
+  }
+}
 
 // soft purring loop (shared across level rebuilds so old nodes never keep playing)
 let purr = null;
@@ -17,6 +37,7 @@ startGame({
   id: 'yarn-pounce', title: 'Yarn Pounce', icon: '🐱', action: '🐾', levels,
   build(api, level, index) {
     stopPurr(); // never leave purr nodes running from a previous level
+    stopMusic(); // one music instance only
     const { scene } = api;
     const T = THREE;
     const rand = mulberry32(1234 + index * 7717);
@@ -315,7 +336,7 @@ startGame({
     }
     function setPurr(on) {
       const p = ensurePurr(); if (!p) return;
-      p.g.gain.setTargetAtTime(on ? .07 : 0, api.audio.currentTime, .25);
+      p.g.gain.setTargetAtTime(on ? .06 : 0, api.audio.currentTime, .25); // quiet, so the music stays cozy
     }
     function mrrp() {
       const ac = api.audio;
@@ -325,7 +346,7 @@ startGame({
       o.frequency.setValueAtTime(620, t);
       o.frequency.exponentialRampToValueAtTime(980, t + .09);
       o.frequency.exponentialRampToValueAtTime(520, t + .3);
-      g.gain.setValueAtTime(.15, t);
+      g.gain.setValueAtTime(.08, t); // quiet "mrrp" — a little under the music
       g.gain.exponentialRampToValueAtTime(.001, t + .32);
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .34);
     }
@@ -399,6 +420,7 @@ startGame({
       b.caught = true; b.catchT = 0;
       catches++; if (perfect) perfects++;
       cat.happy(1); api.sfx('pop');
+      notes(perfect ? [.8, .9, 1] : [.8]); // catch: one bell · perfect pounce: three rising bells
       api.burst(b.mesh.position, b.color, 20);
       if (perfect) {
         sparkleRing(b.x, b.z);
@@ -419,6 +441,7 @@ startGame({
       // (pile target is relative to the basket, handled in updateBalls)
       api.burst(b.mesh.position.clone().setY(1), [b.color, 0xffd23f, 0xffffff], 26);
       mrrp(); // happy "mrrp!" on delivery
+      notes([.9, .9]); // two quick bells as the yarn tumbles into the basket
       b.reel = 1; // yarn reels in
       hud();
       if (delivered === balls.length && !won) { won = true; cat.happy(2); api.win(); }
@@ -797,6 +820,8 @@ startGame({
     window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get perfects() { return perfects; }, get catches() { return catches; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKETP.x, pos.z - BASKETP.z).toFixed(1) : null }; } };
     return {
       update(dt, input) {
+        // music starts on the first tap in a level (api.audio is null before that)
+        if (!music && api.audio) music = startMusic(api.audio, { mood: 'cozy' });
         if (slowT > 0) { slowT -= dt; dt *= .3; } // slow-motion beat after a PERFECT pounce
         window.__yarn.lastInput = { x: +input.x.toFixed(2), y: +input.y.toFixed(2), a: input.action };
         window.__yarn.trace = window.__yarn.trace || [];
