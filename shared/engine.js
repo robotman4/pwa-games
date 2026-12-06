@@ -220,6 +220,12 @@ export function startGame(cfg) {
     game = build(api, levels[i], i) || {};
     screen = 'play';
     menu.classList.add('hidden'); result.classList.add('hidden'); hud.classList.remove('hidden'); ui.classList.remove('hidden');
+    // first-time hint on level 1: an animated hand shows how to steer (drag) or tap; gone on the first touch/key
+    if (i === 0 && !save.stars[0]) {
+      const h = el('div', 'hint-hand ' + (joystick ? 'drag' : 'tap'), ui, '👆');
+      const gone = () => { h.remove(); removeEventListener('pointerdown', gone); removeEventListener('keydown', gone); };
+      addEventListener('pointerdown', gone); addEventListener('keydown', gone);
+    }
     actBtn?.classList.remove('hidden');
   }
 

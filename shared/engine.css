@@ -37,3 +37,8 @@ canvas { display: block; position: fixed; inset: 0; touch-action: none; }
   border-radius: 50%; border: 0; font-size: 3.5rem; background: rgba(255,90,90,.85); box-shadow: 0 .5rem 0 #a33; z-index: 4; touch-action: none; }
 .action.down { transform: translateY(.4rem); box-shadow: 0 .1rem 0 #a33; }
 .hud-extra { font-size: 2.2rem; text-shadow: 0 .2rem 0 rgba(0,0,0,.3); }
+.hint-hand { position: fixed; font-size: 4.5rem; pointer-events: none; z-index: 6; filter: drop-shadow(0 .3rem .3rem rgba(0,0,0,.3)); }
+.hint-hand.drag { left: 22%; bottom: 22%; animation: hint-drag 2.2s ease-in-out infinite; }
+.hint-hand.tap { left: 50%; top: 50%; animation: hint-tap 1.2s ease-in-out infinite; }
+@keyframes hint-drag { 0%,100% { transform: translate(0,0); } 25% { transform: translate(5rem,-1rem); } 50% { transform: translate(5rem,-5rem); } 75% { transform: translate(0,-5rem); } }
+@keyframes hint-tap { 0%,100% { transform: translate(-50%,0) scale(1); } 50% { transform: translate(-50%,.6rem) scale(.85); } }
