@@ -76,6 +76,10 @@ import { startMusic } from '../../shared/music.js';
 ```
 Keep only ONE music instance alive (module-level variable; stop the old one in build()).
 
+## Camera rule
+Use a simple lead-follow: `api.follow(focusObj, offset, .07)` where focusObj sits at the player + 30% toward the current goal
+(capped ~2.5 units). Never build accumulating "nudge"/integrator framing — it drifts and pushes the player off screen.
+
 ## Design pillars (most important — a game that passes tests but is plain is a failed game)
 - **Finesse:** the core action needs a skill moment — timing, aiming, a path choice, a rhythm. "Hold a button until done" or
   "walk into the ring" alone is not enough. Kids should feel *clever* or *skilled* when they get it right.
