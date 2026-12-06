@@ -36,4 +36,5 @@ Then set `hidden: false` in game.json (it's already on the index if hidden is ab
 3. yarn-pounce — a cat chasing and tangling yarn balls around a cozy house
 4. bubble-sub — submarine guiding lost baby fish home (started)
 5. bumble-garden — bee pollinating a garden (started)
-6. (Claude invents more: e.g. a snowplow clearing paths for animals)
+6. snow-buddies — snowplow clearing paths so animals get home (started)
+7. (Claude invents more)
