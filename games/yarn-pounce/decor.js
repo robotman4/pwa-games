@@ -5,10 +5,11 @@ import { HALF } from './levels.js';
 // Everything cozy around the edges of the room + small ambient effects.
 // Call inside build() before the balls spawn (it adds collision footprints via solid()).
 // Returns { update(dt, time, balls) } — call every frame.
-export function buildDecor(scene, std, mesh, solid, rand) {
+export function buildDecor(scene, std, mesh, solid, rand, night = false) {
   // soft warm fills from both sides so neither side wall looks grey-brown and gloomy
+  // (at night: dim cool moonlight instead)
   for (const sx of [-9, 9]) {
-    const fill = new T.DirectionalLight(0xfff1de, 2.6);
+    const fill = new T.DirectionalLight(night ? 0x8a93c9 : 0xfff1de, night ? .75 : 2.6);
     fill.position.set(sx, 2.5, 2); scene.add(fill);
   }
 
@@ -60,11 +61,14 @@ export function buildDecor(scene, std, mesh, solid, rand) {
   const patchMat = new T.MeshBasicMaterial({ color: 0xfff3c0, transparent: true, opacity: .5, depthWrite: false });
   const patch = mesh(new T.PlaneGeometry(5.5, 7), patchMat, 4.5, .018, 8);
   patch.rotation.x = -Math.PI / 2; patch.rotation.z = .35;
+  patch.visible = !night; // no sunbeam after dark — the dust motes become fireflies instead
   const dust = new T.InstancedMesh(new T.SphereGeometry(.05, 5, 4),
-    new T.MeshBasicMaterial({ color: 0xfffbe0, transparent: true, opacity: .85, depthWrite: false }), 16);
+    new T.MeshBasicMaterial({ color: night ? 0xffdf6e : 0xfffbe0, transparent: true, opacity: .85, depthWrite: false }), 16);
   dust.frustumCulled = false; scene.add(dust);
   const dseed = [];
-  for (let i = 0; i < 16; i++) dseed.push([4.5 + (rand() - .5) * 4.5, .7 + rand() * 2.6, 8 + (rand() - .5) * 5.5, rand() * 10]);
+  for (let i = 0; i < 16; i++) dseed.push(night
+    ? [(rand() - .5) * 22, .5 + rand() * 2.6, (rand() - .5) * 22, rand() * 10] // fireflies all over the room
+    : [4.5 + (rand() - .5) * 4.5, .7 + rand() * 2.6, 8 + (rand() - .5) * 5.5, rand() * 10]);
   const dm = new T.Matrix4();
 
   // ---------- fluffy fiber trail: tiny particles shed by fast-rolling balls ----------

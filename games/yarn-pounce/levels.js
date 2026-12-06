@@ -12,6 +12,10 @@ export const levels = [
   { par: 60, balls: 5, ballSpeed: 3.2, zig: true },
   { par: 65, balls: 5, ballSpeed: 3.4, hiders: 2 },
   { par: 75, balls: 6, ballSpeed: 3.6, zig: true, hiders: 2 },
+  // level 9: evening in the room — lamps, glowing balls, a snoring dog
+  { par: 85, balls: 6, ballSpeed: 3.6, hiders: 2, night: true },
+  // level 10: birthday finale — 8 balls, one giant rainbow that needs 3 pounces
+  { par: 95, balls: 8, ballSpeed: 3.2, party: true, giant: true },
 ];
 
 export const SOFT = [0xf27a9a, 0x6aa6e0, 0xf5c74a, 0xa98ad6, 0x5cc2b8, 0xf2955a];

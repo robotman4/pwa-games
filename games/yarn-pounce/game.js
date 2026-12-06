@@ -3,6 +3,8 @@ import { makeKitten } from '../../shared/toys.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
 import { buildDecor } from './decor.js';
+import { buildNight } from './night.js';
+import { buildParty, makePartyHat } from './party.js';
 import { startMusic } from '../../shared/music.js';
 
 // gentle background music: ONE instance, started on the first tap, stopped when a level rebuilds
@@ -41,11 +43,12 @@ startGame({
     const { scene } = api;
     const T = THREE;
     const rand = mulberry32(1234 + index * 7717);
-    scene.background = new T.Color(0xf6ead8);
+    const night = !!level.night; // level 9: the room after dark, lit by the warm lamp
+    scene.background = new T.Color(night ? 0x252a52 : 0xf6ead8);
     // warm afternoon light: replace the engine's cool default lights
     for (const o of [...scene.children]) if (o.isLight) scene.remove(o);
-    scene.add(new T.HemisphereLight(0xfff6ea, 0xd8bc98, 1.35));
-    const sun = new T.DirectionalLight(0xffe7c4, 1.8);
+    scene.add(new T.HemisphereLight(night ? 0x4a548c : 0xfff6ea, night ? 0x332b45 : 0xd8bc98, night ? 1.5 : 1.35));
+    const sun = new T.DirectionalLight(night ? 0xb4c2f5 : 0xffe7c4, night ? 1.1 : 1.8);
     sun.position.set(-4, 10, 14); sun.castShadow = true; // from the room side, so wall faces get lit
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18 });
     sun.shadow.mapSize.set(1024, 1024);
@@ -68,7 +71,7 @@ startGame({
     scene.add(planks);
     // warm sun patches under the windows
     const patchMat = new T.MeshBasicMaterial({ color: 0xfff3c0, transparent: true, opacity: .38, depthWrite: false });
-    for (const px of [-5, 3]) {
+    for (const px of night ? [] : [-5, 3]) { // no sun patches after dark
       const p = mesh(new T.PlaneGeometry(5.4, 7), patchMat, px, .02, -7.5);
       p.rotation.x = -Math.PI / 2; p.rotation.z = .2;
     }
@@ -89,11 +92,11 @@ startGame({
         mesh(new T.BoxGeometry(w, h, .18), frameMat, wx + ox, 3.15 + oy, -HALF + .1);
     }
     // bright sky panels behind the openings + leafy clusters just outside
-    const skyPanel = new T.InstancedMesh(new T.PlaneGeometry(5.4, 3.5), new T.MeshBasicMaterial({ color: 0xfef8dd }), 2);
+    const skyPanel = new T.InstancedMesh(new T.PlaneGeometry(5.4, 3.5), new T.MeshBasicMaterial({ color: night ? 0x2e3a72 : 0xfef8dd }), 2);
     const spm = new T.Matrix4();
     [-5, 3].forEach((wx, i) => { spm.identity().setPosition(wx, 3.15, -HALF - 1); skyPanel.setMatrixAt(i, spm); });
     scene.add(skyPanel);
-    const blobs = new T.InstancedMesh(new T.SphereGeometry(.55, 7, 6), std(0x77b25e, { roughness: .8 }), 20);
+    const blobs = new T.InstancedMesh(new T.SphereGeometry(.55, 7, 6), std(night ? 0x3f5f47 : 0x77b25e, { roughness: .8 }), 20);
     const bmm = new T.Matrix4(), bsc = new T.Vector3();
     for (let i = 0; i < 20; i++) {
       const wx = i < 10 ? -5 : 3, side = i % 2 ? 1 : -1;
@@ -256,7 +259,11 @@ startGame({
     solid(2.5, 5.5, 1.7, 1.7);
 
     // ---------- cozy edge-of-room dressing + ambient fibers/dust ----------
-    const decor = buildDecor(scene, std, mesh, solid, rand);
+    const decor = buildDecor(scene, std, mesh, solid, rand, night);
+    // level 9: glowing lamps + the snoring dog · level 10: garlands, balloons & birthday cake
+    const nightFx = night ? buildNight(scene, std, mesh, solid) : null;
+    const partyFx = level.party ? buildParty(scene, std, mesh, solid, rand) : null;
+    const partyHat = level.party ? makePartyHat(std) : null; // appears on the kitten's head at the big win
 
     // ---------- big wicker basket (the goal): woven torus rings + paw sign ----------
     const basket = new T.Group(); basket.position.set(BASKETP.x, 0, BASKETP.z); basket.rotation.y = -.4; scene.add(basket);
@@ -380,13 +387,27 @@ startGame({
           Math.hypot(x - BASKETP.x, z - BASKETP.z) < 3 || boxes.some(b => hitsBox(x, z, 1.4, b))));
       }
       const meshBall = makeYarnBall(scene, color);
-      meshBall.position.set(x, BALL_R * (hidden ? .72 : 1), z);
-      const b = { mesh: meshBall, color, x, z, y: BALL_R * (hidden ? .72 : 1), vy: 0, pop: 0, onHead: 0,
-        vx: 0, vz: 0, caught: false, delivered: false, hidden, hideT: 0, catchT: 0, spin: Math.random() * 6, tubes: null, reel: 0 };
+      const giant = !!level.giant && i === level.balls - 1; // the last ball is the giant rainbow one
+      const bR = BALL_R * (giant ? 1.8 : 1);
+      if (giant) meshBall.scale.setScalar(1.8);
+      if (night) { const cm = meshBall.children[0].material; cm.emissive.setHex(color); cm.emissiveIntensity = .45; } // firefly glow
+      meshBall.position.set(x, bR * (hidden ? .72 : 1), z);
+      const b = { mesh: meshBall, color, x, z, y: bR * (hidden ? .72 : 1), vy: 0, pop: 0, onHead: 0,
+        vx: 0, vz: 0, caught: false, delivered: false, hidden, hideT: 0, catchT: 0, spin: Math.random() * 6, tubes: null, reel: 0,
+        giant, nudged: 0, rollT: -1, core: meshBall.children[0], bR };
       balls.push(b);
     }
     const hud = () => api.setHud('🧶'.repeat(balls.filter(b => !b.delivered).length) + '🧺');
     hud();
+
+    // night: a soft pulsing firefly halo under every ball (ONE instanced mesh)
+    let fireflies = null, _fm = null, _fq = null;
+    if (night) {
+      fireflies = new T.InstancedMesh(new T.CircleGeometry(.72, 14),
+        new T.MeshBasicMaterial({ color: 0xffe9a3, transparent: true, opacity: .22, depthWrite: false }), balls.length);
+      fireflies.frustumCulled = false; scene.add(fireflies);
+      _fm = new T.Matrix4(); _fq = new T.Quaternion().setFromEuler(new T.Euler(-Math.PI / 2, 0, 0));
+    }
 
     // ---------- sparkle ring (perfect pounce) ----------
     const sparkles = [];
@@ -435,6 +456,10 @@ startGame({
     mesh(new T.SphereGeometry(.045, 8, 6), std(0xf27a9a, { roughness: .3 }), 0, .01, .18, crown); // little gem
     if (head) { head.add(crown); crown.position.set(0, .36, 0); crown.scale.setScalar(.9); }
     else { cat.object.add(crown); crown.position.set(0, 1.55, .3); }
+    if (partyHat) { // the birthday hat stays hidden until the last ball lands
+      if (head) { head.add(partyHat); partyHat.position.set(0, .48, 0); partyHat.rotation.z = .14; }
+      else { cat.object.add(partyHat); partyHat.position.set(0, 1.5, .3); }
+    }
     const yarnPile = new T.Group(); yarnPile.visible = false; yarnPile.position.set(0, 0, 5); scene.add(yarnPile);
     [[0, .5, 0, 0], [.8, .45, .3, 1], [-.75, .45, -.2, 2], [.25, .45, -.8, 3], [-.3, .45, .75, 4], [0, 1.15, .05, 5]]
       .forEach(([x, y, z, c]) => { const m = makeYarnBall(yarnPile, SOFT[c % SOFT.length]); m.position.set(x, y, z); });
@@ -451,6 +476,10 @@ startGame({
     api.onTap((ray) => {
       const hitPlush = ray.intersectObject(plush, true);
       if (hitPlush.length) { plushWink = .9; api.sfx('pop'); api.burst(plush.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, .5, 0)), [0xffc2cf, 0xffffff], 8); }
+      else if (nightFx && ray.intersectObject(nightFx.dog, true).length) {
+        nightFx.poke(); api.sfx('pop');
+        api.burst(nightFx.dog.position.clone().setY(1.1), [0xfff6e8, 0xd9a066], 10); // ears twitch, dog stirs but stays asleep
+      }
       else if (ray.intersectObject(pompom, false).length) batPompom();
       else if (rollT < 0 && !pounce && !won && ray.intersectObject(cat.object, true).length) {
         rollT = 0; cat.happy(1.5); mrrp(); // happy "mrrp!" mid-roll
@@ -492,7 +521,23 @@ startGame({
       notes([.9, .9]); // two quick bells as the yarn tumbles into the basket
       b.reel = 1; // yarn reels in
       hud();
-      if (delivered === balls.length && !won) { won = true; cat.happy(2); api.win(); }
+      if (delivered === balls.length && !won) {
+        won = true; cat.happy(2); api.win();
+        if (level.party) {
+          // birthday finale: confetti everywhere, party hat, happy jingle
+          if (partyHat) partyHat.visible = true;
+          const conf = [0xf27a9a, 0x6aa6e0, 0xf5c74a, 0xa98ad6, 0x5cc2b8];
+          api.melody([523, 659, 784, 1047, 1319], .13);
+          musicTimers.push(setTimeout(() => api.melody([784, 988, 1175, 1568], .11), 800));
+          api.burst(new T.Vector3(BASKETP.x, 2.4, BASKETP.z), conf, 36);
+          api.burst(cat.object.position.clone().add(new T.Vector3(0, 2.2, 0)), conf, 36);
+          musicTimers.push(setTimeout(() => {
+            api.burst(new T.Vector3(0, 3.5, 0), conf, 40);
+            api.burst(new T.Vector3(pos.x, 2.5, pos.z), conf, 30);
+            cat.happy(1.5);
+          }, 500));
+        }
+      }
     }
 
     function updateKitten(dt, input) {
@@ -524,7 +569,7 @@ startGame({
           pos.y = Math.sin(k * Math.PI) * 1.15;
           // catch a ball mid-air or on landing; PERFECT if it was a long well-timed pounce
           for (const b of balls) {
-            if (b.caught || b.delivered) continue;
+            if (b.caught || b.delivered || b.giant) continue; // the giant rainbow ball is bopped, not caught
             if (Math.hypot(b.x - pos.x, b.z - pos.z) < 2.2 && (k > .5 || pos.y < .4)) {
               catchBall(b, pounce.d0 >= 2.2 && pounce.d0 <= 3.8);
             }
@@ -534,6 +579,15 @@ startGame({
             pounce = null; pos.y = 0; cat.setStretch(0);
             resolveCircle(pos, KIT_R, boxes);
             api.burst(new T.Vector3(pos.x, .25, pos.z), 0xfff6e8, 7);
+            // level 10: a pounce beside the giant rainbow ball rolls it toward the basket — 3 bops and it's in
+            for (const b of balls) {
+              if (b.giant && !b.delivered && b.rollT < 0 && Math.hypot(b.x - pos.x, b.z - pos.z) < 3.4) {
+                b.nudged++; b.rollT = .9;
+                api.sfx('boing'); mrrp(); cat.wiggle();
+                api.burst(b.mesh.position.clone(), [b.core.material.color.getHex(), 0xffffff, 0xffd23f], 18 + b.nudged * 6);
+                if (b.nudged >= 3) api.melody([784, 988, 1319], .1); // third bop: off it goes!
+              }
+            }
           }
         }
         moving = true;
@@ -650,7 +704,7 @@ startGame({
           const s = b.slot, k = Math.min(dt * 6, 1);
           b.mesh.position.x += (BASKETP.x + s[0] - b.mesh.position.x) * k;
           b.mesh.position.z += (BASKETP.z + s[2] - b.mesh.position.z) * k;
-          b.mesh.position.y += (s[1] - b.mesh.position.y) * k;
+          b.mesh.position.y += (s[1] + (b.giant ? .75 : 0) - b.mesh.position.y) * k;
           if (b.tubes) {
             b.reel -= dt * 2.5;
             for (const t of b.tubes) if (t) t.material.opacity = Math.max(0, b.reel) * t.userData.op;
@@ -686,6 +740,23 @@ startGame({
           b.mesh.rotation.x += dt * 5; b.mesh.rotation.z += dt * 2;
           // delivery: drop it into the basket when close to the rim
           if (Math.hypot(pos.x - BASKETP.x, pos.z - BASKETP.z) < 2.7) { deliverBall(b); continue; }
+          continue;
+        }
+        // the giant rainbow ball: bopped by pounces, rolls toward the basket, needs 3 of them
+        if (b.giant) {
+          b.core.material.color.setHSL((api.time * .12) % 1, .75, .6); // slow rainbow shimmer
+          if (b.rollT >= 0) {
+            b.rollT -= dt;
+            b.spin += dt * 7;
+            b.x += (BASKETP.x - b.x) * Math.min(dt * 1.5, 1);
+            b.z += (BASKETP.z - b.z) * Math.min(dt * 1.5, 1);
+            b.mesh.position.set(b.x, b.bR + Math.abs(Math.sin(b.spin * 2)) * .15, b.z);
+            b.mesh.rotation.x += dt * 5; b.mesh.rotation.z -= dt * 4;
+            if (b.rollT <= 0) { b.rollT = -1; if (b.nudged >= 3) deliverBall(b); }
+          } else {
+            b.mesh.position.set(b.x, b.bR + Math.sin(api.time * 2 + b.spin) * .02, b.z);
+            b.mesh.rotation.y += dt * .5;
+          }
           continue;
         }
         // hidden balls nap under the sofa and peek out when you come close
@@ -793,6 +864,17 @@ startGame({
       }
       // butterfly visits now and then; the kitten watches it
       decor.update(dt, api.time, balls);
+      if (nightFx) nightFx.update(dt, api.time);
+      if (partyFx) partyFx.update(dt, api.time);
+      if (fireflies) { // firefly halos pulse softly under each ball
+        balls.forEach((b, i) => {
+          if (b.delivered) { _fm.makeScale(0, 0, 0); fireflies.setMatrixAt(i, _fm); return; }
+          const s = 1 + Math.sin(api.time * 2.6 + i * 1.7) * .25;
+          _fm.compose(new T.Vector3(b.mesh.position.x, .05, b.mesh.position.z), _fq, new T.Vector3(s, s, s));
+          fireflies.setMatrixAt(i, _fm);
+        });
+        fireflies.instanceMatrix.needsUpdate = true;
+      }
       butterflyT -= dt;
       if (butterflyT <= 0 && butterflyLife <= 0) { butterflyLife = 8; butterfly.visible = true; api.melody([880, 1175], .1); } // one gentle chime as it arrives
       // laser dot: dances in on the finale level, chased for a sparkle
@@ -978,7 +1060,9 @@ startGame({
         // close enough: just chase straight in — the contact catch is generous
         if (bd < 2.6) {
           const f = getFwd();
-          const action = bd > 2.35 && f.x * (best.x - pos.x) / bd + f.z * (best.z - pos.z) / bd > .65 && !pounce && cooldown <= 0;
+          const aligned = f.x * (best.x - pos.x) / bd + f.z * (best.z - pos.z) / bd > .65;
+          // the giant rainbow ball has no contact catch — pounce it from ANY distance to bop it
+          const action = !pounce && cooldown <= 0 && aligned && (best.giant || bd > 2.35);
           return { x: (best.x - pos.x) / bd, y: -(best.z - pos.z) / bd, action };
         }
         return steer(best.x - pos.x, best.z - pos.z, best.x, best.z, best);
