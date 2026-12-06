@@ -64,7 +64,7 @@ export function addVegetablePatch(scene, groundY, px = 13, pz = 4.5) {
   for (const s of [-1, 1]) { const e = new THREE.Mesh(SPH_LO, M(0x33272a)); e.scale.setScalar(.04); e.position.set(s * .1, 2.3, .27); g.add(e); }
   const nose = new THREE.Mesh(new THREE.ConeGeometry(.05, .18, 6), M(0xff8c42)); nose.rotation.x = Math.PI / 2; nose.position.set(0, 2.2, .32); g.add(nose);
   g.traverse(o => o.castShadow = true);
-  return { update(dt, t) { armR.rotation.z = Math.sin(t * 3) * .5 - .2; g.rotation.z = Math.sin(t * 1.2) * .02; } };
+  return { update(dt, t) { armR.rotation.z = Math.sin(t * 3) * .5 - .2; g.rotation.z = Math.sin(t * 1.2) * .02; }, occluders: [g] };
 }
 
 // ---------------------------------------------------------------- level 7: glass greenhouse (door on +z side)
@@ -133,12 +133,13 @@ export function addGreenhouse(scene, groundY, cx, cz) {
 }
 
 // ---------------------------------------------------------------- level 9: tall sunflower ring
-export function addSunflowers(scene, groundY, avoid = []) {
+export function addSunflowers(scene, groundY, avoid = [], clear = () => true) {
   const spots = [];
   for (let i = 0; i < 34; i++) {
     const a = i / 34 * Math.PI * 2, r = 26 + rnd(-.8, .8);
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (avoid.some(([ax, az, ar]) => Math.hypot(x - ax, z - az) < ar)) continue;
+    if (!clear(x, z, 3)) continue;
     spots.push([x, z]);
   }
   const n = spots.length;
@@ -470,17 +471,19 @@ export function buildPath(scene, groundY, mat, kind, pond) {
     bar.position.set(a.x, groundY(a.x, a.z) + 2.75, a.z);
     bar.rotation.y = Math.atan2(dx, dz); bar.castShadow = true; scene.add(bar);
   }
-  // leafy tree in the middle of the loop path
+  // leafy tree in the middle of the loop path (returned so the camera-fade can ghost it)
+  let treeG = null;
   if (kind === 'loop') {
     const ty = groundY(.5, -4);
+    treeG = new THREE.Group(); treeG.position.set(.5, ty, -4); scene.add(treeG);
     const trunk = new THREE.Mesh(CYL, mat(0x9a6a3e, { roughness: .9 }));
-    trunk.scale.set(.34, 2.6, .34); trunk.position.set(.5, ty + 1.3, -4); trunk.castShadow = true; scene.add(trunk);
+    trunk.scale.set(.34, 2.6, .34); trunk.position.y = 1.3; trunk.castShadow = true; treeG.add(trunk);
     for (const [ox, oy, oz, r] of [[0, 3.4, 0, 1.9], [1, 2.9, .4, 1.3], [-.9, 3, -.3, 1.4]]) {
       const s2 = new THREE.Mesh(SPH, mat(0x58b84c, { roughness: .7 }));
-      s2.scale.setScalar(r); s2.position.set(.5 + ox, ty + oy, -4 + oz); s2.castShadow = true; scene.add(s2);
+      s2.scale.setScalar(r); s2.position.set(ox, oy, oz); s2.castShadow = true; treeG.add(s2);
     }
   }
-  return pts;
+  return { pts, treeG };
 }
 
 // merge helper: parts [{geo, matrix, color}] → one non-indexed geometry with vertex colors
@@ -589,29 +592,35 @@ export function addFence(scene, groundY) {
   scene.add(rails);
 }
 
-// tall round trees + rounded hedges behind the fence (instanced)
-export function addBorderTrees(scene, groundY) {
+// tall round trees + rounded hedges behind the fence.
+// Each tree is ONE merged vertex-colored mesh (task 008: the camera can fly between a tree and the
+// bee, and then the tree must be able to ghost on its own). `clear(x, z, h)` filters out spots that
+// would stand too close to a gameplay anchor on the camera (+z) side.
+export function addBorderTrees(scene, groundY, clear = () => true) {
   const treeSpots = [[-20, -38], [-3, -40], [10, -38], [31, -28], [38, -8], [35, 10], [32, 27], [-34, -25], [-38, -3], [-34, 13], [-22, 36], [3, 40], [20, 36]];
-  const trunkIM = new THREE.InstancedMesh(CYL, M(0x9a6a3e, { roughness: .9 }), treeSpots.length);
-  const leafIM = new THREE.InstancedMesh(SPH, M(0xffffff, { roughness: .7 }), treeSpots.length * 3);
-  const lc = new THREE.Color(); let li = 0;
+  const occluders = [];
   treeSpots.forEach(([tx, tz], i) => {
+    if (!clear(tx, tz, 4)) return;
     const ty = groundY(tx, tz), th = 2.2 + (i % 3) * .6;
-    PV.set(tx, ty + th / 2, tz); QQ.identity(); SV.set(.32, th, .32); trunkIM.setMatrixAt(i, M4.compose(PV, QQ, SV));
+    const parts = [{ geo: CYL, matrix: new THREE.Matrix4().compose(new THREE.Vector3(0, th / 2, 0), new THREE.Quaternion(), new THREE.Vector3(.32, th, .32)), color: new THREE.Color(0x9a6a3e) }];
     for (let k = 0; k < 3; k++) {
-      PV.set(tx + Math.sin(i * 2.1 + k * 2.4) * .9, ty + th + .7 + k * 1.05, tz + Math.cos(i * 1.7 + k * 2.1) * .9);
-      SV.setScalar(1.8 - k * .35); leafIM.setMatrixAt(li, M4.compose(PV, QQ, SV));
-      lc.setHex([0x58b84c, 0x4aa844, 0x67c957][(i + k) % 3]); leafIM.setColorAt(li, lc); li++;
+      parts.push({ geo: SPH, matrix: new THREE.Matrix4().compose(
+        new THREE.Vector3(Math.sin(i * 2.1 + k * 2.4) * .9, th + .7 + k * 1.05, Math.cos(i * 1.7 + k * 2.1) * .9),
+        new THREE.Quaternion(), new THREE.Vector3().setScalar(1.8 - k * .35)),
+        color: new THREE.Color([0x58b84c, 0x4aa844, 0x67c957][(i + k) % 3]) });
     }
+    const tree = new THREE.Mesh(mergeParts(parts), M(0xffffff, { roughness: .7, vertexColors: true }));
+    tree.position.set(tx, ty, tz); tree.castShadow = true; scene.add(tree); occluders.push(tree);
   });
-  trunkIM.castShadow = true; leafIM.castShadow = true; scene.add(trunkIM, leafIM);
-  const hedgeSpots = [[-22, -34.5, 0], [-11, -35, 0], [13, -35, 0], [23, -34, 0], [-35, 20, Math.PI / 2], [35, 20, Math.PI / 2]];
+  const hedgeSpots = [[-22, -34.5, 0], [-11, -35, 0], [13, -35, 0], [23, -34, 0], [-35, 20, Math.PI / 2], [35, 20, Math.PI / 2]]
+    .filter(([hx, hz]) => clear(hx, hz, 1.7));
   const him = new THREE.InstancedMesh(new RoundedBoxGeometry(6.5, 1.7, 1.5, 3, .55), M(0x4faf46, { roughness: .7 }), hedgeSpots.length);
   hedgeSpots.forEach(([hx, hz, ry], i) => {
     PV.set(hx, groundY(hx, hz) + .75, hz); QQ.setFromEuler(EE.set(0, ry, 0)); SV.set(1, 1, 1);
     him.setMatrixAt(i, M4.compose(PV, QQ, SV));
   });
   him.castShadow = true; scene.add(him);
+  return occluders;
 }
 
 // fluffy bushes: clusters of overlapping spheres, one instanced mesh
@@ -625,7 +634,7 @@ export function addBushes(scene, groundY, spots) {
   im.castShadow = true; scene.add(im);
 }
 
-// cottage with red roof + round windows (faces the garden)
+// cottage with red roof + round windows (faces the garden). Returns the group (task 008 fade).
 export function addCottage(scene, groundY, cx, cz, ry) {
   const cy = groundY(cx, cz);
   const cottage = new THREE.Group(); cottage.position.set(cx, cy, cz); cottage.rotation.y = ry; scene.add(cottage);
@@ -640,6 +649,7 @@ export function addCottage(scene, groundY, cx, cz, ry) {
     addM(new THREE.TorusGeometry(.5, .1, 6, 14), frameM, s, 1.9, 2.04, cottage);
     addM(new THREE.CircleGeometry(.47, 14), glassM, s, 1.9, 2.02, cottage).castShadow = false;
   }
+  return cottage;
 }
 
 // soft clouds (one instanced mesh). Returns { im, list } — drift the list each frame.

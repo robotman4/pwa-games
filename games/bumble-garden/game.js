@@ -113,15 +113,24 @@ startGame({
     ];
     const clearOf = (x, z, r = 3) => occupied.every(([ox, oz]) => Math.hypot(ox - x, oz - z) > r);
     const inPondArea = (x, z, extra = 1) => !!level.pond && Math.hypot(x - level.pond[0], z - level.pond[1]) < level.pond[2] + extra;
-    const shedPos = spick([[-24, -20], [23, -21], [-22, 20], [24, 21]]);
+    // -------------------------------------------------- camera corridor rule (task 008): the camera always
+    // watches a spot from above and behind (+z), so nothing taller than 1 unit may stand within 7 units
+    // on the +z side of the bee's start or of any bud/giver. Fixed level structures (the level-7
+    // greenhouse) are exempt by design; anything that still crosses the view ghosts (see bigProps).
+    const camRule = (anchors) => (x, z, h = 2) =>
+      h <= 1 || !anchors.some(([ax, az]) => z > az && Math.hypot(x - ax, z - az) <= 7);
+    const spotAnchors = [...level.givers.map(([, x, z]) => [x, z]), ...level.buds.map(([, x, z]) => [x, z])];
+    const clearSpot = camRule(spotAnchors);
+    const shedOpts = [[-24, -20], [23, -21], [-22, 20], [24, 21]].filter(([x, z]) => clearSpot(x, z, 2.8));
+    const shedPos = spick(shedOpts.length ? shedOpts : [[-24, -20], [23, -21], [-22, 20], [24, 21]]);
     const shedRy = spick([.5, 2.2, -1.2, 3.6]);
     // one hero feature per level near the start (level 7's hero IS the greenhouse)
     const heroKind = ['hive', 'apple', 'swing', 'ducks', 'arch', 'laundry', null, 'apple', 'swing', 'laundry'][index];
     const heroSpot = (() => {
       if (!heroKind || heroKind === 'arch' || heroKind === 'ducks') return null;
       const cands = [[-9, -4], [9, -4], [-9, 7], [9, 7], [0, -6], [0, 9], [-13, 1], [13, 1],
-        [-16, -9], [16, -9], [0, 15], [-5, -12]].filter(([x, z]) => clearOf(x, z, 3.4));
-      return cands.length ? spick(cands) : [-6, -6];
+        [-16, -9], [16, -9], [0, 15], [-5, -12]].filter(([x, z]) => clearOf(x, z, 3.4) && clearSpot(x, z, 3));
+      return cands.length ? spick(cands) : (clearSpot(-6, -6, 3) ? [-6, -6] : null);
     })();
     // bee start: level 1 sets off from the beehive, level 7 stands on the path facing the greenhouse
     let startX = 0, startZ = 1;
@@ -165,8 +174,8 @@ startGame({
     const ground = new THREE.Mesh(gGeo, mat(0xffffff, { roughness: .85, vertexColors: true }));
     ground.receiveShadow = true; scene.add(ground);
 
-    // winding stone path — a different shape per level (props.js)
-    const pathPts = buildPath(scene, groundY, mat, PATH_ORDER[index] || 's1', level.pond);
+    // winding stone path — a different shape per level (props.js); 'loop' also returns its tree
+    const { pts: pathPts, treeG: pathTree } = buildPath(scene, groundY, mat, PATH_ORDER[index] || 's1', level.pond);
     // a spot beside the path at control-point index i, offset s units to one side
     const sideSpot = (i, s) => {
       const p = pathPts[Math.min(i, pathPts.length - 1)], p0 = pathPts[Math.max(0, i - 1)];
@@ -197,7 +206,7 @@ startGame({
     // -------------------------------------------------- bushes (one instanced mesh of blobs)
     const bushSpots = [[-28, 8], [26, -8], [23, 20], [-26, -6], [4, 20], [-6, -23], [28, 4], [-28, 23],
       [11, -23], [-20, 28], [26, 27], [-29, -26], [-13, -18], [17, 16], [level.hedgehog?.[0] ?? -40, level.hedgehog?.[1] ?? -40]]
-      .filter(([bx, bz]) => !beds.some(([bx2, bz2]) => Math.hypot(bx2 - bx, bz2 - bz) < 2.8));
+      .filter(([bx, bz]) => !beds.some(([bx2, bz2]) => Math.hypot(bx2 - bx, bz2 - bz) < 2.8) && clearSpot(bx, bz, 1.4));
     addBushes(scene, groundY, bushSpots);
 
     // -------------------------------------------------- lush lawn: grass tufts + daisies/buttercups
@@ -239,30 +248,36 @@ startGame({
     const { im: bedFlowerIM, data: bedFlowerData } = addFlowerBeds(scene, groundY, mat, beds);
 
     // -------------------------------------------------- tall round trees + hedges behind the fence
-    addBorderTrees(scene, groundY);
+    const borderTrees = addBorderTrees(scene, groundY, clearSpot);
 
     // -------------------------------------------------- soft clouds (drifting)
     const { im: cloudIM, list: clouds } = addClouds(scene);
 
     // -------------------------------------------------- cottage with red roof + round windows (seeded corner)
-    { const [cx, cz] = spick([[26, -38], [-26, -38], [38, 12], [-38, 14]]);
-      addCottage(scene, groundY, cx, cz, Math.atan2(-cx, -cz) + (srnd() - .5) * .6);
+    let cottageG = null;
+    { const opts = [[26, -38], [-26, -38], [38, 12], [-38, 14]].filter(([x, z]) => clearSpot(x, z, 4.5));
+      const [cx, cz] = spick(opts.length ? opts : [[26, -38], [-26, -38], [38, 12], [-38, 14]]);
+      cottageG = addCottage(scene, groundY, cx, cz, Math.atan2(-cx, -cz) + (srnd() - .5) * .6);
     }
 
     // -------------------------------------------------- bench + bird bath beside the path (seeded spots)
     const BATH = (() => {
       const opts = [sideSpot(12, -1.9), sideSpot(15, 2.1), sideSpot(20, -2.2)]
-        .filter(([x, z]) => Math.abs(x) < 29 && Math.abs(z) < 29 && !inPondArea(x, z) && clearOf(x, z, 1.8));
-      return opts.length ? opts[0] : [1.5, -6.5];
+        .filter(([x, z]) => Math.abs(x) < 29 && Math.abs(z) < 29 && !inPondArea(x, z) && clearOf(x, z, 1.8) && clearSpot(x, z, 1.1));
+      const fb = [[1.5, -6.5], [-3, -8], [5, -9], [-6, -10], [0, -12]].find(([x, z]) => clearSpot(x, z, 1.1));
+      return opts.length ? opts[0] : (fb || [1.5, -6.5]);
     })();
     { const spot = spick([sideSpot(30, 2), sideSpot(34, -2), sideSpot(38, 2.2), sideSpot(26, -2.2)]);
-      const [bxs, bzs] = Math.abs(spot[0]) < 29 && Math.abs(spot[1]) < 29 && !inPondArea(spot[0], spot[1]) ? spot : [3, 10];
+      const okSpot = (x, z) => Math.abs(x) < 29 && Math.abs(z) < 29 && !inPondArea(x, z) && clearSpot(x, z, 1.1);
+      const benchAt = okSpot(spot[0], spot[1]) ? spot : (okSpot(3, 10) ? [3, 10] : null);
+      if (benchAt) { const [bxs, bzs] = benchAt;
       const bench = new THREE.Group();
       bench.position.set(bxs, groundY(bxs, bzs), bzs); bench.rotation.y = srnd() * 6.3; scene.add(bench);
       const woodM = mat(0xb98a5a, { roughness: .8 });
       add(new RoundedBoxGeometry(2.2, .12, .7, 2, .05), woodM, 0, .62, 0, bench);
       add(new RoundedBoxGeometry(2.2, .55, .1, 2, .04), woodM, 0, 1.05, -.32, bench);
       for (const s of [-1, 1]) add(new RoundedBoxGeometry(.12, .62, .6, 2, .04), woodM, s * .95, .31, 0, bench);
+      }
     }
     { const bx = BATH[0], bz = BATH[1], by = groundY(bx, bz);
       add(CYL, mat(0xe8e2d8, { roughness: .8 }), bx, by + .45, bz).scale.set(.16, .9, .16);
@@ -275,7 +290,8 @@ startGame({
     let birdT = 0, bathCd = 0;
 
     // -------------------------------------------------- shed, watering can, wheelbarrow (shed corner is seeded)
-    { const [sx, sz] = shedPos, sy = groundY(sx, sz), shed = new THREE.Group();
+    let shedG = null;
+    { const [sx, sz] = shedPos, sy = groundY(sx, sz), shed = new THREE.Group(); shedG = shed;
       shed.position.set(sx, sy, sz); shed.rotation.y = shedRy; scene.add(shed);
       add(new RoundedBoxGeometry(3.2, 2.2, 2.6, 3, .12), mat(0xfff3dd), 0, 1.1, 0, shed);
       const roofM = mat(0xe8574a, { roughness: .55 });
@@ -305,7 +321,7 @@ startGame({
       hero = addHero(scene, groundY, 'arch', { x: p.x, z: p.z, ry: Math.atan2(p2.x - p.x, p2.z - p.z) });
     } else if (heroKind === 'ducks') {
       hero = addHero(scene, groundY, 'ducks', { pond: level.pond });
-    } else if (heroKind) {
+    } else if (heroKind && heroSpot) {
       hero = addHero(scene, groundY, heroKind, { x: heroSpot[0], z: heroSpot[1], ry: srnd() * 6.3 });
     }
 
@@ -437,9 +453,10 @@ startGame({
       hog = { g, face, spines, body, curl: 0, x: hx, z: hz };
     }
 
-    // -------------------------------------------------- gnome easter egg (levels 5 & 10)
+    // -------------------------------------------------- gnome easter egg (levels 5 & 10) — skipped where
+    // the camera corridor rule applies
     let gnome = null;
-    if (level.wind || level.party) {
+    if ((level.wind || level.party) && clearSpot(shedPos[0] - .5, shedPos[1] + 3.6, 1.5)) {
       const [gx, gz] = [shedPos[0] - .5, shedPos[1] + 3.6], gy = groundY(gx, gz);
       const g = new THREE.Group(); g.position.set(gx, gy, gz); g.rotation.y = .9; scene.add(g);
       add(new RoundedBoxGeometry(.6, .7, .45, 3, .15), mat(0x5a7fe0), 0, .35, 0, g);          // body
@@ -465,12 +482,28 @@ startGame({
     }
 
     // -------------------------------------------------- level 6–10 scenery (props.js)
-    let patch = null, fireflies = null;
+    let patch = null, fireflies = null, greenhouseG = null;
     if (level.patch) patch = addVegetablePatch(scene, groundY);
-    if (level.greenhouse) addGreenhouse(scene, groundY, level.greenhouse[0], level.greenhouse[1]);
-    if (level.sunflowers) addSunflowers(scene, groundY, [[shedPos[0], shedPos[1], 5.5]]);
+    if (level.greenhouse) greenhouseG = addGreenhouse(scene, groundY, level.greenhouse[0], level.greenhouse[1]).g;
+    if (level.sunflowers) addSunflowers(scene, groundY, [[shedPos[0], shedPos[1], 5.5]], clearSpot);
     if (level.party) addBunting(scene, groundY, shedPos);
     if (level.sunset) { fireflies = addFireflies(scene); tintSunset(scene); }
+
+    // -------------------------------------------------- occlusion ghosts (task 008): the camera chases the
+    // bee at bee + (0, 4.5, 8.5) and can fly right through big scenery. Any big prop whose bounding
+    // sphere sits between the camera and the bee fades to 30 % opacity, so the bee is never hidden.
+    const bigProps = [];
+    const registerBig = (obj) => {
+      if (!obj) return;
+      const mats = [];
+      obj.traverse(o => { if (o.isMesh && !o.isInstancedMesh) { const m = o.material.clone(); o.material = m; mats.push({ m, base: m.opacity }); } });
+      const sph = new THREE.Sphere(); new THREE.Box3().setFromObject(obj).getBoundingSphere(sph);
+      bigProps.push({ mats, sph, fade: 1 });
+    };
+    registerBig(shedG); registerBig(cottageG); registerBig(hero && hero.g);
+    registerBig(greenhouseG); registerBig(pathTree);
+    if (patch) for (const o of patch.occluders || []) registerBig(o);
+    for (const o of borderTrees) registerBig(o);
 
     // -------------------------------------------------- drifting dandelion fluff (instanced)
     const FLUFF = 34;
@@ -537,6 +570,7 @@ startGame({
     const vel = new THREE.Vector3();
     let yaw = 0, prevYaw = 0, shakeT = 0, bobPh = 0, loopT = 0;
     const camLook = new THREE.Vector3(0, 3.5, -4);
+    const FA = new THREE.Vector3(), FB = new THREE.Vector3(), FC = new THREE.Vector3(); // occlusion-fade scratch
 
     // -------------------------------------------------- state
     let pollenColor = null, pollenCount = 0, perfectCount = 0, combo = 0, t = 0;
@@ -859,6 +893,28 @@ startGame({
       api.camera.position.lerp(PV, .08);
       camLook.lerp(PV.set(lx, bee.position.y + .35, lz), .09);
       api.camera.lookAt(camLook);
+
+      // --- occlusion ghosts: big props between the camera and the bee fade to 30 % opacity
+      { const a = api.camera.position;
+        for (const fp of bigProps) {
+          FA.subVectors(bee.position, a);
+          const len2 = FA.lengthSq(); if (len2 < .01) continue;
+          const t = FB.subVectors(fp.sph.center, a).dot(FA) / len2; // strictly between camera & bee?
+          let blocked = false;
+          if (t > .03 && t < .98) {
+            FC.copy(a).addScaledVector(FA, t);
+            blocked = FC.distanceTo(fp.sph.center) < fp.sph.radius * .75;
+          }
+          const target = blocked ? .3 : 1;
+          if (Math.abs(fp.fade - target) > .004) {
+            fp.fade += (target - fp.fade) * Math.min(1, dt * 6);
+            for (const { m, base } of fp.mats) {
+              m.opacity = base * fp.fade;
+              m.transparent = fp.fade < .98 || base < 1;
+              m.depthWrite = fp.fade > .9 || base < .5;
+            }
+          }
+        } }
 
       // level 1 arrow: bee → giver (no pollen yet), then → nearest matching bud
       if (arrow) {
