@@ -129,70 +129,81 @@ function makeTurtle() {
 }
 
 // ---------- levels (data; each adds one idea) ----------
+// task 010: the reef is ~2.5× wider (play radius 50), babies hide far away in coral/caves/kelp,
+// homes are spread to the far rim, so every level takes a calm player 1–2 minutes.
 // baby: [color, hideX, hideZ, homeIndex]; home: [color, x, z]
 const levels = [
-  { par: 30, start: [0, 8],
-    babies: [[0xff7aa2, -7, -2, 0], [0xff7aa2, 6, 3, 0]],
-    homes: [[0xff7aa2, 0, -16]], jellies: [], urchins: [], currents: [], turtle: false },
-  { par: 45, start: [0, 8],
-    babies: [[0xff7aa2, -19, -2, 0], [0xff7aa2, -8, -5, 0], [0x59a7ff, 8, 3, 1], [0x59a7ff, 19, -3, 1]],
-    homes: [[0xff7aa2, -14, -13], [0x59a7ff, 14, -12]], jellies: [], urchins: [], currents: [], turtle: false },
-  { par: 55, start: [0, 12], pearl: true,
-    babies: [[0xff7aa2, -13, 5, 0], [0xff7aa2, 11, 7, 0], [0x59a7ff, -4, 11, 1], [0x59a7ff, -16, 9, 1]],
-    homes: [[0xff7aa2, -1, -17], [0x59a7ff, 15, -13]],
-    jellies: [[[0, 4], [0, -6]], [[-10, 8], [-4, 2]], [[9, 9], [13, 3]]],
-    urchins: [[-6, -8], [7, -6], [2, 3]], currents: [], turtle: false },
-  { par: 60, start: [0, 14],
-    babies: [[0xff7aa2, -14, 8, 0], [0xff7aa2, 0, 10, 0], [0xff7aa2, 13, 8, 0], [0xffa53f, -8, 16, 1], [0xffa53f, 9, 15, 1]],
-    homes: [[0xff7aa2, -10, -16], [0xffa53f, 12, -15]], jellies: [],
-    urchins: [[-5, 3], [6, 4], [0, -9]],
-    currents: [{ at: -2, w: 7, dx: 1, dz: 0 }], turtle: false },
-  { par: 70, start: [-6, 10],
-    babies: [[0xff7aa2, -14, 6, 0], [0xff7aa2, -18, -4, 0], [0xffa53f, -10, 14, 1], [0xffa53f, -20, 10, 1], [0xb98cff, -12, -12, 2], [0xb98cff, -22, -10, 2]],
-    homes: [[0xff7aa2, 16, -16], [0xffa53f, 20, 2], [0xb98cff, 14, 16]],
-    jellies: [[[8, 6], [8, -4]], [[12, 10], [18, 8]]],
-    urchins: [[-8, 0], [10, -10]],
-    currents: [], tunnel: { x: 6, gap: [-2.5, 2.5] }, turtle: true },
+  { par: 70, start: [0, 46],
+    babies: [[0xff7aa2, -46, -10, 0], [0xff7aa2, -34, -32, 0], [0x59a7ff, 46, -10, 1], [0x59a7ff, 34, -32, 1]],
+    homes: [[0xff7aa2, -40, 26], [0x59a7ff, 40, 26]], jellies: [], urchins: [], currents: [], turtle: false },
+  { par: 72, start: [0, 48],
+    babies: [[0xff7aa2, -44, 12, 0], [0xff7aa2, -34, -18, 0], [0xff7aa2, -38, -26, 0],
+             [0x59a7ff, 34, -18, 1], [0x59a7ff, 44, 12, 1], [0x59a7ff, 36, 28, 1]],
+    homes: [[0xff7aa2, -20, -42], [0x59a7ff, 20, -42]], jellies: [], urchins: [], currents: [], turtle: false },
+  { par: 96, start: [0, 46], pearl: true,
+    babies: [[0xff7aa2, -24, 12, 0], [0xff7aa2, -36, -2, 0], [0xff7aa2, -14, -12, 0],
+             [0x59a7ff, 12, 14, 1], [0x59a7ff, 26, 2, 1], [0x59a7ff, 36, -8, 1]],
+    homes: [[0xff7aa2, -6, -32], [0x59a7ff, 26, -26]],
+    jellies: [[[0, 8], [0, -14]], [[-20, 16], [-10, 6]], [[18, 18], [30, 10]]],
+    urchins: [[-10, -18], [12, -14], [4, 4]], currents: [], turtle: false },
+  { par: 88, start: [0, 48],
+    babies: [[0xff7aa2, -24, 16, 0], [0xff7aa2, -2, 20, 0], [0xff7aa2, 20, 16, 0],
+             [0xffa53f, -16, 30, 1], [0xffa53f, 14, 28, 1]],
+    homes: [[0xff7aa2, -20, -30], [0xffa53f, 22, -28]], jellies: [],
+    urchins: [[-8, 2], [8, 4], [0, -12]],
+    currents: [{ at: -2, w: 8, dx: 1, dz: 0 }], turtle: false },
+  { par: 111, start: [-12, 44],
+    babies: [[0xff7aa2, -24, 12, 0], [0xff7aa2, -34, -6, 0], [0xffa53f, -18, 26, 1], [0xffa53f, -38, 20, 1],
+             [0xb98cff, -22, -20, 2], [0xb98cff, -36, -18, 2]],
+    homes: [[0xff7aa2, 22, -26], [0xffa53f, 28, 4], [0xb98cff, 20, 22]],
+    jellies: [[[14, 12], [14, -4]], [[24, 20], [34, 14]]],
+    urchins: [[-16, 2], [20, -18]],
+    currents: [], tunnel: { x: 8, gap: [-4, 4] }, turtle: true },
   // 6 — kelp forest maze: tall swaying kelp walls with gaps; babies hide between the stems
-  { par: 75, start: [0, 18], pearl: true,
-    babies: [[0xff7aa2, -6, -9, 0], [0xff7aa2, -6, 4, 0], [0xffa53f, 6, -3, 1], [0xffa53f, 6, 9, 1], [0xb98cff, 3, -11, 2]],
-    homes: [[0xff7aa2, -20, -15], [0xffa53f, 20, -13], [0xb98cff, 0, -24]],
+  { par: 72, start: [0, 48], pearl: true,
+    babies: [[0xff7aa2, -26, -32, 0], [0xff7aa2, -26, 28, 0], [0xffa53f, 26, -32, 1], [0xffa53f, 26, 30, 1], [0xb98cff, 0, -40, 2], [0xb98cff, -4, 16, 2]],
+    homes: [[0xff7aa2, -44, -22], [0xffa53f, 44, -22], [0xb98cff, 0, -46]],
     jellies: [], urchins: [], currents: [], turtle: false,
     kelp: [
-      { axis: 'z', at: -12, from: -14, to: 14, gaps: [[-4, 0]] },
-      { axis: 'z', at: 0, from: -14, to: 10, gaps: [[2, 6]] },
-      { axis: 'z', at: 12, from: -14, to: 14, gaps: [[-8, -4]] },
-      { axis: 'x', at: -6, from: -12, to: 12, gaps: [[4, 8]] },
-      { axis: 'x', at: 6, from: -12, to: 12, gaps: [[-8, -4]] },
+      { axis: 'z', at: -28, from: -32, to: 32, gaps: [[-8, 0]] },
+      { axis: 'z', at: 0, from: -32, to: 24, gaps: [[4, 12]] },
+      { axis: 'z', at: 28, from: -32, to: 32, gaps: [[-16, -8]] },
+      { axis: 'x', at: -14, from: -28, to: 28, gaps: [[8, 16]] },
+      { axis: 'x', at: 14, from: -28, to: 28, gaps: [[-16, -8]] },
     ] },
   // 7 — sunken ship: babies hide inside/around the wreck; a friendly octopus waves
-  { par: 80, start: [0, 17],
-    babies: [[0xff7aa2, 8, -4, 0], [0xff7aa2, 11, -9, 0], [0xff7aa2, 7, -11, 0], [0x59a7ff, -8, 3, 1], [0x59a7ff, -16, -6, 1]],
-    homes: [[0xff7aa2, -16, -15], [0x59a7ff, 17, 9]],
-    jellies: [[[6, 8], [6, -2]]], urchins: [[-4, -10]], currents: [], turtle: false,
-    ship: { x: 9, z: -7, rot: -.6 }, octopus: [-12, 9] },
+  { par: 84, start: [0, 46],
+    babies: [[0xff7aa2, 14, -6, 0], [0xff7aa2, 20, -16, 0], [0xff7aa2, 11, -20, 0],
+             [0x59a7ff, -16, 8, 1], [0x59a7ff, -28, -8, 1], [0x59a7ff, -36, 4, 1]],
+    homes: [[0xff7aa2, -28, -28], [0x59a7ff, 30, 18]],
+    jellies: [[[10, 14], [10, -2]]], urchins: [[-6, -16]], currents: [], turtle: false,
+    ship: { x: 16, z: -12, rot: -.6 }, octopus: [-22, 16] },
   // 8 — glowing cave: darker water, emissive coral, glow-in-the-dark babies, rays at the entrance
-  { par: 85, start: [0, 18], cave: true,
-    babies: [[0xff7aa2, -10, 8, 0], [0xff7aa2, 9, 10, 0], [0x59a7ff, -6, -5, 1], [0x59a7ff, 6, -7, 1], [0x59a7ff, 0, -11, 1]],
-    homes: [[0xff7aa2, -8, -9], [0x59a7ff, 8, -9]],
+  { par: 88, start: [0, 46], cave: true,
+    babies: [[0xff7aa2, -14, 2, 0], [0xff7aa2, 12, -2, 0], [0x59a7ff, -34, 28, 1], [0x59a7ff, 34, 30, 1], [0x59a7ff, -42, 2, 1]],
+    homes: [[0xff7aa2, -4, -20], [0x59a7ff, 18, -40]],
     jellies: [], urchins: [], currents: [], turtle: false },
   // 9 — big current loop: ride the circular current around the reef; crossing it is tricky
-  { par: 85, start: [0, 13], pearl: true,
-    babies: [[0xff7aa2, 13, 1, 0], [0xff7aa2, 6, -11, 0], [0xffa53f, -8, -10, 1], [0xffa53f, -12.5, -4, 1], [0x59a7ff, 10, 8, 2], [0x59a7ff, -5, 12, 2]],
-    homes: [[0xff7aa2, -19, -14], [0xffa53f, 21, -5], [0x59a7ff, -4, -23]],
-    jellies: [], urchins: [[4, 4]], currents: [], turtle: false,
-    loop: { r: 13, w: 5, s: 6 } },
+  { par: 94, start: [0, 46], pearl: true,
+    babies: [[0xff7aa2, 16, 2, 0], [0xff7aa2, -12, -14, 0], [0xffa53f, -32, -18, 1], [0xffa53f, -44, 6, 1],
+             [0x59a7ff, 26, 24, 2], [0x59a7ff, -16, 32, 2]],
+    homes: [[0xff7aa2, -12, -40], [0xffa53f, 44, -12], [0x59a7ff, -30, 36]],
+    jellies: [], urchins: [[6, 6]], currents: [], turtle: false,
+    loop: { r: 24, w: 6, s: 5 } },
   // 10 — grand finale: 4 families, jellyfish, a current and the turtle; a big parade when all are home
-  { par: 110, start: [2, 20], parade: true,
-    babies: [[0xff7aa2, -14, 10, 0], [0xff7aa2, 14, 12, 0], [0x59a7ff, -17, -6, 1], [0x59a7ff, 17, -8, 1],
-             [0xffa53f, -7, -14, 2], [0xffa53f, 8, -16, 2], [0xb98cff, -20, 3, 3], [0xb98cff, 20, 2, 3]],
-    homes: [[0xff7aa2, -12, -19], [0x59a7ff, 12, -19], [0xffa53f, -21, 9], [0xb98cff, 21, 9]],
-    jellies: [[[0, 6], [0, -8]], [[10, 14], [16, 8]], [[-14, 13], [-8, 17]]],
-    urchins: [[6, -4], [-8, -2]],
-    currents: [{ at: 2, w: 6, dx: 1, dz: 0 }], turtle: true },
+  { par: 104, start: [0, 48], parade: true,
+    babies: [[0xff7aa2, -36, 28, 0], [0xff7aa2, 36, 30, 0], [0x59a7ff, -42, -16, 1], [0x59a7ff, 42, -20, 1],
+             [0xffa53f, -16, -36, 2], [0xffa53f, 18, -40, 2], [0xb98cff, -46, 6, 3], [0xb98cff, 46, 4, 3]],
+    homes: [[0xff7aa2, -22, -38], [0x59a7ff, 22, -38], [0xffa53f, -40, 16], [0xb98cff, 40, 18]],
+    jellies: [[[0, 12], [0, -16]], [[20, 28], [30, 16]], [[-26, 26], [-14, 32]]],
+    urchins: [[10, -6], [-14, -2]],
+    currents: [{ at: 4, w: 8, dx: 1, dz: 0 }], turtle: true },
 ];
 
-const FISH_SPACING = 1.2, PICK_R = 2.4, HOME_R = 4.2, CRUISE_Y = 2.3, SPEED = 8.5;
+const FISH_SPACING = 1.2, PICK_R = 2.4, HOME_R = 4.2, CRUISE_Y = 2.3;
+const SPEED = 6.0;      // task 010: a gentle cruise (was 8.5 in the small world)
+const TURN_RATE = 1.8;  // hard cap on how fast the sub's nose swings (rad/s)
+const EDGE_R = 47;      // the sub never swims past the reef rim
 
 startGame({
   id: 'bubble-sub', title: 'Bubble Sub', icon: '🐠', action: null, levels,
@@ -282,7 +293,7 @@ startGame({
         if (!bad(x, z)) { c.hide.set(x, 1.1, z); c.root.position.copy(c.hide); break; }
       }
     });
-    makeChest(scene, (rng() - .5) * 30, (rng() - .5) * 30);
+    makeChest(scene, (rng() - .5) * 76, (rng() - .5) * 76);
     const bubbles = buildBubbles(scene, 60);
     scene.add(bubbles.mesh);
 
@@ -308,7 +319,7 @@ startGame({
       octo = makeOctopus(); octo.root.position.set(level.octopus[0], .3, level.octopus[1]); scene.add(octo.root);
     }
     if (level.cave) {
-      cave = addCave(scene, 0, -2, rng, avoid);
+      cave = addCave(scene, 0, -4, rng, avoid, 24); // the cave grew with the reef
       babies.forEach(f => { glowify(f.root); addGlowPool(scene, f.hide.x, f.hide.z, f.color); }); // glow-in-the-dark babies
     }
     if (level.loop) loopVis = addLoopCurrent(scene, level.loop.r, level.loop.w);
@@ -317,7 +328,7 @@ startGame({
     let tunnelReef = null;
     if (level.tunnel) {
       const { x, gap } = level.tunnel, spots = [];
-      for (let z = -28; z <= 28; z += 2) {
+      for (let z = -46; z <= 46; z += 2) {
         if (z > gap[0] && z < gap[1]) continue;
         for (let k = 0; k < 2; k++) spots.push([x + (rng() - .5) * 2.2, z + (rng() - .5) * 1.2, 1.3 + rng() * .5]);
       }
@@ -333,7 +344,7 @@ startGame({
       const arrows = [];
       level.currents.forEach(c => {
         const rot = c.dx ? (c.dx > 0 ? -Math.PI / 2 : Math.PI / 2) : (c.dz > 0 ? Math.PI : 0);
-        for (let i = -26; i <= 26; i += 6) for (let k = -1; k <= 1; k += 2) {
+        for (let i = -46; i <= 46; i += 6) for (let k = -1; k <= 1; k += 2) {
           if (c.dx) arrows.push({ p: [i, .15, c.at + k * c.w * .3], r: [-Math.PI / 2, 0, rot] });
           else arrows.push({ p: [c.at + k * c.w * .3, .15, i], r: [-Math.PI / 2, 0, rot] });
         }
@@ -342,7 +353,7 @@ startGame({
     }
     const pushCurrent = (c, p) => {
       const along = c.dx ? p.x : p.z, across = c.dx ? p.z - c.at : p.x - c.at;
-      if (Math.abs(across) < c.w / 2 && Math.abs(along) < 32) return true;
+      if (Math.abs(across) < c.w / 2 && Math.abs(along) < 46) return true;
       return false;
     };
 
@@ -366,7 +377,7 @@ startGame({
       if (kelpPos) kelpPos.forEach(k => bad.push(k));
       let x = 0, z = 0, ok = false;
       for (let k = 0; k < 80; k++) {
-        const a = rng() * TAU, r = 6 + rng() * 18;
+        const a = rng() * TAU, r = 8 + rng() * 34;
         x = Math.cos(a) * r; z = Math.sin(a) * r;
         if (level.loop && Math.abs(Math.hypot(x, z) - level.loop.r) < level.loop.w / 2 + 2.5) continue;
         if (level.tunnel && Math.abs(x - level.tunnel.x) < 4.5) continue;
@@ -403,6 +414,7 @@ startGame({
     scene.add(trailMesh);
 
     const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+    const vel = new THREE.Vector3(); // eased joystick velocity (task 010: gentle acceleration)
     const homeOf = f => homes[f.home];
     const scare = () => { // bump: if we got hurt, the LAST fish in line panics and swims home to hide
       if (!api.hit()) return;
@@ -442,20 +454,29 @@ startGame({
 
       // --- sub movement (joystick X/Z, gentle auto-height + bobbing) ---
       let riding = false;
-      if (turtle && turtle.ride > 0) { riding = true; }      if (!riding) {
-        sub.position.x += input.x * SPEED * dt;
-        sub.position.z -= input.y * SPEED * dt;
+      if (turtle && turtle.ride > 0) { riding = true; vel.set(0, 0, 0); }
+      if (!riding) {
+        // ease the velocity toward the joystick target (dt*3): gentle acceleration, no twitchy snapping
+        const kv = Math.min(1, dt * 3);
+        vel.x += (input.x * SPEED - vel.x) * kv;
+        vel.z += (-input.y * SPEED - vel.z) * kv;
+        sub.position.x += vel.x * dt;
+        sub.position.z += vel.z * dt;
         if (level.currents) level.currents.forEach(c => { if (pushCurrent(c, sub.position)) { sub.position.x += c.dx * 6 * dt; sub.position.z += c.dz * 6 * dt; } });
         if (level.loop) { // the big circular current: ride it around the reef (crossing it gets you pushed off course)
           const L = level.loop, lx = sub.position.x, lz = sub.position.z, lr = Math.hypot(lx, lz) || 1;
           if (Math.abs(lr - L.r) < L.w / 2) { sub.position.x += -lz / lr * L.s * dt; sub.position.z += lx / lr * L.s * dt; }
         }
         const r = Math.hypot(sub.position.x, sub.position.z);
-        if (r > 30) { sub.position.x *= 30 / r; sub.position.z *= 30 / r; }
+        if (r > EDGE_R) { sub.position.x *= EDGE_R / r; sub.position.z *= EDGE_R / r; }
       }
       sub.position.y = CRUISE_Y + Math.sin(t * 1.7) * .18;
       const mv = Math.hypot(input.x, input.y);
-      if (mv > .15) heading = lerpA(heading, Math.atan2(-input.x, input.y), Math.min(1, dt * 6));
+      if (mv > .15) { // smoothed steering, capped at TURN_RATE rad/s so the nose never snaps
+        let d = (Math.atan2(-input.x, input.y) - heading) % TAU;
+        if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU;
+        heading += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -TURN_RATE * dt, TURN_RATE * dt);
+      }
       hull.rotation.y = lerpA(hull.rotation.y, heading, Math.min(1, dt * 5)); // model nose points to -Z
       hull.rotation.z += (-input.x * .22 - hull.rotation.z) * Math.min(1, dt * 5);
       hull.rotation.x += (input.y * .1 - hull.rotation.x) * Math.min(1, dt * 5);
@@ -471,7 +492,7 @@ startGame({
         const T = turtle;
         T.spd += ((T.ride > 0 ? .6 : .3) - T.spd) * dt;
         T.ang += T.spd * dt;
-        T.root.position.set(Math.sin(T.ang) * 12, 2.4 + Math.sin(t * 1.3) * .2, Math.cos(T.ang) * 12 + 2);
+        T.root.position.set(Math.sin(T.ang) * 20, 2.4 + Math.sin(t * 1.3) * .2, Math.cos(T.ang) * 20 + 4);
         T.root.rotation.y = T.ang - Math.PI / 2; T.head.rotation.y = Math.sin(t) * .3; // nose along the path
         const d = dist2(T.root.position, sub.position);
         if (T.ride > 0) {
@@ -502,7 +523,7 @@ startGame({
       if (whale.state === 0 && t > whale.at) { whale.state = 1; whale.from = whale.a; whale.g.visible = true; whaleSong(api.audio); }
       if (whale.state === 1) {
         whale.a += whale.wdir * .11 * dt;
-        whale.g.position.set(Math.cos(whale.a) * 38, 10 + Math.sin(t * .5) * .8, Math.sin(whale.a) * 38);
+        whale.g.position.set(Math.cos(whale.a) * 48, 10 + Math.sin(t * .5) * .8, Math.sin(whale.a) * 48);
         const wdx = -Math.sin(whale.a) * whale.wdir, wdz = Math.cos(whale.a) * whale.wdir;
         whale.g.rotation.y = Math.atan2(-wdx, -wdz);
         whale.g.rotation.z = Math.sin(t * .8) * .06;
@@ -658,7 +679,7 @@ startGame({
           f.tail.rotation.y = Math.sin(t * 10) * .6;
         });
         sub.position.x += (0 - sub.position.x) * dt * 1.5;
-        sub.position.z += (15 - sub.position.z) * dt * 1.5;
+        sub.position.z += (20 - sub.position.z) * dt * 1.5;
         if (paradeFx <= 0) {
           paradeFx = .5;
           api.burst(tmp.set((Math.random() - .5) * 12, 3 + Math.random() * 4, (Math.random() - .5) * 12), [0xffd23f, 0xff7aa2, 0x59a7ff], 12);
@@ -685,8 +706,8 @@ startGame({
         const c = level.currents[0];
         curParts.forEach((p, i) => {
           p.t += dt * .25; if (p.t > 1) { p.t = 0; p.lane = Math.random() * 2 - 1; }
-          if (c.dx) { p.p = [-30 + p.t * 60, 1 + Math.sin(t * 3 + i) * .2, c.at + p.lane * c.w * .4]; }
-          else { p.p = [c.at + p.lane * c.w * .4, 1 + Math.sin(t * 3 + i) * .2, -30 + p.t * 60]; }
+          if (c.dx) { p.p = [-46 + p.t * 92, 1 + Math.sin(t * 3 + i) * .2, c.at + p.lane * c.w * .4]; }
+          else { p.p = [c.at + p.lane * c.w * .4, 1 + Math.sin(t * 3 + i) * .2, -46 + p.t * 92]; }
           S.setScalar(.09 + (i % 3) * .03); M4.compose(tmp2.set(...p.p), Q, S); curBub.setMatrixAt(i, M4);
         });
         curBub.instanceMatrix.needsUpdate = true;

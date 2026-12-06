@@ -112,8 +112,7 @@ export function makeOctopus(color = 0xff8fc7) {
 }
 
 // ---------- glowing cave: dark rock ring, emissive coral, light pools, entrance rays ----------
-export function addCave(scene, cx, cz, rng, avoid) {
-  const R = 15;
+export function addCave(scene, cx, cz, rng, avoid, R = 15) {
   // warm purple-grey rocks with lighter tops (never black), all rounded spheres
   const rockM = mat(0x6f6a8a, { roughness: .9 }), capM = mat(0x928cb2, { roughness: .85 });
   const rocks = [], caps = [];
@@ -125,8 +124,9 @@ export function addCave(scene, cx, cz, rng, avoid) {
   // rock ring with a gap at the entrance (facing +Z). Tall rocks stay on the FAR side (z < center)
   // and the left/right edges; anything on the camera side (+Z) stays low (< 2.5 high) so it
   // never sits between the chase camera and the play area.
-  for (let i = 0; i < 14; i++) {
-    const a = i / 14 * TAU;
+  const ringN = Math.round(R * .95);
+  for (let i = 0; i < ringN; i++) {
+    const a = i / ringN * TAU;
     if (Math.abs(((a - Math.PI / 2 + Math.PI * 3) % TAU) - Math.PI) < .6) continue; // entrance gap (facing +Z)
     const dx = Math.cos(a), dz = Math.sin(a), d = R + rng() * 2;
     const nearCam = dz > .15; // between the camera and the cave: keep it a low pebble
@@ -144,7 +144,7 @@ export function addCave(scene, cx, cz, rng, avoid) {
   // glowing coral: stalks (emissive standard) + bright tips (basic) per color, floor glow pools
   const cols = [0x35f0d0, 0xff5fd0, 0x9dff5f];
   const spots = [];
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < Math.round(R * 1.4); i++) {
     for (let k = 0; k < 20; k++) {
       const a = rng() * TAU, d = 3 + rng() * (R - 5);
       const sx = cx + Math.cos(a) * d, sz = cz + Math.sin(a) * d;

@@ -1,7 +1,15 @@
 # Bubble Sub — status
 phase: published (levels 6-10 added)
-iteration: 3
+iteration: 4
 ## Log
+- 010: pacing + gentle controls — reef widened ~2.5× (play radius 30→50, WORLD_R exported; sand/sparkle/
+  caustic/edge-coral rings, rocks, starfish, shells, light rays all rescaled), cave radius parameterized
+  (cave levels use R=24). Every level re-laid-out over the bigger reef: babies hide far out in coral/caves/
+  kelp, homes spread to the rim — bot times now 58-92 s (par = bot×1.2, 70-111). Controls: joystick target is
+  eased into velocity (lerp dt*3), heading smoothed then clamped to TURN_RATE 1.8 rad/s, SPEED 6, edge clamp
+  follows WORLD_R. Level 6 kelp maze widened (walls ±28) + 6th baby; level 9 current loop r24/s5 so the bot
+  can cross it; level 8 split cave + outside hiding spots; level 5 homes pulled in. Test: PASS, 10 levels,
+  57-68 draw calls, 221-314k tris.
 - 009: surprises — tap the sub (pilot waves, barrel roll, ring of bubbles); one distant whale per level
   (120→80 Hz "whooo" sweep + big shadow gliding far overhead); hidden pearl clam in levels 3/6/9 (swim in
   while open → confetti + golden bubble trail + ⚪ HUD); 3-star-all save makes the menu backdrop parade all

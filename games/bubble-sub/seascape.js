@@ -27,6 +27,7 @@ export function basic(color, extra = {}) {
   if (!MATS.has(key)) MATS.set(key, new THREE.MeshBasicMaterial({ color, ...extra }));
   return MATS.get(key);
 }
+export const WORLD_R = 50; // play-area radius (task 010: 2–3× the old 30)
 export const light = (c, k = .6) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), k).getHex();
 export const dark = (c, k = .25) => new THREE.Color(c).lerp(new THREE.Color(0x223), k).getHex();
 export const sandY = (x, z) => Math.sin(x * .25) * Math.cos(z * .22) * .5 + Math.sin((x + z) * .11) * .4;
@@ -74,7 +75,7 @@ export function instances(scene, ge, material, list, colors) {
 // ---------- lush reef: dunes, coral clusters, seaweed ribbons, rocks, starfish, shells ----------
 export function buildReef(scene, rng, level, avoid) {
   // warm sunny sand floor with gentle dunes
-  const fg = new THREE.PlaneGeometry(110, 110, 32, 32); fg.rotateX(-Math.PI / 2);
+  const fg = new THREE.PlaneGeometry(150, 150, 40, 40); fg.rotateX(-Math.PI / 2);
   const pos = fg.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, sandY(pos.getX(i), pos.getZ(i)));
   fg.computeVertexNormals();
@@ -83,33 +84,33 @@ export function buildReef(scene, rng, level, avoid) {
 
   // gentle darker ripple stripes on the sand
   const ripples = [];
-  for (let i = 0; i < 18; i++) {
-    const a = rng() * TAU, r = 3 + rng() * 26, x = Math.cos(a) * r, z = Math.sin(a) * r;
+  for (let i = 0; i < 30; i++) {
+    const a = rng() * TAU, r = 3 + rng() * (WORLD_R - 7), x = Math.cos(a) * r, z = Math.sin(a) * r;
     ripples.push({ p: [x, sandY(x, z) + .05, z], r: [-Math.PI / 2, 0, rng() * TAU], s: [1.6 + rng() * 2.6, .35 + rng() * .3, 1] });
   }
   instances(scene, geo.disc, mat(0xe8d39c, { roughness: .9 }), ripples);
 
-  const free = (x, z) => avoid.every(a => Math.hypot(a[0] - x, a[1] - z) > 3.5) && Math.hypot(x, z) < 30;
-  const spot = () => { for (let k = 0; k < 20; k++) { const a = rng() * TAU, r = 4 + rng() * 25; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (free(x, z)) return [x, z]; } return null; };
+  const free = (x, z) => avoid.every(a => Math.hypot(a[0] - x, a[1] - z) > 3.5) && Math.hypot(x, z) < WORLD_R - 3;
+  const spot = () => { for (let k = 0; k < 20; k++) { const a = rng() * TAU, r = 5 + rng() * (WORLD_R - 11); const x = Math.cos(a) * r, z = Math.sin(a) * r; if (free(x, z)) return [x, z]; } return null; };
 
   // water surface seen from below + twinkling sparkles
   const surf = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), basic(0x9ff0ff, { transparent: true, opacity: .28, depthWrite: false, side: THREE.DoubleSide }));
   surf.rotation.x = Math.PI / 2; surf.position.y = 16; scene.add(surf);
-  const sparkle = new THREE.InstancedMesh(geo.sph, basic(0xeaffff, { transparent: true, opacity: .85, depthWrite: false }), 30);
-  const sparks = Array.from({ length: 30 }, () => ({ x: (rng() - .5) * 90, z: (rng() - .5) * 90, ph: rng() * TAU }));
+  const sparkle = new THREE.InstancedMesh(geo.sph, basic(0xeaffff, { transparent: true, opacity: .85, depthWrite: false }), 44);
+  const sparks = Array.from({ length: 44 }, () => ({ x: (rng() - .5) * 130, z: (rng() - .5) * 130, ph: rng() * TAU }));
   scene.add(sparkle);
 
   // caustics: soft drifting light patterns (canvas texture on large additive planes)
   const causMat = new THREE.MeshBasicMaterial({ map: makeCausticTexture(), transparent: true, opacity: .07, blending: THREE.AdditiveBlending, depthWrite: false });
-  const caus = new THREE.InstancedMesh(new THREE.PlaneGeometry(6, 6), causMat, 12);
+  const caus = new THREE.InstancedMesh(new THREE.PlaneGeometry(6, 6), causMat, 20);
   caus.renderOrder = 2; scene.add(caus);
-  const causParts = Array.from({ length: 12 }, () => ({ x: (rng() - .5) * 60, z: (rng() - .5) * 60, s: 1 + rng() * 1.4, ph: rng() * TAU, rot: rng() * TAU }));
+  const causParts = Array.from({ length: 20 }, () => ({ x: (rng() - .5) * 100, z: (rng() - .5) * 100, s: 1 + rng() * 1.4, ph: rng() * TAU, rot: rng() * TAU }));
 
   // dense saturated coral clusters: every ~7 units along the level edge + hugging each parent home
   const clusters = [];
-  const edgeN = Math.round(TAU * 26 / 9.5); // sparser edge ring (fog hides the far rim anyway)
+  const edgeN = Math.round(TAU * (WORLD_R - 4) / 9.5); // edge ring hugging the whole world rim
   for (let i = 0; i < edgeN; i++) {
-    const a = i / edgeN * TAU + (rng() - .5) * .35, r = 26 + (rng() - .5) * 5;
+    const a = i / edgeN * TAU + (rng() - .5) * .35, r = WORLD_R - 4 + (rng() - .5) * 5;
     clusters.push([Math.cos(a) * r, Math.sin(a) * r]);
   }
   (level.homes || []).forEach(h => { // 3 extra clusters around each parent home
@@ -118,12 +119,12 @@ export function buildReef(scene, rng, level, avoid) {
       clusters.push([h[1] + Math.cos(a) * d, h[2] + Math.sin(a) * d]);
     }
   });
-  // 7 small clusters INSIDE the play area, along the baby→home routes (2.5+ free around start/babies/homes)
-  for (let i = 0; i < 7; i++) {
+  // 14 small clusters INSIDE the play area, along the baby→home routes (2.5+ free around start/babies/homes)
+  for (let i = 0; i < 14; i++) {
     const b = level.babies[i % level.babies.length], h = level.homes[b[3]];
     const f = .3 + rng() * .4;
     const x = b[1] + (h[1] - b[1]) * f + (rng() - .5) * 7, z = b[2] + (h[2] - b[2]) * f + (rng() - .5) * 7;
-    if (avoid.every(a => Math.hypot(a[0] - x, a[1] - z) > 3) && Math.hypot(x, z) < 28) clusters.push([x, z, 3 + Math.floor(rng() * 3)]);
+    if (avoid.every(a => Math.hypot(a[0] - x, a[1] - z) > 3) && Math.hypot(x, z) < WORLD_R - 3) clusters.push([x, z, 3 + Math.floor(rng() * 3)]);
   }
   const reefSpots = [];
   clusters.forEach(c => {
@@ -137,17 +138,17 @@ export function buildReef(scene, rng, level, avoid) {
 
   // rocks first — seaweed likes to grow beside them
   const rockXY = [], rocks = [];
-  for (let i = 0; i < 12; i++) { const s = spot(); if (!s) continue; rockXY.push(s); const r = .4 + rng() * .8; rocks.push({ p: [s[0], r * .12, s[1]], s: [r, r * .78, r], r: [0, rng() * TAU, 0] }); }
+  for (let i = 0; i < 20; i++) { const s = spot(); if (!s) continue; rockXY.push(s); const r = .4 + rng() * .8; rocks.push({ p: [s[0], r * .12, s[1]], s: [r, r * .78, r], r: [0, rng() * TAU, 0] }); }
   instances(scene, geo.sph, mat(0xb7a48a, { roughness: .8 }), rocks);
 
   // seaweed: ~15 weeds, each a chain of 6 flattened-sphere leaves on a thin curving stem (2 greens),
   // mostly near rocks and coral, all swaying — two InstancedMeshes total
   const weeds = [];
   const near = [...rockXY, ...clusters];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 20; i++) {
     const s = near[Math.floor(rng() * near.length)];
     const x = s[0] + (rng() - .5) * 3, z = s[1] + (rng() - .5) * 3;
-    if (Math.hypot(x, z) > 29 || avoid.some(a => Math.hypot(a[0] - x, a[1] - z) < 1.6)) continue;
+    if (Math.hypot(x, z) > WORLD_R - 1 || avoid.some(a => Math.hypot(a[0] - x, a[1] - z) < 1.6)) continue;
     weeds.push({ i, x, z, h: 1.7 + rng() * 2.2, ph: rng() * TAU });
   }
   const leafMesh = instances(scene, geo.sph, mat(0xffffff, { roughness: .45 }),
@@ -159,24 +160,24 @@ export function buildReef(scene, rng, level, avoid) {
 
   // starfish (body + 5 arm bumps) + shells
   const star = [], starB = [], shell = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 16; i++) {
     const s = spot(); if (!s) continue;
     const ry = rng() * TAU;
     star.push({ p: [s[0], .1, s[1]], s: [.26, .08, .26], r: [0, ry, 0] });
     for (let k = 0; k < 5; k++) { const a = ry + k / 5 * TAU;
       starB.push({ p: [s[0] + Math.cos(a) * .24, .1, s[1] + Math.sin(a) * .24], s: [.13, .06, .13] }); }
   }
-  for (let i = 0; i < 12; i++) { const s = spot(); if (!s) continue; shell.push({ p: [s[0], .1, s[1]], s: [.2, .09, .24], r: [0, rng() * TAU, 0] }); }
+  for (let i = 0; i < 16; i++) { const s = spot(); if (!s) continue; shell.push({ p: [s[0], .1, s[1]], s: [.2, .09, .24], r: [0, rng() * TAU, 0] }); }
   instances(scene, geo.sph, mat(0xff7043, { roughness: .6 }), star);
   instances(scene, geo.sph, mat(0xff8c5a, { roughness: .6 }), starB);
   instances(scene, geo.sph, mat(0xffe3ef, { roughness: .4 }), shell);
 
   // light rays from the surface: tall pale cones, slowly swaying
   const rays = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const ray = new THREE.Mesh(new THREE.ConeGeometry(2.6 + rng() * 2, 34, 10, 1, true),
       basic(0xd8fbff, { transparent: true, opacity: .06, depthWrite: false, side: THREE.DoubleSide }));
-    ray.position.set(-20 + i * 13 + rng() * 5, 16, -10 + rng() * 20);
+    ray.position.set(-30 + i * 12 + rng() * 5, 16, -18 + rng() * 36);
     scene.add(ray); rays.push(ray);
   }
 
