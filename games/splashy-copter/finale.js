@@ -328,8 +328,8 @@ export function buildFinale(api, level, levelIndex) {
     let hi = 0;
     for (const x of [-16, -12, -8, -4, 0, 4, 8, 12, 16]) houses.push({ x, z: -4.9, fire: false, i: hi++ });
     for (const x of [-14, -10, -6, -2, 2, 6, 10, 14]) houses.push({ x, z: 3.2, fire: false, i: hi++ });
-    // five houses burn: they get flat roofs so the fire sits on top, never inside a pitch
-    const fireHouses = new Set([2, 6, 9, 12, 15]);
+    // seven houses burn: they get flat roofs so the fire sits on top, never inside a pitch
+    const fireHouses = new Set([2, 4, 6, 9, 12, 13, 15]);
     for (const h of houses) {
       h.fire = fireHouses.has(h.i);
       h.w = h.fire ? rand(3.4, 3.8) : rand(2.6, 3.0); h.d = rand(3.0, 3.4);
@@ -570,19 +570,31 @@ export function buildFinale(api, level, levelIndex) {
   }
 
   // ================= fires =================
-  // spots: harbor = boat decks / pier / flat rooftops; snow = campfires around the village
-  const fireSpots = snow
-    ? [[-9.5, -6.5], [2.5, -8], [8.5, -4.5], [-5, -1.5], [10.5, 5.5], [-12, 10.5], [17, 6.5], [-1, -4], [3, 6]]
-      .map(([x, z]) => ({ x, z, y: .3 }))
-    : [
-      { x: PIER_X, z: -17, y: DECK_Y + .1 },                        // on the pier, right by the start
-      ...[0, 1].map(i => ({                                        // on the FORE decks of the two close boats
+  // waves: a fresh group lights up when the previous one is out, so each finale is a
+  // full 1–2 minute tour. Harbor = boat decks / pier / flat rooftops; snow = campfires.
+  const snowWaves = [
+    [[3, 6], [-12, 10.5], [10.5, 5.5]],                       // close to the start
+    [[-5, -1.5], [-1, -4], [-9.5, -6.5]],                     // across the west village
+    [[2.5, -8], [8.5, -4.5], [17, 6.5]],                      // the far side of the valley
+    [[-18, -3], [16, -4], [6, 13]],                           // the wide-open corners
+  ];
+  const harborWaves = snow ? [] : [
+    [{ x: PIER_X, z: -17, y: DECK_Y + .1 },                   // on the pier, right by the start
+      ...[0, 1].map(i => ({                                    // on the FORE decks of the two close boats
         x: boats[i].x + Math.cos(boats[i].ry) * 1.0, z: boats[i].z - Math.sin(boats[i].ry) * 1.0,
         y: 1.05, boat: i,
-      })),
-      { x: PIER_X, z: -23.5, y: DECK_Y + .1 },                     // pier head
-      ...houses.filter(h => h.fire).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),     // flat rooftops
-    ];
+      }))],
+    [{ x: PIER_X, z: -23.5, y: DECK_Y + .1 },                 // pier head + two houses
+      ...houses.filter(h => h.fire && [2, 9].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
+    [...houses.filter(h => h.fire && [6, 12].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),
+      { x: boats[2].x + Math.cos(boats[2].ry) * 1.0, z: boats[2].z - Math.sin(boats[2].ry) * 1.0, y: 1.05, boat: 2 }],
+    [...houses.filter(h => h.fire && [4, 13, 15].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),
+      { x: boats[3].x + Math.cos(boats[3].ry) * 1.0, z: boats[3].z - Math.sin(boats[3].ry) * 1.0, y: 1.05, boat: 3 }],
+  ];
+  const fireWaves = (snow ? snowWaves : harborWaves).map(w =>
+    w.map(sp => snow ? { x: sp[0], z: sp[1], y: .3 } : sp));
+  const fireSpots = [];
+  fireWaves.forEach((w, wi) => w.forEach(sp => fireSpots.push({ ...sp, wave: wi })));
 
   const NF = fireSpots.length;
   // teardrop profile: round belly, pinched tip — a rounded cartoon flame
@@ -599,9 +611,11 @@ export function buildFinale(api, level, levelIndex) {
     S(0x8f8f8f, { transparent: true, opacity: .45 }), NF * SMOKE_PER);
   for (const im of [flameOuter, flameInner, smoke]) {
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false;
+    for (let i = 0; i < im.count; i++) im.setMatrixAt(i, zeroM);   // dormant fires stay hidden
   }
   scene.add(flameOuter, flameInner, smoke);
   const m4 = new THREE.Matrix4();
+  let waveIdx = 0;                                                  // the wave that is burning now
   const fires = fireSpots.map((sp, i) => {
     const slots = [];
     for (let k = 0; k < 3; k++) {
@@ -611,7 +625,7 @@ export function buildFinale(api, level, levelIndex) {
     for (let k = 0; k < 2; k++)
       slots.push({ mesh: flameInner, idx: i * 2 + k, x: rand(-.35, .35), z: rand(-.35, .35), base: 1, seed: rand(0, 10) });
     return {
-      ...sp, slots, health: 1, out: false, t: rand(0, 10),
+      ...sp, slots, health: 1, out: false, t: rand(0, 10), dormant: sp.wave > 0,
       puffIdx: [i * SMOKE_PER, i * SMOKE_PER + 1, i * SMOKE_PER + 2, i * SMOKE_PER + 3],
       fade: 0, dmgIn: 0, dmgOut: 0, sparkT: 0,
     };
@@ -625,7 +639,8 @@ export function buildFinale(api, level, levelIndex) {
   copter.position.set(snow ? 0 : PIER_X, FLY_H, snow ? 13 : -15);   // harbor: start AT the pier, sea + boats ahead
   copter.scale.setScalar(1.05); scene.add(copter);
   {
-    const fx = fires.reduce((s, f) => s + f.x, 0) / NF, fz = fires.reduce((s, f) => s + f.z, 0) / NF;
+    const w0 = fires.filter(f => f.wave === 0);
+    const fx = w0.reduce((s, f) => s + f.x, 0) / w0.length, fz = w0.reduce((s, f) => s + f.z, 0) / w0.length;
     copter.rotation.y = Math.atan2(fx - copter.position.x, fz - copter.position.z);
   }
   // tapping the copter → barrel roll + pilot waves + "whee!"
@@ -827,7 +842,7 @@ export function buildFinale(api, level, levelIndex) {
           const want = Math.atan2(vel.x, vel.z);
           let d = want - copter.rotation.y;
           d = Math.atan2(Math.sin(d), Math.cos(d));
-          copter.rotation.y += d * Math.min(1, 5 * dt);
+          copter.rotation.y += THREE.MathUtils.clamp(d * 5 * dt, -1.8 * dt, 1.8 * dt);   // gentle, capped turn rate
         }
         copter.rotation.z = THREE.MathUtils.lerp(copter.rotation.z, -vel.x * .02, 6 * dt);
         copter.rotation.x = THREE.MathUtils.lerp(copter.rotation.x, vel.z * .02, 6 * dt);
@@ -866,7 +881,7 @@ export function buildFinale(api, level, levelIndex) {
       ring.material.color.lerp(overWater ? ringBright : ringBase, Math.min(1, 10 * dt));
 
       // --- arrow: over the buoy when the tank is empty, else over the nearest fire ---
-      const lit = fires.filter(f => !f.out);
+      const lit = fires.filter(f => !f.out && !f.dormant);
       pilotWaveT -= dt;
       if (lit.length && pilotWaveT <= 0) {
         let nd = Infinity;
@@ -927,6 +942,7 @@ export function buildFinale(api, level, levelIndex) {
       // --- fires ---
       for (const f of fires) {
         f.t += dt;
+        if (f.dormant) continue;                     // the next wave hasn't been lit yet
         if (f.out) {
           f.fade += dt;
           const s = Math.max(0, 1.4 * (1 - f.fade / 2.2));
@@ -999,6 +1015,16 @@ export function buildFinale(api, level, levelIndex) {
       }
       flameOuter.instanceMatrix.needsUpdate = flameInner.instanceMatrix.needsUpdate = smoke.instanceMatrix.needsUpdate = true;
 
+      // wave progression: a fresh group of fires lights up when the current wave is out
+      if (waveIdx < fireWaves.length - 1 && !fires.some(f => f.wave === waveIdx && !f.out)) {
+        waveIdx++;
+        for (const f of fires) if (f.wave === waveIdx) f.dormant = false;
+        api.sfx('whoosh');
+        api.melody([523, 659, 784], .09);
+        for (const f of fires) if (f.wave === waveIdx)
+          api.burst(new THREE.Vector3(f.x, f.y + 1, f.z), [0xffd23a, 0xff7a1a], 8);
+      }
+
       // --- snowman finale: villagers raise the snowman (in the pilot's hat) ---
       if (snowT > 0) {
         snowT = Math.max(0, snowT - dt);
@@ -1032,7 +1058,7 @@ export function buildFinale(api, level, levelIndex) {
       }
 
       api.follow(copter, new THREE.Vector3(0, 16, 14), .06);
-      if (!lit.length && fires.length && !won) {
+      if (!fires.some(f => !f.out) && fires.length && !won) {
         won = true;
         // steady-aim rating: 3★ if most fires were put out PERFECTLY with few bumps
         const pRatio = NF ? perfects / NF : 0, bumps = api.hits;
@@ -1057,7 +1083,7 @@ export function buildFinale(api, level, levelIndex) {
 
     autoplay() {
       const cx = copter.position.x, cz = copter.position.z;
-      const lit = fires.filter(f => !f.out);
+      const lit = fires.filter(f => !f.out && !f.dormant);
       if (!lit.length) return { x: 0, y: 0, action: false };
       const steer = (tx, tz) => {
         const dx = tx - cx, dz = tz - cz, len = Math.hypot(dx, dz);

@@ -14,26 +14,29 @@ import { startMusic } from '../../shared/music.js';
 let music = null;
 
 // Splashy Copter: fly a cute round red helicopter over a toy city and put out rooftop fires.
-// Grid: 5x5 blocks, pitch 8 (5-wide buildings, 3-wide roads). Copter flies at y = 8.
+// Grid: 7x7 blocks, pitch 8 (5-wide buildings, 3-wide roads). Copter flies at y = 8.
+// Fires come in WAVES: a fresh group lights up when the previous one is out, so every
+// level is a real 1–2 minute tour across the districts of the bigger town.
 
-const N = 5, PITCH = 8, HALF = (N - 1) * PITCH / 2;          // city half-size 16
+const N = 7, PITCH = 8, HALF = (N - 1) * PITCH / 2;          // city half-size 24
 const BOUND = HALF + PITCH / 2 - 1;                           // soft clamp for the copter
 const FLY_H = 8, SPEED = 9, RING_R = 2.5, FIRE_TIME = 1.5;
 
+// waves of fire cells [col,row] on the 7x7 grid — spread across the districts
 const levels = [
-  { par: 25, fires: [[2, 2], [3, 2]], birds: 0 },
-  { par: 35, fires: [[1, 1], [3, 2], [2, 4]], birds: 0 },
-  { par: 45, fires: [[0, 0], [4, 1], [1, 3], [3, 4]], birds: 0, tank: true },
-  { par: 55, fires: [[0, 4], [2, 0], [4, 4], [1, 2], [3, 3]], birds: 2, tank: true },
-  { par: 65, fires: [[0, 0], [2, 1], [4, 0], [1, 3], [3, 2], [4, 4]], birds: 4, tank: true },
-  { par: 75, fires: [[0, 0], [2, 1], [4, 0], [1, 2], [3, 2], [0, 4], [4, 4]], birds: 4, tank: true, grow: true },
-  { par: 80, fires: [[1, 0], [3, 0], [0, 2], [2, 2], [4, 2], [1, 4], [3, 4]], birds: 3, tank: true, crane: true },
-  { par: 90, fires: [[0, 0], [2, 0], [4, 0], [0, 2], [4, 2], [0, 4], [2, 4], [4, 4]], birds: 5, tank: true, lakes: 2 },
-  { par: 95, fires: [[0, 1], [2, 0], [4, 1], [1, 2], [3, 2], [0, 4], [2, 3], [4, 4]], birds: 3, tank: true, balloons: 3 },
-  { par: 120, fires: [[0, 0], [1, 0], [3, 0], [4, 0], [0, 2], [4, 2], [0, 4], [1, 4], [3, 4], [4, 4]], birds: 5, tank: true, balloons: 2, evening: true },
+  { par: 19, waves: [[[3, 3], [4, 3]], [[2, 4], [4, 4]], [[1, 3], [5, 3]]], birds: 0 },
+  { par: 28, waves: [[[2, 2], [4, 4]], [[1, 5], [5, 1]], [[3, 0], [0, 3]]], birds: 0 },
+  { par: 44, waves: [[[3, 2], [3, 4]], [[1, 1], [5, 5]], [[0, 6], [6, 0]]], birds: 0, tank: true },
+  { par: 38, waves: [[[2, 0], [4, 6]], [[0, 2], [6, 4]], [[1, 3], [5, 3]]], birds: 2, tank: true },
+  { par: 42, waves: [[[0, 1], [6, 1]], [[2, 5], [4, 5]], [[1, 3], [5, 3]], [[3, 0]]], birds: 4, tank: true },
+  { par: 42, waves: [[[0, 0], [6, 0]], [[2, 2], [4, 2]], [[0, 4], [6, 4]], [[3, 6]]], birds: 4, tank: true, grow: true },
+  { par: 56, waves: [[[3, 0], [0, 3]], [[6, 3], [3, 6]], [[1, 1], [5, 5]], [[1, 5], [5, 1]]], birds: 3, tank: true, crane: true },
+  { par: 52, waves: [[[2, 1], [4, 1]], [[0, 4], [6, 4]], [[2, 5], [4, 5]], [[1, 3], [5, 3]]], birds: 5, tank: true, lakes: 2 },
+  { par: 55, waves: [[[0, 0], [6, 6]], [[6, 0], [0, 6]], [[3, 1], [3, 5]], [[1, 3]]], birds: 3, tank: true, balloons: 3 },
+  { par: 82, waves: [[[3, 3], [1, 1]], [[5, 5], [1, 5]], [[5, 1], [0, 3]], [[3, 0], [6, 3], [3, 6], [6, 6]]], birds: 5, tank: true, balloons: 2, evening: true },
   // finale levels live in finale.js (harbor town + snowy mountain village)
-  { par: 120, theme: 'harbor', birds: 4 },
-  { par: 130, theme: 'snow' },
+  { par: 36, theme: 'harbor', birds: 4 },
+  { par: 36, theme: 'snow' },
 ];
 
 const cellPos = (c, r) => [(c - (N - 1) / 2) * PITCH, (r - (N - 1) / 2) * PITCH];
@@ -129,19 +132,20 @@ startGame({
     const HOUSE_COLS = [0xfdf3e3, 0xffc9d3, 0xbfe3ff, 0xd9c9ff, 0xffd9b0, 0xfde8f0];
     const ROOF_COLS = [0xe0663a, 0x3fa7a0, 0xd9463b, 0x5b7fb5];
     const CHIMNEY_COLS = [0xc9501e, 0xa86a4a, 0x8d6e63];
-    const fireAt = (c, r) => level.fires.some(([fc, fr]) => fc === c && fr === r);
-    // lakes (tank levels): the cell FARTHEST from the fires — refilling is a real trip
-    const LAKE_CELLS = [[2, 2], [0, 4], [4, 0], [2, 0], [0, 0], [4, 4], [2, 4], [4, 2], [1, 1], [3, 1], [1, 3], [3, 3], [0, 2], [4, 2], [2, 1], [2, 3]];
+    const fireAt = (c, r) => level.waves.some(w => w.some(([fc, fr]) => fc === c && fr === r));
+    // lakes (tank levels): the cells FARTHEST from the fires — refilling is a real trip
+    const allCells = [];
+    for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) if (!fireAt(c, r)) allCells.push([c, r]);
     const nLakes = level.lakes ?? (level.tank ? 1 : 0);
-    const fc = level.fires.reduce((s, [a, b]) => [s[0] + a / level.fires.length, s[1] + b / level.fires.length], [0, 0]);
-    const lakeCells = LAKE_CELLS.filter(([c, r]) => !fireAt(c, r))
+    const fc = level.waves.flat().reduce((s, [a, b]) => [s[0] + a / level.waves.flat().length, s[1] + b / level.waves.flat().length], [0, 0]);
+    const lakeCells = allCells.slice()
       .sort((a, b) => Math.hypot(b[0] - fc[0], b[1] - fc[1]) - Math.hypot(a[0] - fc[0], a[1] - fc[1]))
       .slice(0, nLakes);
     // a few garden gaps in the town so blocks don't feel packed
     const openCells = [];
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++)
       if (!fireAt(c, r) && !lakeCells.some(([lc, lr]) => lc === c && lr === r)) openCells.push([c, r]);
-    const gardenCells = shuffle(openCells).slice(0, 4);
+    const gardenCells = shuffle(openCells).slice(0, 6);
 
     const buildings = [];                    // null on lake/garden cells
     const roofSpots = [];                    // flat non-fire roofs, for rooftop dressing
@@ -236,7 +240,7 @@ startGame({
     let pi = 0;
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
       const [px, pz] = cellPos(c, r);
-      const isGarden = !buildings[r * N + c];           // gardens + lakes get grass
+      const isGarden = !buildings[c * N + r];           // gardens + lakes get grass
       ob.rotation.set(0, 0, 0); ob.scale.setScalar(1);
       ob.position.set(px, .02, pz); ob.updateMatrix(); padIM.setMatrixAt(pi, ob.matrix);
       padIM.setColorAt(pi, tmpC.setHex(isGarden ? 0x74c655 : 0xe9dcc2)); pi++;
@@ -325,9 +329,13 @@ startGame({
     }
 
     // ---------- fires: rounded teardrop flames + soft grey smoke, big, glowing, cute ----------
-    // only fires on cells that really have a building (never on a lake or off the grid)
-    const fireCells = level.fires.filter(([c, r]) => r >= 0 && r < N && c >= 0 && c < N && buildings[r * N + c]);
-    const NF = fireCells.length;
+    // fires come in waves — the group after the first stays dormant (hidden) until the
+    // previous wave is out. Only fires on cells that really have a building count.
+    const waveCells = [];
+    level.waves.forEach((w, wi) => w.forEach(([c, r]) => {
+      if (r >= 0 && r < N && c >= 0 && c < N && buildings[c * N + r]) waveCells.push({ c, r, wave: wi });
+    }));
+    const NF = waveCells.length;
     // teardrop profile: round belly, pinched tip — a rounded cartoon flame
     const flamePts = [[.02, 0], [.3, .02], [.44, .2], [.4, .45], [.26, .72], [.11, .95], [.02, 1.12]]
       .map(([x, y]) => new THREE.Vector2(x, y));
@@ -344,8 +352,11 @@ startGame({
     for (const im of [flameOuter, flameInner, smoke]) { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; }
     scene.add(flameOuter, flameInner, smoke);
     const zeroM = new THREE.Matrix4().makeScale(0, 0, 0), m4 = new THREE.Matrix4();
-    const fires = fireCells.map(([c, r], i) => {
-      const b = buildings[r * N + c];
+    for (const im of [flameOuter, flameInner, smoke])
+      for (let i = 0; i < im.count; i++) im.setMatrixAt(i, zeroM);   // dormant fires stay hidden
+    let waveIdx = 0;                                                  // the wave that is burning now
+    const fires = waveCells.map(({ c, r, wave }, i) => {
+      const b = buildings[c * N + r];
       // 3 orange teardrops in a ring + 2 smaller yellow ones inside
       const slots = [];
       for (let k = 0; k < 3; k++) {
@@ -356,8 +367,8 @@ startGame({
         slots.push({ mesh: flameInner, idx: i * 2 + k, x: rand(-.35, .35), z: rand(-.35, .35), base: 1, seed: rand(0, 10) });
       return {
         x: b.x, z: b.z, b, y: b.h + .02, slots, health: 1, out: false, t: rand(0, 10), age: 0, grow: 1,
-        puffIdx: [i * SMOKE_PER, i * SMOKE_PER + 1, i * SMOKE_PER + 2, i * SMOKE_PER + 3], fade: 0,
-        dmgIn: 0, dmgOut: 0, sparkT: 0,
+        wave, dormant: wave > 0, puffIdx: [i * SMOKE_PER, i * SMOKE_PER + 1, i * SMOKE_PER + 2, i * SMOKE_PER + 3],
+        fade: 0, dmgIn: 0, dmgOut: 0, sparkT: 0,
       };
     });
     // smoke starts grey
@@ -418,8 +429,8 @@ startGame({
     // ---------- cats on a few roofs (spray them → jump + meow, no penalty) ----------
     const freeCells = [];
     for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) {
-      if (!buildings[r * N + c]) continue;
-      if (level.fires.some(([fc, fr]) => fc === c && fr === r)) continue;
+      if (!buildings[c * N + r]) continue;
+      if (fireAt(c, r)) continue;
       freeCells.push([c, r]);
     }
     const shuffled = shuffle(freeCells);
@@ -431,7 +442,7 @@ startGame({
     const catTailGeo = new THREE.CylinderGeometry(.04, .06, .5, 6);
     const CAT_COLS = [0xffa94f, 0x9e9e9e, 0x555555, 0xffffff];
     const cats = catCells.map(([c, r], i) => {
-      const b = buildings[r * N + c];
+      const b = buildings[c * N + r];
       const side = rand(-1.5, 1.5);
       const roofY = b.hasRoof ? b.h + b.roofH * .55 + .24 : b.h + .24;
       return {
@@ -474,15 +485,15 @@ startGame({
 
     // ---------- hidden rubber duck easter egg (reuses the lake ducks' instanced meshes) ----------
     let eggDuck = null;
-    if (eggCell && buildings[eggCell[1] * N + eggCell[0]]) {
-      const b = buildings[eggCell[1] * N + eggCell[0]];
+    if (eggCell && buildings[eggCell[0] * N + eggCell[1]]) {
+      const b = buildings[eggCell[0] * N + eggCell[1]];
       const ex = b.x + rand(-1.5, 1.5), ez = b.z + rand(-1.5, 1.5);
       const ey = b.h + (b.hasRoof ? b.roofH * .5 : .2) + .12;
       duckList.push({ x: ex, z: ez, yaw: rand(0, Math.PI * 2), seed: 0, s: .6, fy: ey, spin: true });
       eggDuck = { x: ex, z: ez, y: ey, found: false };
     }
     const rainbow = new THREE.Mesh(
-      mergeArcs(THREE, RAINBOW.map((color, i) => ({ geo: new THREE.TorusGeometry(15 + i * 1.15, .55, 8, 32, Math.PI), color }))),
+      mergeArcs(THREE, RAINBOW.map((color, i) => ({ geo: new THREE.TorusGeometry(24 + i * 1.5, .55, 8, 32, Math.PI), color }))),
       new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true }));
     rainbow.visible = false;
     rainbow.position.set(0, .5, 0); scene.add(rainbow);
@@ -502,7 +513,7 @@ startGame({
     // ---------- crane (level 7): tall yellow tower with a slowly swinging arm ----------
     let crane = null;
     if (level.crane) {
-      const lines = [-12, -4, 4, 12];
+      const lines = [-20, -12, -4, 4, 12, 20];
       const px = pick(lines), pz = pick(lines);
       const yellow = S(0xffcc00);
       const tower = new THREE.Mesh(new THREE.BoxGeometry(1, 8.2, 1), yellow);
@@ -561,7 +572,7 @@ startGame({
         api.burst(new THREE.Vector3(0, 9, 0), RAINBOW, 24);
       } else if (surpriseType === 1) {                  // birds fly across in a friendly V
         vfT = VF_DUR; vfBody.visible = vfWings.visible = true;
-        vfStart.set(srnd() < .5 ? -28 : 28, 10.5, rand(-8, 8));
+        vfStart.set(srnd() < .5 ? -42 : 42, 10.5, rand(-8, 8));
         api.melody([784, 880, 1047, 880, 1319], .1);
         api.sfx('whoosh');
       } else {                                          // a surprise golden balloon drifts in
@@ -591,9 +602,10 @@ startGame({
     const { copter, rollG, rotorG, tailRotor, pilot, nozzle } = makeCopter(THREE);
     copter.position.set(0, FLY_H, 6);
     copter.scale.setScalar(1.05); scene.add(copter);
-    if (fires.length) {                            // start facing the fires so the goal is obvious
-      const fx = fires.reduce((s, f) => s + f.x, 0) / fires.length;
-      const fz = fires.reduce((s, f) => s + f.z, 0) / fires.length;
+    if (fires.length) {                            // start facing the first wave so the goal is obvious
+      const w0 = fires.filter(f => f.wave === 0);
+      const fx = w0.reduce((s, f) => s + f.x, 0) / w0.length;
+      const fz = w0.reduce((s, f) => s + f.z, 0) / w0.length;
       copter.rotation.y = Math.atan2(fx - copter.position.x, fz - copter.position.z);
     }
     // tapping the copter → barrel roll + pilot waves + a happy loop-the-loop wobble + "whee!"
@@ -756,7 +768,7 @@ startGame({
           menuFwT -= dt;
           if (menuFwT <= 0) {
             menuFwT = .7 + Math.random() * .5;
-            api.burst(new THREE.Vector3(rand(-14, 14), rand(9, 16), rand(-14, 6)), pick(RAINBOW), 18);
+            api.burst(new THREE.Vector3(rand(-24, 24), rand(9, 16), rand(-24, 10)), pick(RAINBOW), 18);
             if (api.audio) api.sfx('whoosh');
           }
         }
@@ -787,7 +799,7 @@ startGame({
           const want = Math.atan2(vel.x, vel.z);
           let d = want - copter.rotation.y;
           d = Math.atan2(Math.sin(d), Math.cos(d));
-          copter.rotation.y += d * Math.min(1, 5 * dt);
+          copter.rotation.y += THREE.MathUtils.clamp(d * 5 * dt, -1.8 * dt, 1.8 * dt);   // gentle, capped turn rate
         }
         copter.rotation.z = THREE.MathUtils.lerp(copter.rotation.z, -vel.x * .02, 6 * dt);
         copter.rotation.x = THREE.MathUtils.lerp(copter.rotation.x, vel.z * .02, 6 * dt);
@@ -850,7 +862,7 @@ startGame({
         duckBodyIM.instanceMatrix.needsUpdate = duckHeadIM.instanceMatrix.needsUpdate = duckBeakIM.instanceMatrix.needsUpdate = true;
 
         // --- arrow above the nearest burning fire (or over a lake when tank is empty) ---
-        const lit = fires.filter(f => !f.out);
+        const lit = fires.filter(f => !f.out && !f.dormant);
         // the pilot waves at a fire he's about to splash
         pilotWaveT -= dt;
         if (lit.length && pilotWaveT <= 0) {
@@ -952,6 +964,7 @@ startGame({
         let left = 0;
         for (const f of fires) {
           f.t += dt;
+          if (f.dormant) continue;                     // the next wave hasn't been lit yet
           if (f.out) {
             // white smoke floats away, shrinking
             f.fade += dt;
@@ -1038,6 +1051,16 @@ startGame({
           }
         }
         flameOuter.instanceMatrix.needsUpdate = flameInner.instanceMatrix.needsUpdate = smoke.instanceMatrix.needsUpdate = true;
+
+        // wave progression: a fresh group of fires lights up when the current wave is out
+        if (waveIdx < level.waves.length - 1 && !fires.some(f => f.wave === waveIdx && !f.out)) {
+          waveIdx++;
+          for (const f of fires) if (f.wave === waveIdx) f.dormant = false;
+          api.sfx('whoosh');
+          api.melody([523, 659, 784], .09);
+          for (const f of fires) if (f.wave === waveIdx)
+            api.burst(new THREE.Vector3(f.x, f.y + 1, f.z), [0xffd23a, 0xff7a1a], 8);   // little ignition pop
+        }
 
         // residents: chibi folk wave at the copter, simple folk bounce + wave
         if (residents.length) {
@@ -1214,7 +1237,7 @@ startGame({
 
         updateGhosting(copter.position, api.camera, bodyIM, roofIM);
         api.follow(copter, new THREE.Vector3(0, 16, 14), .06);
-        if (!lit.length && fires.length && !won) {
+        if (!fires.some(f => !f.out) && fires.length && !won) {
           won = true;
           // steady-aim rating: 3★ if most fires were put out PERFECTLY with few bumps
           const pRatio = NF ? perfects / NF : 0, bumps = api.hits;
@@ -1232,7 +1255,7 @@ startGame({
 
       autoplay() {
         const cx = copter.position.x, cz = copter.position.z;
-        const lit = fires.filter(f => !f.out);
+        const lit = fires.filter(f => !f.out && !f.dormant);
         if (!lit.length) return { x: 0, y: 0, action: false };
         const steer = (tx, tz) => {
           const dx = tx - cx, dz = tz - cz, len = Math.hypot(dx, dz);

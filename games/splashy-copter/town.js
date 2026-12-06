@@ -44,7 +44,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   // zebra crossings at a few intersections
   const zGeo = new THREE.PlaneGeometry(2.4, .42).rotateX(-Math.PI / 2);
   const zebras = [];
-  for (const [zx, zz] of [[4, 4], [-4, -4], [4, -12], [-12, 4]]) {
+  for (const [zx, zz] of [[4, 4], [-4, -4], [4, -12], [-12, 4], [12, 12], [-20, -4], [-4, 20]]) {
     for (let k = -2; k <= 2; k++) {
       zebras.push([zx + k * .62, zz + 2.4, 0], [zx + k * .62, zz - 2.4, 0],
         [zx + 2.4, zz + k * .62, 1], [zx - 2.4, zz + k * .62, 1]);
@@ -84,7 +84,8 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   scene.add(cobIM);
 
   // ---------- lamp posts with warm glowing bulbs ----------
-  const LAMPS = [[3.1, 3.1], [-3.1, -3.1], [3.1, -12.9], [-12.9, 3.1], [11.9, 3.1], [-3.1, 11.9], [-20.9, -3.1], [3.1, 20.9]];
+  const LAMPS = [[3.1, 3.1], [-3.1, -3.1], [3.1, -12.9], [-12.9, 3.1], [11.9, 3.1], [-3.1, 11.9], [-20.9, -3.1], [3.1, 20.9],
+    [-11.9, -20.9], [20.9, -11.9], [20.9, 20.9], [-20.9, 11.9]];
   const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.07, .1, 2.3, 8), S(0x3c3c46), LAMPS.length);
   const bulbIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.2, 10, 8),
     S(0xfff0b0, { emissive: 0xffc94d, emissiveIntensity: evening ? 2.2 : 1.2 }), LAMPS.length);
@@ -96,8 +97,8 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   });
   scene.add(poleIM, bulbIM);
 
-  // ---------- round plaza with fountain + benches (south-west corner) ----------
-  const PX = -23, PZ = -23;
+  // ---------- round plaza with fountain + benches (park district, south-west outside the town) ----------
+  const PX = -31.5, PZ = -31.5;
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(4.2, 28).rotateX(-Math.PI / 2), S(0xefe3c8));
   plaza.position.set(PX, .04, PZ); plaza.receiveShadow = true; scene.add(plaza);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(4.2, .18, 8, 28), S(0xd9c9a8));
@@ -135,12 +136,12 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   // long enough that it runs off-screen in both directions — no visible end
   const river = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 400).rotateX(-Math.PI / 2),
     S(0x4fb3ff, { roughness: .15, metalness: .1 }));
-  river.position.set(25.8, .02, 0); scene.add(river);
+  river.position.set(36, .02, 0); scene.add(river);
   const ROCKS = 18;
   const rockIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.45, 8, 6), S(0xa8a29a), ROCKS);
   rockIM.frustumCulled = false;
   for (let i = 0; i < ROCKS; i++) {
-    const bank = i % 2 ? 23.6 : 27.7;
+    const bank = i % 2 ? 33.8 : 37.9;
     dummy.position.set(bank + Math.random() * .6, .12, -26 + (i / ROCKS) * 52 + Math.random());
     dummy.rotation.set(0, Math.random() * 3, 0);
     dummy.scale.set(1, .6 + Math.random() * .4, 1);
@@ -150,16 +151,16 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   // arch bridge at z = 8
   const BRZ = 8;
   const arch = new THREE.Mesh(new THREE.TorusGeometry(1.5, .38, 8, 16, Math.PI), S(0xc9c2b4));
-  arch.position.set(25.8, .1, BRZ); scene.add(arch);
+  arch.position.set(36, .1, BRZ); scene.add(arch);
   const deck = new THREE.Mesh(new RoundedBoxGeometry(5.6, .3, 2.2, 2, .1), S(0xd8d1c2));
-  deck.position.set(25.8, 1.75, BRZ); deck.castShadow = true; scene.add(deck);
+  deck.position.set(36, 1.75, BRZ); deck.castShadow = true; scene.add(deck);
   for (const s of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(5.6, .35, .14), S(0xbdb6a8));
-    rail.position.set(25.8, 2.1, BRZ + s * 1); scene.add(rail);
+    rail.position.set(36, 2.1, BRZ + s * 1); scene.add(rail);
   }
 
   // ---------- fluffy round trees (crowns of 6 overlapping spheres, instanced) ----------
-  const TREES = 15;
+  const TREES = 26;
   const spots = [];
   while (spots.length < TREES) {
     const vert = Math.random() < .5;
@@ -167,7 +168,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
     const along = -HALF - 3 + Math.random() * (HALF + 3) * 2;
     const side = (Math.random() < .5 ? -1 : 1) * (3.1 + Math.random() * .8);
     const x = vert ? line + side : along, z = vert ? along : line + side;
-    if (x > 21 || (x < -19 && z < -19)) continue;               // keep off the river + plaza
+    if (x > 32 || (x < -27 && z < -27)) continue;               // keep off the river + plaza
     if (spots.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 4)) continue;
     spots.push([x, z]);
   }
@@ -224,7 +225,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   };
 
   // ---------- flower bushes ----------
-  const BUSHES = 10;
+  const BUSHES = 16;
   const bushIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.5, 10, 8), S(0x58b04a), BUSHES);
   const flowerIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.1, 6, 5), S(0xffffff), BUSHES * 3);
   bushIM.frustumCulled = flowerIM.frustumCulled = false;
@@ -250,8 +251,8 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   // nothing beyond the town is play space, so everything is seeded placement, fully instanced
   let cs = 991;                                   // tiny stable PRNG for the countryside layout
   const crnd = () => { cs = (cs * 16807) % 2147483647; return cs / 2147483647; };
-  const inTown = (x, z) => Math.abs(x) < 24 && Math.abs(z) < 24;
-  const onRiver = x => x > 21 && x < 30;
+  const inTown = (x, z) => Math.abs(x) < 32 && Math.abs(z) < 32;
+  const onRiver = x => x > 33 && x < 39;
   const FIELD_COLS = [0x86d663, 0x7ccf5a, 0xa8dd7a, 0xd9d26a, 0x6cc04a];
   // big base field under everything so no void is ever visible
   const far = new THREE.Mesh(new THREE.PlaneGeometry(320, 320).rotateX(-Math.PI / 2),
@@ -259,7 +260,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   far.position.y = -.03; scene.add(far);
   // patchwork field colours, kept out of the town + the river strip
   const fields = [];
-  while (fields.length < 22) {
+  while (fields.length < 30) {
     const x = (crnd() * 2 - 1) * 85, z = (crnd() * 2 - 1) * 85;
     if (inTown(x, z) || onRiver(x)) continue;
     if (fields.some(([fx, fz]) => Math.hypot(fx - x, fz - z) < 22)) continue;
@@ -294,7 +295,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   });
   scene.add(hedgeIM);
   // rolling hills: big flattened green spheres on the horizon
-  const HILLS = 10;
+  const HILLS = 14;
   const hillIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), S(0x66b84a, { roughness: .85 }), HILLS);
   hillIM.frustumCulled = false;
   for (let i = 0; i < HILLS; i++) {
@@ -316,7 +317,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   for (let i = 0; i < FARMS; i++) {
     let fx, fz, tries = 0;
     do {
-      const a = crnd() * Math.PI * 2, r = 34 + crnd() * 34;
+      const a = crnd() * Math.PI * 2, r = 40 + crnd() * 38;
       fx = Math.cos(a) * r; fz = Math.sin(a) * r;
     } while ((inTown(fx, fz) || onRiver(fx) || fields.some(([x, z]) => Math.hypot(x - fx, z - fz) < 12)) && ++tries < 20);
     const yaw = crnd() * Math.PI * 2, w = 4 + crnd() * 1.5, h = 2.4 + crnd() * .8;
@@ -331,7 +332,7 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
   farmBodyIM.instanceColor.needsUpdate = farmRoofIM.instanceColor.needsUpdate = true;
   scene.add(farmBodyIM, farmRoofIM);
   // countryside trees (3-sphere crowns) dotted between the fields
-  const CTREES = 22;
+  const CTREES = 30;
   const ctTrunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .24, 1, 7), S(0x8d6e63), CTREES);
   const ctCrownIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x6cc04a, { roughness: .8 }), CTREES * 3);
   ctTrunkIM.frustumCulled = ctCrownIM.frustumCulled = false;
@@ -380,14 +381,15 @@ export function buildTown(THREE, scene, level, { N, PITCH, HALF }) {
     wheelIM.instanceMatrix.needsUpdate = true;
   };
   scene.add(truck);
-  // rectangular patrol loop along the roads at x=±4, z=±4
-  const LOOP = [[4, 4], [4, -4], [-4, -4], [-4, 4]];
+  // rectangular patrol loop along the mid-town roads at x=±20, z=±20
+  const LOOP = [[20, 20], [20, -20], [-20, -20], [-20, 20]];
+  const SEG = 40, PER = SEG * 4;
   let tt = 0;
   const truckPos = d => {
-    d = ((d % 32) + 32) % 32;
-    const seg = Math.floor(d / 8), f = d % 8;
+    d = ((d % PER) + PER) % PER;
+    const seg = Math.floor(d / SEG), f = d % SEG;
     const [ax, az] = LOOP[seg], [bx, bz] = LOOP[(seg + 1) % 4];
-    return [ax + (bx - ax) * f / 8, az + (bz - az) * f / 8, Math.atan2(bx - ax, bz - az)];
+    return [ax + (bx - ax) * f / SEG, az + (bz - az) * f / SEG, Math.atan2(bx - ax, bz - az)];
   };
   const [tx, tz, tr] = truckPos(0);
   truck.position.set(tx, 0, tz); truck.rotation.y = tr;

@@ -10,6 +10,13 @@ iteration: 1
 - [ ] Juice: sounds, bursts, bounces on every action
 ## Log
 
+## 015 — bigger town, fire waves, 1–2 min per level
+- Town grown 5×5 → 7×7 blocks (2–3× the area): park plaza + fountain moved to the SW district corner, river + bridge pushed east (x=36), more trees/bushes/lamps/zebras, wider countryside (30 fields, 30 trees, 14 hills), fire-truck patrol loop enlarged to the mid-town roads.
+- Fires now come in WAVES (2–4 per level, spread across districts): a fresh group ignites (whoosh + ignition pops) when the previous wave is out, so every level is a real tour; dormant waves stay hidden. Lakes for tank refills are now auto-placed on the cells FARTHEST from the fires.
+- Both finale levels got a 4th wave (harbor: 13 fires incl. 7 flat-roof houses + 4 boat decks; snow: 12 campfires in the wide-open corners).
+- Controls: nose turn rate capped at 1.8 rad/s in game.js + finale.js (movement was already eased, never snapped). Fixed a pre-existing buildings-index transpose (c*N+r vs r*N+c) so fires/lakes/cats land on their intended cells.
+- par ≈ 1.1× bot time: bot 17–74 s on town levels (par 19–82), 32 s on finales; calm human ≈ 60–120 s. Draw calls 121–181, tris ≤ 185k. Test PASS, 12 levels.
+
 ## 014 — level 11: start AT the harbor + a real town
 - Harbor world mirrored so the sea lies at −z: the copter now starts over the pier (near SEA_Z) and the first screen shows beach, pier, boats and the lighthouse; first fires sit on the pier + the two close boats, lighthouse moved to the east harbor mouth so it's in the opening shot.
 - New `buildHarborStreets()` in `streets.js` (same toy-town street style as levels 1–10): asphalt road with dashes + cobble sidewalks between the house rows, seaside promenade with lamp posts and benches, flower gardens; a paved cobble base removes all bare grass.
