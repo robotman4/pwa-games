@@ -11,7 +11,7 @@ import { makeTrees } from './scenery.js';
 const THEMES = [
   { sky: 0xffe6bd, sun: 0xffd9a0, sunI: 2.3, sunPos: [42, 8, 26], hemi: 0xffe2b2, hemiGround: 0xa8c868, ground: 0x8ad05c }, // 1 golden morning, low sun
   { sky: 0x7ec9f5, sun: 0xfff6e0, sunI: 2.4, sunPos: [18, 32, 12], hemi: 0xbfe3ff, hemiGround: 0x9bc46a, ground: 0x80cf4e }, // 2 sunny midday, high sun
-  { sky: 0xe9eef2, sun: 0xfff2dc, sunI: 1.7, sunPos: [12, 18, 22], hemi: 0xe4ecf2, hemiGround: 0x9cc078, ground: 0x8cc860, fog: { near: 22, far: 95 } }, // 3 misty morning
+  { sky: 0xe9eef2, sun: 0xfff2dc, sunI: 1.7, sunPos: [12, 18, 22], hemi: 0xe4ecf2, hemiGround: 0x9cc078, ground: 0x8cc860, fog: { near: 30, far: 140 } }, // 3 misty morning
   { sky: 0x9fd8f8, sun: 0xffeec4, sunI: 2.3, sunPos: [30, 20, 18], hemi: 0xbfe3ff, hemiGround: 0x9bc46a, ground: 0x7fcf52 }, // 4 orchard morning
   { sky: 0xa9d9f2, sun: 0xffe9ae, sunI: 2.3, sunPos: [34, 14, 20], hemi: 0xc4e0f8, hemiGround: 0xa0be62, ground: 0x84c65a }, // 5 lavender afternoon
   { sky: 0xa6dbf2, sun: 0xfff4d2, sunI: 2.3, sunPos: [24, 22, 16], hemi: 0xcfeaff, hemiGround: 0x94c668, ground: 0x76c84a }, // 6 fresh after rain
@@ -29,19 +29,29 @@ export function themeFor(level, index) {
 
 // ---------- landmark helpers ----------
 function sunDisc(scene, x, y, z, r, color) { // soft glowing sun near the horizon
-  const m = new THREE.Mesh(SPH_LO, new THREE.MeshBasicMaterial({ color }));
-  m.position.set(x, y, z); m.scale.setScalar(r); scene.add(m);
+  // A sky object: keeps its direction and apparent size from the camera, so the truck can never drive up to it.
+  const m = new THREE.Mesh(SPH_LO, new THREE.MeshBasicMaterial({ color, fog: false, depthWrite: false }));
+  const len = Math.hypot(x, y, z), dir = new THREE.Vector3(x, y, z).divideScalar(len);
+  m.renderOrder = -1; m.frustumCulled = false; scene.add(m);
+  m.onBeforeRender = (_r, _s, cam) => {
+    const d = cam.far * .8;
+    m.position.copy(cam.position).addScaledVector(dir, d); m.scale.setScalar(r * d / len);
+  };
 }
 
 // ---------- addMood: hero landmark near the start + gentle animation ----------
 // index 0..9 themes; 10 (autumn) & 11 (winter) are handled by seasons.js and get no landmark.
-export function addMood(scene, index, level, curve, rnd, nearRoad) {
+export function addMood(scene, index, level, curve, rnd, nearRoad, B) {
   const updaters = [];
   const side = -1; // landmark side: left of the road leaving the dairy
   const at = (d, off) => { // point d units along the road, offset sideways
     const p = curve.getPointAt(Math.min(1, d / curve.getLength()));
     const t = curve.getTangentAt(Math.min(1, d / curve.getLength()));
     return [p.x - t.z * off * side, p.z + t.x * off * side];
+  };
+  const ahead = (d, off) => { // point d units ALONG the road from the start, offset sideways
+    const p = curve.getPointAt(0), t = curve.getTangentAt(0);
+    return [p.x + t.x * d - t.z * off, p.z + t.z * d + t.x * off];
   };
 
   if (index === 0) { // ----- 1: golden morning at the home farm — veggie garden + water pump -----
@@ -53,7 +63,7 @@ export function addMood(scene, index, level, curve, rnd, nearRoad) {
       [CYL, 0x446688, gx - 4.6, 2.3, gz, .7, .5, .7],
       [CYL, 0x446688, gx - 3.8, 2.1, gz, .12, 1.4, .12, 0, 0, -1],                // spout
       [BOX, 0x8a5c34, gx - 5.4, 2.7, gz, 1.2, .14, .14, 0, 0, .35]);              // handle
-    sunDisc(scene, 70, 16, -140, 14, 0xffd9a0); // low morning sun over the field
+    sunDisc(scene, ...(() => { const [ax, az] = ahead(160, 50); return [ax, 16, az]; })(), 14, 0xffd9a0); // low morning sun over the field
   } else if (index === 1) { // ----- 2: sunny midday — windmill on a hill -----
     const [mx, mz] = at(14, 13);
     blob(scene, false, [SPH_LO, 0x7cc84e, mx, 0, mz, 10, 3.2, 9]);                // the hill
@@ -85,7 +95,7 @@ export function addMood(scene, index, level, curve, rnd, nearRoad) {
     const dum = new THREE.Object3D(), dewSpots = [];
     for (let i = 0; i < N; i++) {
       let x, z, tries = 0;
-      do { x = (rnd() - .5) * 44; z = -rnd() * 34 + 4; } while (nearRoad(x, z) && ++tries < 20);
+      do { x = B.x0 + rnd() * (B.x1 - B.x0); z = B.z0 + rnd() * (B.z1 - B.z0); } while (nearRoad(x, z) && ++tries < 20);
       dewSpots.push([x, .3 + rnd() * 1.4, z, rnd() * 6.28]);
     }
     scene.add(dew);
@@ -130,7 +140,9 @@ export function addMood(scene, index, level, curve, rnd, nearRoad) {
     const RAIN = [0xff2244, 0xff8800, 0xffee00, 0x22cc44, 0x2288ff, 0x8844ff];
     const bow = mergeMesh(RAIN.map((c, k) => ({ geo: TOR, color: c, mat: M4(0, 0, 0, 26 - k * 1.15, 26 - k * 1.15, 1) })),
       new THREE.MeshBasicMaterial({ vertexColors: true }));
-    bow.scale.y = .8; bow.position.set(-6, 1, -115); bow.rotation.z = .06; scene.add(bow);
+    bow.scale.y = .8;
+    const mid = curve.getPointAt(.45); // the rainbow hangs over the middle of the long drive
+    bow.position.set(mid.x, 1, mid.z); bow.rotation.z = .06; scene.add(bow);
     // glistening puddles right beside the first stretch (drive near them for splashes)
     const wet = [];
     for (let d = 6; d < 26; d += 5) {
@@ -140,7 +152,8 @@ export function addMood(scene, index, level, curve, rnd, nearRoad) {
     blob(scene, false, ...wet);
     updaters.push((dt, t) => { bow.position.y = 1 + Math.sin(t * .7) * .4; }); // the rainbow breathes gently
   } else if (index === 6) { // ----- 7: lakeside — the lake, a little sailboat & jetty (by the first bridge) -----
-    const lx = -22, lz = -33; // west of the road/bridge at (-10, -29): the stream flows into the lake
+    const br = (level.bridges && level.bridges[0]) || [12, -28]; // the stream flows into the lake west of the bridge
+    const lx = br[0] - 14, lz = br[1] - 4;
     blob(scene, false, [SPH_LO, 0x4aa8e8, lx, .02, lz, 8, .06, 6]);             // the lake (east shore clear of the road)
     const boat = new THREE.Group(); boat.position.set(lx - 2, 0, lz - 1.5); scene.add(boat);
     blob(boat, false,
@@ -174,8 +187,8 @@ export function addMood(scene, index, level, curve, rnd, nearRoad) {
       ...[[-1.2, -.9, .8], [1.2, -.9, .8]].map(([wx, wz, r]) => [CYL, 0x2b2b2b, tx + wx, r, tz + wz, r, .35, r, 0, 0, Math.PI / 2]),
       ...[[-.9, 1.2, .45], [.9, 1.2, .45]].map(([wx, wz, r]) => [CYL, 0x2b2b2b, tx + wx, r, tz - wz, r, .25, r, 0, 0, Math.PI / 2]));
   } else if (index === 8) { // ----- 9: golden-hour sunset — a big low sun like the reference -----
-    sunDisc(scene, 30, 13, -170, 18, 0xffb040);
-    sunDisc(scene, 30, 13, -171, 26, 0xff8848); // soft halo behind it
+    sunDisc(scene, ...(() => { const [ax, az] = ahead(190, 25); return [ax, 13, az]; })(), 18, 0xffb040);
+    sunDisc(scene, ...(() => { const [ax, az] = ahead(191, 25); return [ax, 13, az]; })(), 26, 0xff8848); // soft halo behind it
     const [wx, wz] = at(12, 9);
     blob(scene, false, // a lone windpump silhouette catching the sunset
       [CYL, 0x6a4a3a, wx, 2.2, wz, .16, 4.4, .16],

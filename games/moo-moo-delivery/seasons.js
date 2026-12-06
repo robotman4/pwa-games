@@ -19,13 +19,13 @@ const distToRoad = (x, z, road) => {
 };
 
 // ---------- autumn: small orange/brown fallen leaves scattered on the ground (1 draw call) ----------
-function makeGroundLeaves(scene, road, rnd) {
-  const N = 110;
+function makeGroundLeaves(scene, road, rnd, B) {
+  const N = 130;
   const im = new THREE.InstancedMesh(BOX, new THREE.MeshStandardMaterial({ roughness: .85 }), N);
   const dum = new THREE.Object3D(), col = new THREE.Color();
   let n = 0;
-  for (let i = 0; i < N * 2 && n < N; i++) { // keep them off the dirt road
-    const x = (rnd() - .5) * 84, z = 10 - rnd() * 92;
+  for (let i = 0; i < N * 3 && n < N; i++) { // keep them off the dirt road
+    const x = B.x0 + rnd() * (B.x1 - B.x0), z = B.z0 + rnd() * (B.z1 - B.z0);
     if (distToRoad(x, z, road) < 4.2) continue;
     dum.position.set(x, .05, z);
     dum.rotation.set(0, rnd() * 3.14, 0);
@@ -40,17 +40,21 @@ function makeGroundLeaves(scene, road, rnd) {
   scene.add(im);
 }
 
-// ---------- autumn: gentle falling leaves, recycled over the play field (1 draw call) ----------
-function makeFallingLeaves(scene) {
+// ---------- autumn: gentle falling leaves that recycle around the truck (1 draw call) ----------
+function makeFallingLeaves(scene, truck) {
   const N = 64;
   const im = new THREE.InstancedMesh(BOX, new THREE.MeshStandardMaterial({ roughness: .7 }), N);
   const dum = new THREE.Object3D(), col = new THREE.Color();
   const leaves = [];
+  const respawn = l => {
+    l.x = truck.position.x + (Math.random() - .5) * 60;
+    l.z = truck.position.z + (Math.random() - .5) * 60;
+    l.y = 6 + Math.random() * 6;
+  };
   for (let i = 0; i < N; i++) {
-    leaves.push({
-      x: (Math.random() - .5) * 70, y: Math.random() * 10, z: 10 - Math.random() * 95,
-      fall: .7 + Math.random() * .8, ph: Math.random() * 6.28, sp: .5 + Math.random(),
-    });
+    const l = { y: Math.random() * 10, fall: .7 + Math.random() * .8, ph: Math.random() * 6.28, sp: .5 + Math.random() };
+    respawn(l); l.y = Math.random() * 10;
+    leaves.push(l);
     im.setColorAt(i, col.set(AUTUMN[i % AUTUMN.length]));
   }
   im.frustumCulled = false; scene.add(im);
@@ -58,7 +62,7 @@ function makeFallingLeaves(scene) {
     update(dt, time) {
       leaves.forEach((l, i) => {
         l.y -= l.fall * dt;
-        if (l.y < .1) { l.y = 8 + Math.random() * 3; l.x = (Math.random() - .5) * 70; l.z = 10 - Math.random() * 95; }
+        if (l.y < .1) respawn(l);
         dum.position.set(l.x + Math.sin(time * l.sp + l.ph) * 1.3, l.y, l.z + Math.cos(time * l.sp * .8 + l.ph) * .9);
         dum.rotation.set(time * 2 + l.ph, l.ph, time * 1.5);
         dum.scale.set(.24, .03, .17);
@@ -70,7 +74,7 @@ function makeFallingLeaves(scene) {
 }
 
 // ---------- autumn: plump pumpkins hugging the road edges (body IM + stem IM) ----------
-function makePumpkins(scene, road, rnd) {
+function makePumpkins(scene, road, rnd, B) {
   const spots = [];
   for (let i = 0; i < road.length - 1 && spots.length < 15; i++) {
     const [x1, z1] = road[i], [x2, z2] = road[i + 1];
@@ -80,8 +84,8 @@ function makePumpkins(scene, road, rnd) {
       spots.push([x1 + dx * t - dz / len * s, z1 + dz * t + dx / len * s, .4 + rnd() * .35, rnd() * 3]);
     }
   }
-  for (let i = 0; i < 90 && spots.length < 23; i++) { // a few plump pumpkins out in the open fields
-    const x = (rnd() - .5) * 74, z = 8 - rnd() * 86;
+  for (let i = 0; i < 200 && spots.length < 23; i++) { // a few plump pumpkins out in the open fields
+    const x = B.x0 + rnd() * (B.x1 - B.x0), z = B.z0 + rnd() * (B.z1 - B.z0);
     if (distToRoad(x, z, road) < 6) continue;
     spots.push([x, z, .45 + rnd() * .4, rnd() * 3]);
   }
@@ -256,14 +260,14 @@ function makeSnowman(scene, x, z) {
 }
 
 // ---------- master builder: only what the level's season asks for ----------
-// makeSeason(scene, level, road, rnd) → { update(dt, api, truck), onHonk(truck, api) } | null
-export function makeSeason(scene, level, road, rnd) {
+// makeSeason(scene, level, road, rnd, B) → { update(dt, api, truck), onHonk(truck, api) } | null
+export function makeSeason(scene, level, road, rnd, B) {
   if (level.season === 'autumn') {
-    const leaves = makeFallingLeaves(scene);
-    makePumpkins(scene, road, rnd);
-    makeGroundLeaves(scene, road, rnd);
+    makePumpkins(scene, road, rnd, B);
+    makeGroundLeaves(scene, road, rnd, B);
     const piles = makeLeafPiles(scene, road, rnd);
-    return { update(dt, api, truck) { leaves.update(dt, api.time); piles.update(truck, api); } };
+    let fall = null; // falling leaves follow the truck (lazy, needs it)
+    return { update(dt, api, truck) { if (!fall) fall = makeFallingLeaves(scene, truck); fall.update(dt, api.time); piles.update(truck, api); } };
   }
   if (level.winter) {
     makeIce(scene, level.ice);

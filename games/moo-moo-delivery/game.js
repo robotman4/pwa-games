@@ -3,10 +3,10 @@ import { BOX, SPH, SPH_TINY, CYL, CONE, CONE12, TOR, RBOX, mat, put, mergeMesh, 
 import { makeTruck } from './truck.js';
 import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
-  makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad } from './scenery.js';
+  makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad, addRoadsideLandmarks } from './scenery.js';
 import { makeSeason, makePines } from './seasons.js';
 import { themeFor, addMood } from './themes.js';
-import { levels } from './levels.js';
+import { levels, roadDist, roadBounds } from './levels.js';
 import { startMusic } from '../../shared/music.js';
 import { makeSkyEvent, makeSecretStar, makeGoldenTrail, makePartyHat, RAINBOW, GOLD } from './surprise.js';
 
@@ -42,20 +42,27 @@ startGame({
       parent.add(m); return m;
     };
 
-    // ----- ground -----
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), mat(theme.ground));
-    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    // ----- world bounds & seeded RNG: all scenery covers the whole (big) world -----
+    const road = level.road;
+    const B = roadBounds(road);
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const inB = (m = 6) => [B.x0 + m + rnd() * (B.x1 - B.x0 - 2 * m), B.z0 + m + rnd() * (B.z1 - B.z0 - 2 * m)];
+    const roadD = (x, z) => roadDist(road, x, z); // distance to the road (for keeping hills off it)
+
+    // ----- ground: one big plane covering the whole world -----
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(B.x1 - B.x0 + 400, B.z1 - B.z0 + 400), mat(theme.ground));
+    ground.rotation.x = -Math.PI / 2; ground.position.set((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2);
+    ground.receiveShadow = true; scene.add(ground);
 
     // ----- smooth winding dirt road: ONE ribbon mesh (light edge + dirt + two wheel ruts), no seams -----
-    const road = level.road;
     const d0 = new THREE.Vector2(road[1][0] - road[0][0], road[1][1] - road[0][1]).normalize();
     const dum = new THREE.Object3D();
     const curve = roadCurve(road);
     makeRoad(scene, curve, undefined, level.winter);
 
     // ----- rolling hills, ponds, clouds -----
-    makeHills(scene, level.winter, level.season === 'autumn');
-    makeClouds(scene);
+    makeHills(scene, level.winter, level.season === 'autumn', B, roadD);
+    makeClouds(scene, B, rnd);
 
     // ----- streams + bridges -----
     const streams = level.streams || (level.stream ? [level.stream] : []);
@@ -80,7 +87,6 @@ startGame({
     const { ring: dairyRing } = makeBarn(scene, level.dairy[0] - d0.y * 14, level.dairy[1] + d0.x * 14);
 
     // ----- houses with order bubbles -----
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const HOUSE_COLORS = [0xff8844, 0x66aaff, 0xffcc44, 0xcc77ee, 0x55ddaa, 0xff6688, 0x88dd33];
     const houses = level.houses.map((h, i) => {
       const g = new THREE.Group(); g.position.set(h.pos[0], 0, h.pos[1]); scene.add(g);
@@ -95,14 +101,15 @@ startGame({
         const wg = mergeMesh([[-1.5, 1.8], [1.5, 1.8]].map(([wx, wy]) => ({ geo: BOX, color: 0xffdd66, mat: M4(wx, wy, 2.02, 1.1, .9, .12) })));
         wg.material = GLOW; inner.add(wg);
       }
-      // ring in front of the house
-      const ringDir = new THREE.Vector2(-h.pos[0] - level.dairy[0], -h.pos[1] - level.dairy[1]);
-      ringDir.normalize();
+      // ring in front of the house, on the road side (toward the nearest road point)
+      let nrP = road[0], nrD = 1e9;
+      road.forEach(p => { const dd = Math.hypot(p[0] - h.pos[0], p[1] - h.pos[1]); if (dd < nrD) { nrD = dd; nrP = p; } });
+      const ringDir = new THREE.Vector2(nrP[0] - h.pos[0], nrP[1] - h.pos[1]).normalize();
       const ringPos = new THREE.Vector3(h.pos[0] + ringDir.x * 5.5, .3, h.pos[1] + ringDir.y * 5.5);
       const ring = new THREE.Mesh(TOR, mat(0xffee33));
       ring.rotation.x = -Math.PI / 2; ring.position.copy(ringPos); ring.scale.setScalar(1.7); scene.add(ring);
       // cute chibi family by the door: parent + little kid, facing the road/ring
-      const family = makeFamily(scene, h.pos[0], h.pos[1] + 2.8, Math.atan2(ringDir.x, ringDir.y), rnd);
+      const family = makeFamily(scene, h.pos[0] + ringDir.x * 3.2, h.pos[1] + ringDir.y * 3.2, Math.atan2(ringDir.x, ringDir.y), rnd);
       // floating order bubble: white rounded panel with the item icons, clearly readable
       const bubble = new THREE.Group(); bubble.position.set(h.pos[0], 8.5, h.pos[1]); bubble.scale.setScalar(1.5); scene.add(bubble);
       const bw = h.orders.length * 1.4 + .9;
@@ -156,16 +163,21 @@ startGame({
       return houses.some(h => Math.hypot(x - h.px, z - h.pz) < 9);
     };
     const treePos = [], balePos = [];
-    for (let i = 0; i < 20; i++) {
-      const x = (rnd() - .5) * 90, z = -rnd() * 80 + 10;
-      if (nearRoad(x, z)) continue;
-      treePos.push([x, z]);
+    for (let i = 0; i < 30 && treePos.length < 55; i++) { // cauliflower-tree clusters across the whole world
+      const [ccx, ccz] = inB(6);
+      if (nearRoad(ccx, ccz)) continue;
+      const n = 3 + (rnd() * 5 | 0);
+      for (let k = 0; k < n && treePos.length < 55; k++) {
+        const x = ccx + (rnd() - .5) * 12, z = ccz + (rnd() - .5) * 12;
+        if (!nearRoad(x, z)) treePos.push([x, z]);
+      }
     }
     if (level.winter) makePines(scene, treePos, rnd);
     else makeTrees(scene, treePos, rnd, level.season === 'autumn' ? [0xe87820, 0xd4431f, 0xe8b820] : null);
-    if (!level.winter) { // golden hay bales (they'd vanish in the snow)
-      for (let i = 0; i < 8; i++) {
-        const x = (rnd() - .5) * 70, z = -rnd() * 70;
+    if (!level.winter) { // golden hay bales scattered along the journey (they'd vanish in the snow)
+      const baleN = Math.max(8, Math.min(18, Math.round(curve.getLength() / 40)));
+      for (let i = 0; i < baleN; i++) {
+        const [x, z] = inB(8);
         if (nearRoad(x, z)) continue;
         balePos.push([x, z, rnd() * 3]);
       }
@@ -177,17 +189,20 @@ startGame({
       scene.add(baleIM);
     }
     // seasonal decor: autumn leaves/pumpkins/leaf piles, or winter snow/ice/snowman
-    const season = makeSeason(scene, level, road, rnd);
+    const season = makeSeason(scene, level, road, rnd, B);
     // hero landmark + time-of-day touch for levels 1–10 (themes.js); 11–12 keep autumn/winter
-    const mood = addMood(scene, index, level, curve, rnd, nearRoad);
+    const mood = addMood(scene, index, level, curve, rnd, nearRoad, B);
+    // journey landmarks every ~105 units so the drive is never boring (skip types the theme covers)
+    const landmarks = addRoadsideLandmarks(scene, curve, rnd, B, nearRoad,
+      index === 1 ? ['windmill'] : index === 2 ? ['pond'] : index === 7 ? ['field'] : []);
 
     // ----- rocks, pebbles, puddles -----
-    makeRocks(scene, rnd, nearRoad);
+    makeRocks(scene, rnd, nearRoad, B);
     makePebbles(scene, road, rnd, dum);
     const puddles = [];
     const puddleParts = [];
-    for (let i = 0; i < 6; i++) {
-      const x = (rnd() - .5) * 60, z = -rnd() * 60;
+    for (let i = 0; i < 10; i++) {
+      const [x, z] = inB(6);
       if (nearRoad(x, z)) continue;
       puddleParts.push([SPH, 0x66bbee, x, .02, z, 1.8, .04, 1.4]);
       puddles.push({ x, z, r: 2 });
@@ -209,12 +224,26 @@ startGame({
     const cowCount = 2 + (index % 3);
     let cowTries = 0;
     while (cows.length < cowCount && cowTries++ < 80) {
-      const x = (rnd() - .5) * 70, z = -rnd() * 80 + 5;
+      const [x, z] = inB(6);
       if (nearRoad(x, z)) continue;
       const g = makeCow(); g.position.set(x, 0, z); g.rotation.y = rnd() * Math.PI * 2; scene.add(g);
       blobShadow(g, 0, 0, 1.35, 1.7);
       cows.push({ mesh: g, jump: 0, spin: 0, baseRot: g.rotation.y });
     }
+
+    // ----- cows waiting at the roadside: HONK and they trot across the road -----
+    const waiters = [];
+    [.32, .7].forEach((f, wi) => {
+      if (wi && index < 3) return; // one waiter on the early levels, two later
+      const s = f * curve.getLength();
+      const p = curve.getPointAt(s / curve.getLength()), t = curve.getTangentAt(s / curve.getLength());
+      const nx = -t.z, nz = t.x;
+      const g = makeCow();
+      g.position.set(p.x + nx * 5.5, 0, p.z + nz * 5.5);
+      g.rotation.y = Math.atan2(nx, nz); // facing across the road (the cow's head is at -Z)
+      scene.add(g); blobShadow(g, 0, 0, 1.35, 1.7);
+      waiters.push({ mesh: g, start: g.position.clone(), dirX: -nx, dirZ: -nz, t: -1 });
+    });
 
     // ----- easter egg: a hidden golden chicken behind the last house -----
     const chH = houses[houses.length - 1];
@@ -240,7 +269,7 @@ startGame({
     if (index >= 6) { // hidden in the fields of the later levels, far from the road
       let sx = 0, sz = 0;
       for (let tries = 0; tries < 60; tries++) {
-        sx = (rnd() - .5) * 70; sz = -rnd() * 70;
+        ([sx, sz] = inB(10));
         if (!nearRoad(sx, sz)) break;
       }
       const star = makeSecretStar(); star.position.set(sx, 1.6, sz); star.scale.setScalar(1.5); scene.add(star);
@@ -303,7 +332,7 @@ startGame({
     }
 
     // ----- yellow buttercup flowers: field clusters + roadside clusters near the start -----
-    if (!level.winter && level.season !== 'autumn') makeFlowers(scene, rnd, nearRoad, road); // autumn: fallen leaves instead (in makeSeason)
+    if (!level.winter && level.season !== 'autumn') makeFlowers(scene, rnd, nearRoad, road, B); // autumn: fallen leaves instead (in makeSeason)
 
     // ----- state -----
     let heading = Math.atan2(-d0.x, -d0.y), speed = 0, remaining = crates.slice();
@@ -530,6 +559,7 @@ startGame({
         mudBubbles.forEach(b => { b.m.scale.y = b.r * (1 + Math.sin(api.time * 3 + b.ph) * .5); });
         if (season) season.update(dt, api, truck); // autumn leaves & piles / winter snowfall & snowman
         if (mood) mood.update(dt, api.time); // windmill sails, dew sparkles, boat rocking, lamp twinkle…
+        if (landmarks) landmarks.update(dt); // journey-landmark animations
 
         // winter finale: fireworks while the farm family waves goodbye
         if (finaleT > 0) {
@@ -678,6 +708,16 @@ startGame({
           if (c.spin > 0) { c.spin -= dt; c.mesh.rotation.y += dt * 14; if (c.spin <= 0) c.mesh.rotation.y = c.baseRot; }
         });
 
+        // --- waiting cows: a honk starts their road crossing; afterwards they go back to wait ---
+        waiters.forEach(w => {
+          if (w.t < 0) return;
+          w.t += dt;
+          w.mesh.position.x += w.dirX * 2.2 * dt;
+          w.mesh.position.z += w.dirZ * 2.2 * dt;
+          w.mesh.position.y = Math.abs(Math.sin(api.time * 9)) * .1; // little trot bounce
+          if (w.t > 6) { w.t = -1; w.mesh.position.copy(w.start); w.mesh.position.y = 0; }
+        });
+
         // --- golden chicken easter egg: flaps into the air, lays a rainbow egg ---
         if (!chickenState.found && truck.position.distanceTo(chicken.position) < 2.2) {
           chickenState.found = true; chickenState.t = 0;
@@ -727,6 +767,7 @@ startGame({
           flap();
           api.burst(truck.position.clone().setY(2.5), 0xffee66, 8);
           cows.forEach(c => { if (truck.position.distanceTo(c.mesh.position) < 7) { c.jump = 1; if (mooCd <= 0) { moo(); mooCd = .8; } } });
+          waiters.forEach(w => { if (w.t < 0 && truck.position.distanceTo(w.mesh.position) < 10) { w.t = 0; if (mooCd <= 0) { moo(); mooCd = .8; } } });
           sheep.forEach(s => { if (truck.position.distanceTo(s.mesh.position) < 7) s.hop = .8; });
           if (season && season.onHonk) season.onHonk(truck, api); // the snowman waves back
         }

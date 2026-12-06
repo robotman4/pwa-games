@@ -1,149 +1,185 @@
 // Level data: pars, roads, houses & orders, sheep/mud/stream/duck placements.
+// Task 014: worlds are big now — roads are long winding journeys (~360–1150 units, 60–120 s of
+// calm driving) with gentle S-curves (min radius ~20, the truck turns slowly). Roads are generated
+// from a seeded random walk so the data stays small and every level is deterministic.
+
+// ---------- road generation helpers (also used by game.js for placing scenery) ----------
+
+// A seeded winding road: walks `length` units, steering by up to ±maxTurn rad per step,
+// clamped so the turn radius stays ≥ minR (gentle S-curves the slow-turning truck can follow).
+function genRoad(seed, length, maxTurn, minR = 20) {
+  let s = seed % 2147483646 + 1;
+  const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  let a = (rnd() - .5) * .7; // start heading (roughly "up" the screen, ±20°)
+  const pts = [[0, 0]];
+  let x = 0, z = 0;
+  for (let d = 0; d < length;) {
+    const step = Math.min(12 + rnd() * 10, length - d);
+    let da = (rnd() * 2 - 1) * maxTurn;
+    if (Math.abs(da) < maxTurn * .35) da *= .2; // straights between the bends
+    const maxDa = step / minR;
+    da = Math.max(-maxDa, Math.min(maxDa, da));
+    a += da;
+    x -= Math.sin(a) * step; z -= Math.cos(a) * step;
+    pts.push([+x.toFixed(2), +z.toFixed(2)]);
+    d += step;
+  }
+  return pts;
+}
+
+// distance from (x, z) to the road polyline
+export function roadDist(road, x, z) {
+  let best = 1e9;
+  for (let i = 0; i < road.length - 1; i++) {
+    const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+    const dx = x2 - x1, dz = z2 - z1;
+    const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)));
+  }
+  return best;
+}
+
+// point on the road at distance d + its unit normal
+export function roadPoint(road, d) {
+  let acc = 0;
+  for (let i = 0; i < road.length - 1; i++) {
+    const [x1, z1] = road[i], [x2, z2] = road[i + 1];
+    const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz) || 1;
+    if (acc + len >= d) {
+      const t = (d - acc) / len;
+      return { x: x1 + dx * t, z: z1 + dz * t, nx: -dz / len, nz: dx / len };
+    }
+    acc += len;
+  }
+  const [x, z] = road[road.length - 1];
+  return { x, z, nx: 0, nz: -1 };
+}
+
+// world bounding box for scenery, padded around the whole road
+export function roadBounds(road, pad = 36) {
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  road.forEach(([x, z]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); });
+  return { x0: x0 - pad, x1: x1 + pad, z0: z0 - pad, z1: z1 + pad };
+}
+
+// A perpendicular thing (stream, duck crossing) centred on the road at distance d.
+function cross(road, d, half) {
+  const p = roadPoint(road, d);
+  return {
+    stream: [[+(p.x + p.nx * half).toFixed(1), +(p.z + p.nz * half).toFixed(1), +(p.x - p.nx * half).toFixed(1), +(p.z - p.nz * half).toFixed(1)]],
+    bridge: [[+p.x.toFixed(1), +p.z.toFixed(1)]],
+    ducks: [[[+(p.x + p.nx * 6).toFixed(1), +(p.z + p.nz * 6).toFixed(1)], [+(p.x - p.nx * 6).toFixed(1), +(p.z - p.nz * 6).toFixed(1)]]],
+    spot: (off, along = 0) => { const q = roadPoint(road, d + along); return [+(q.x + q.nx * off).toFixed(1), +(q.z + q.nz * off).toFixed(1)]; },
+  };
+}
+
+// Place the level's houses along the road, alternating sides, each with its orders.
+function mkHouses(road, dists, orders, side = 9) {
+  return dists.map((d, i) => {
+    const p = roadPoint(road, d);
+    const off = (i % 2 ? side : -side);
+    return { pos: [+(p.x + p.nx * off).toFixed(1), +(p.z + p.nz * off).toFixed(1)], orders: [orders[i]] };
+  });
+}
+
+// ---------- the 12 levels (par ≈ 1.1 × expected bot time, tuned after test runs) ----------
+
+function makeLevel(i, seed, length, maxTurn, cfg) {
+  const road = genRoad(seed, length, maxTurn);
+  // par ≈ 1.15 × the autoplay bot's measured time (tuned from test runs); cfg.par overrides
+  const lv = { par: Math.round(length / 6.2 * 1.15), dairy: [0, 0], road, ...cfg };
+  if (cfg.houses) lv.houses = mkHouses(road, cfg.houses[0], cfg.houses[1], cfg.side);
+  if (cfg.crossings) cfg.crossings.forEach(([d, kind], k) => {
+    const c = cross(road, d, kind === 'stream' ? 16 : 6);
+    if (kind === 'stream') { (lv.streams ||= []).push(...c.stream); (lv.bridges ||= []).push(...c.bridge); }
+    else (lv.ducks ||= []).push(...c.ducks);
+    void k;
+  });
+  if (cfg.mudAt) lv.mud = cfg.mudAt.map(d => [...cross(road, d, 1.5).spot(1.5), 3.5]);
+  if (cfg.iceAt) lv.ice = cfg.iceAt.map(d => [...cross(road, d, 2).spot(2), 3]);
+  if (cfg.snowmanAt) lv.snowman = cross(road, cfg.snowmanAt, 0).spot(-5);
+  return lv;
+}
+
 export const levels = [
-  {
-    par: 20, dairy: [0, 0],
-    road: [[0, 0], [0, -24]],
-    houses: [{ pos: [0, -30], orders: ['milk'] }],
-  },
-  {
-    par: 35, dairy: [0, 0],
-    road: [[0, 0], [0, -14], [-8, -22], [-8, -32], [0, -40], [10, -40]],
-    houses: [
-      { pos: [-12, -30], orders: ['milk'] },
-      { pos: [15, -44], orders: ['eggs'] },
-    ],
-  },
-  {
-    par: 50, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [8, -18], [8, -30], [-6, -38], [-14, -48], [-6, -58], [8, -62]],
-    houses: [
-      { pos: [12, -20], orders: ['milk'] },
-      { pos: [-2, -44], orders: ['eggs'] },
-      { pos: [13, -68], orders: ['hay'] },
-    ],
-  },
-  {
-    par: 55, dairy: [0, 0],
-    road: [[0, 0], [0, -10], [-9, -18], [-9, -30], [4, -38], [12, -48], [4, -60]],
-    houses: [
-      { pos: [-14, -20], orders: ['milk'] },
-      { pos: [1, -44], orders: ['eggs'] },
-      { pos: [15, -62], orders: ['hay'] },
-    ],
-    sheep: [[-4, -20], [8, -32], [-2, -50], [8, -55]],
-  },
-  {
-    par: 70, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [10, -20], [10, -32], [0, -40], [0, -52], [10, -60], [20, -60], [26, -50]],
-    houses: [
-      { pos: [-15, -22], orders: ['milk'] },
-      { pos: [4, -60], orders: ['eggs'] },
-      { pos: [32, -56], orders: ['hay'] },
-      { pos: [22, -70], orders: ['milk'] },
-    ],
-    sheep: [[-6, -18], [14, -28], [4, -58], [16, -66], [-8, -40]],
-    streams: [[8, -46, -8, -46]], // little blue stream crossing the road
-    bridges: [[0, -46]], // wooden bridge deck over the stream
-  },
-  {
-    par: 75, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [10, -20], [10, -34], [2, -42], [-8, -52], [-8, -64], [2, -72], [12, -72]],
-    houses: [
-      { pos: [15, -22], orders: ['milk'] },
-      { pos: [-2, -48], orders: ['eggs'] },
-      { pos: [-13, -66], orders: ['hay'] },
-      { pos: [17, -76], orders: ['milk'] },
-    ],
-    sheep: [[5, -26], [-2, -46], [6, -68]],
-    mud: [[10, -27, 3.5], [2, -42, 4], [-8, -58, 3.5]], // sticky mud: slow
-  },
-  {
-    par: 85, dairy: [0, 0],
-    road: [[0, 0], [0, -14], [-10, -22], [-10, -36], [-2, -46], [-2, -60], [8, -68], [18, -76], [28, -76]],
-    houses: [
-      { pos: [-15, -24], orders: ['milk'] },
-      { pos: [-14, -50], orders: ['eggs'] },
-      { pos: [4, -62], orders: ['hay'] },
-      { pos: [20, -82], orders: ['milk'] },
-      { pos: [34, -72], orders: ['eggs'] },
-    ],
-    sheep: [[-5, -28], [-14, -42], [2, -66], [22, -72]],
-    streams: [[-18, -29, -2, -29], [-10, -53, 6, -53]],
-    bridges: [[-10, -29], [-2, -53]],
-  },
-  {
-    par: 90, dairy: [0, 0],
-    road: [[0, 0], [0, -12], [12, -20], [12, -34], [2, -42], [2, -56], [12, -64], [24, -64], [30, -52]],
-    houses: [
-      { pos: [17, -22], orders: ['milk'] },
-      { pos: [-4, -44], orders: ['eggs'] },
-      { pos: [-2, -60], orders: ['hay'] },
-      { pos: [16, -70], orders: ['milk'] },
-      { pos: [36, -50], orders: ['eggs'] },
-    ],
-    // duck families crossing the road, back and forth (bump one → it quacks & flutters)
-    ducks: [[[8, -27], [16, -27]], [[-2, -49], [6, -49]]],
-  },
-  {
-    par: 100, dairy: [0, 0],
-    road: [[0, 0], [0, -10], [8, -16], [8, -28], [0, -34], [0, -46], [8, -52], [8, -66], [-2, -74], [-2, -88], [8, -94]],
-    houses: [
-      { pos: [13, -18], orders: ['milk'] },
-      { pos: [-6, -30], orders: ['eggs'] },
-      { pos: [-6, -42], orders: ['hay'] },
-      { pos: [14, -58], orders: ['milk'] },
-      { pos: [-8, -80], orders: ['eggs'] },
-      { pos: [14, -96], orders: ['hay'] },
-    ],
-    sheep: [[3, -22], [3, -40], [3, -58], [-7, -68], [3, -86]],
-    narrow: true, // fences hug both sides of the road
-  },
-  {
-    par: 120, dairy: [0, 0], evening: true, // warm sunset sky, glowing house windows
-    road: [[0, 0], [0, -14], [10, -22], [10, -36], [0, -44], [-10, -52], [-10, -66], [0, -74], [10, -82], [22, -88], [32, -88]],
-    houses: [
-      { pos: [15, -24], orders: ['milk'] },
-      { pos: [5, -50], orders: ['eggs'] },
-      { pos: [-17, -50], orders: ['hay'] },
-      { pos: [-4, -70], orders: ['milk'] },
-      { pos: [16, -84], orders: ['eggs'] },
-      { pos: [28, -94], orders: ['hay'] },
-      { pos: [38, -82], orders: ['milk'] },
-    ],
-    sheep: [[5, -28], [5, -40], [-14, -44], [-6, -80], [16, -78]],
-    mud: [[10, -29, 3.5], [-10, -64, 3]],
-    streams: [[-16, -57, -4, -57]],
-    bridges: [[-10, -57]],
-    ducks: [[[-5, -8], [5, -8]], [[-15, -63], [-5, -63]]],
-  },
-  {
-    // 11 — autumn harvest: orange trees, falling leaves, pumpkins & leaf piles
-    par: 120, dairy: [0, 0], season: 'autumn',
-    road: [[0, 0], [0, -12], [10, -20], [10, -34], [2, -42], [-6, -52], [-6, -64], [4, -72], [14, -74]],
-    houses: [
-      { pos: [15, -22], orders: ['apple'] },
-      { pos: [-2, -48], orders: ['pumpkin'] },
-      { pos: [-12, -56], orders: ['apple'] },
-      { pos: [1, -68], orders: ['pumpkin'] },
-      { pos: [18, -80], orders: ['apple'] },
-      { pos: [20, -66], orders: ['pumpkin'] },
-    ],
-    sheep: [[5, -26], [-2, -46], [2, -58]],
-  },
-  {
-    // 12 — snowy winter finale: snowfall, pines, icy patches, the snowman, cocoa & presents
-    par: 120, dairy: [0, 0], winter: true, finale: true,
-    road: [[0, 0], [0, -12], [8, -18], [8, -32], [0, -40], [-8, -48], [-8, -62], [0, -70], [10, -78], [22, -78]],
-    houses: [
-      { pos: [13, -20], orders: ['cocoa'] },
-      { pos: [-3, -34], orders: ['present'] },
-      { pos: [-14, -52], orders: ['cocoa'] },
-      { pos: [-2, -66], orders: ['present'] },
-      { pos: [14, -84], orders: ['cocoa'] },
-      { pos: [28, -72], orders: ['present'] },
-    ],
-    ice: [[8, -25, 3], [-8, -55, 3]],
-    snowman: [3, -44],
-    sheep: [[3, -24], [-4, -44], [4, -66]],
-  },
+  // 1 — golden morning home farm: one long gentle road, no obstacles, 3 milk houses.
+  makeLevel(0, 101, 360, .38, { par: 49, houses: [[105, 215, 325], ['milk', 'milk', 'milk']] }),
+  // 2 — sunny midday, windmill on a hill
+  makeLevel(1, 202, 400, .5, { par: 63, houses: [[115, 235, 360], ['milk', 'eggs', 'hay']] }),
+  // 3 — misty morning, duck pond
+  makeLevel(2, 303, 440, .55, { par: 63, houses: [[120, 260, 400], ['milk', 'eggs', 'hay']] }),
+  // 4 — orchard morning, wandering sheep appear
+  makeLevel(3, 404, 480, .6, {
+    par: 65,
+    houses: [[120, 260, 400], ['milk', 'eggs', 'hay']],
+    crossings: [[180, 'duck']],
+  }),
+  // 5 — lavender afternoon: first stream + bridge
+  makeLevel(4, 505, 520, .6, {
+    par: 82,
+    houses: [[130, 270, 400, 500], ['milk', 'eggs', 'hay', 'milk']],
+    crossings: [[200, 'stream'], [360, 'duck']],
+  }),
+  // 6 — fresh after rain: sticky mud patches
+  makeLevel(5, 606, 560, .6, {
+    par: 92,
+    houses: [[130, 280, 420, 540], ['milk', 'eggs', 'hay', 'milk']],
+    mudAt: [100, 270, 440],
+    crossings: [[340, 'stream']],
+  }),
+  // 7 — lakeside: two streams + bridges
+  makeLevel(6, 707, 590, .62, {
+    par: 93,
+    houses: [[140, 280, 420, 560], ['milk', 'eggs', 'hay', 'milk']],
+    crossings: [[150, 'stream'], [400, 'stream'], [300, 'duck']],
+  }),
+  // 8 — sunflower noon: duck families crossing the road
+  makeLevel(7, 808, 620, .62, {
+    par: 104,
+    houses: [[150, 300, 450, 590], ['milk', 'eggs', 'hay', 'milk']],
+    crossings: [[100, 'duck'], [320, 'duck'], [520, 'duck']],
+  }),
+  // 9 — golden hour: narrow road between fences
+  makeLevel(8, 909, 650, .52, {
+    par: 108,
+    houses: [[150, 310, 460, 580, 630], ['milk', 'eggs', 'hay', 'milk', 'eggs']],
+    narrow: true,
+    crossings: [[240, 'duck'], [500, 'stream']],
+  }),
+  // 10 — evening: lanterns, glowing windows, everything mixed
+  makeLevel(9, 111, 665, .62, {
+    par: 98,
+    houses: [[160, 320, 480, 620], ['milk', 'eggs', 'hay', 'milk']],
+    evening: true,
+    mudAt: [200, 520],
+    crossings: [[130, 'duck'], [400, 'stream'], [560, 'duck']],
+  }),
+  // 11 — autumn harvest: orange trees, falling leaves, pumpkins & leaf piles
+  makeLevel(10, 121, 685, .62, {
+    par: 108,
+    season: 'autumn',
+    houses: [[160, 330, 500, 670], ['apple', 'pumpkin', 'apple', 'pumpkin']],
+    crossings: [[300, 'stream']],
+  }),
+  // 12 — snowy winter finale: snowfall, pines, icy patches, the snowman, cocoa & presents
+  makeLevel(11, 131, 700, .62, {
+    par: 117,
+    winter: true, finale: true,
+    houses: [[160, 330, 500, 690], ['cocoa', 'present', 'cocoa', 'present', 'cocoa']],
+    iceAt: [240, 600],
+    snowmanAt: 420,
+  }),
 ];
+
+// wandering sheep: scattered along the road from level 4 on
+const sheepLevels = { 3: 8, 4: 6, 5: 6, 6: 5, 7: 5, 8: 5, 9: 5, 10: 4, 11: 4 };
+for (const [i, n] of Object.entries(sheepLevels)) {
+  const road = levels[i].road, arr = [];
+  let len = 0;
+  for (let k = 1; k < road.length; k++) len += Math.hypot(road[k][0] - road[k - 1][0], road[k][1] - road[k - 1][1]);
+  for (let k = 0; k < n; k++) {
+    const p = roadPoint(road, (k + .7) / (n + .4) * len);
+    arr.push([+(p.x - p.nx * (7 + (k % 3) * 3)).toFixed(1), +(p.z - p.nz * (7 + (k % 3) * 3)).toFixed(1)]);
+  }
+  levels[i].sheep = arr;
+}
