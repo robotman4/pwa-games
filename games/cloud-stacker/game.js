@@ -7,12 +7,13 @@ import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 // (Tetris-style, straight down) to build a staircase; the kid climbs it by itself
 // (max 1 row up per column, can't cross gaps). Fewer pieces = more stars.
 
-import { COLS, H, colX, rowY, CANDY, BRICK_COLORS, SHAPES, ROTS, shapeW, SHAPE_COLOR, levels, PASTELS } from './data.js';
+import { COLS, H, colX, rowY, CANDY, BRICK_COLORS, SHAPES, ROTS, shapeW, SHAPE_COLOR, levels, PASTELS, PENTA } from './data.js';
+import { makeFlag, addStars, addSmileMoon } from './decor.js';
 import { startMusic } from '../../shared/music.js';
 
 // ---------------- soft audio helpers (it's a zen game: everything quiet, sine only) ----------------
 let music = null;                                            // one shared music instance; stopped on every level rebuild
-const musicMoodFor = i => (i <= 4 || i === 9) ? 'dreamy' : 'calm';   // dreamy 1-5, calm 6-9, dreamy 10
+const musicMoodFor = i => (i <= 4 || i === 9 || i === 11) ? 'dreamy' : 'calm';   // dreamy 1-5, 10, 12 · calm 6-9, 11
 // one soft sine tone (optionally gliding f0 -> f1). No square/sawtooth — ever.
 function soft(ac, { f0, f1 = 0, t = .08, v = .05, when = 0 }) {
   if (!ac) return;
@@ -126,7 +127,7 @@ function rocksUnder(inst, x1, x2, yTop, depth = 1) {
 function build(api, level, index) {
   const { scene } = api;
   if (music) { music.stop(); music = null; }   // one music instance at a time
-  scene.background = new THREE.Color(level.sunset ? 0xffb06e : 0x8fcfff);
+  scene.background = new THREE.Color(level.night ? 0x171f4a : level.dusk ? 0xffa98c : level.sunset ? 0xffb06e : 0x8fcfff);
 
   // ---- grid state ----
   const top = new Array(COLS).fill(-1);          // highest occupied row per column
@@ -142,7 +143,7 @@ function build(api, level, index) {
 
   // ---- instanced scenery ----
   const inst = {
-    cloud: new Instances(sphGeo, cloudMat, 240),
+    cloud: new Instances(sphGeo, cloudMat, 300),
     rock: new Instances(sphGeo, rockMat, 200),
     grass: new Instances(boxGeo, grassMat, 20),
     leaf: new Instances(sphGeo, leafMat, 150),
@@ -228,6 +229,32 @@ function build(api, level, index) {
   const aCone = new THREE.Mesh(new THREE.ConeGeometry(.28, .5, 12), aM); aCone.rotation.x = Math.PI; arrow.add(aCone);
   const aStem = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .5, 8), aM); aStem.position.y = .45; arrow.add(aStem);
   arrow.position.set(gcx, rowY(goalStand) + 1.6, 0); scene.add(arrow);
+
+  // ---- level 11 & 12 dressing: dusk sun / night sky + smiley moon / cloud pillar + checkpoint ----
+  let nightFx = null, moonFx = null, cpFlag = null, cpDone = false;
+  if (level.dusk) {
+    // golden-pink sunset: the sun sits low on the horizon, big and warm
+    sunBall.position.set(-15, 3.5, -30); sunBall.scale.setScalar(3.4);
+    sunBall.material.color.set(0xffe3a6);
+  }
+  if (level.night) {
+    sunBall.visible = false;
+    nightFx = addStars(scene, 70);
+    moonFx = addSmileMoon(scene, gcx + 2.4, rowY(goalStand) + 2.2, -4);   // the big smiling moon up top
+  }
+  if (level.pillar !== undefined) {
+    // a floating cloud pillar in the middle of the gap: the last bridge pieces really rest on it
+    top[level.pillar] = 4;
+    const px = colX(level.pillar);
+    for (let y = rowY(4) - .5; y > -3.2; y -= .85) cloudPuffs(inst.cloud, px + (Math.random() - .5) * .3, y, 0, .5 + Math.random() * .2);
+  }
+  if (level.checkpoint !== undefined) {
+    // gold checkpoint flag on the mid-staircase + a little cloud island under that tread
+    cloudPuffs(inst.cloud, colX(level.checkpoint), rowY(2) - .3, 0, .55);
+    cpFlag = makeFlag(0xffc93c, 0xff4d5a, .8);
+    cpFlag.visible = false;   // pops up when the first brick lands on the checkpoint column
+    scene.add(cpFlag);
+  }
 
   for (const k of ['cloud', 'rock', 'grass', 'leaf', 'trunk', 'house', 'roof', 'vine', 'flower']) inst[k].done(scene);
 
@@ -465,6 +492,27 @@ function build(api, level, index) {
     if (dirty) inst.vine.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  // ---- rainbow rows (level 12): a tread row that is fully built lights up in its rainbow color ----
+  const RAINBOW = [CANDY.red, CANDY.orange, CANDY.yellow, CANDY.green, CANDY.blue, CANDY.purple, 0xff8fb3];
+  const litRows = new Set();
+  function lightRows(cells) {
+    if (!level.rainbow) return;
+    for (const [, r] of cells) {
+      if (litRows.has(r)) continue;
+      const c1 = K.col0 + r * dir, c2 = K.col0 + (r + 1) * dir;   // the two columns of tread row r
+      if (c1 < 0 || c1 >= COLS || c2 < 0 || c2 >= COLS) continue;
+      if (top[c1] >= r && top[c2] >= r) {
+        litRows.add(r);
+        const col = RAINBOW[r % RAINBOW.length];
+        for (const b of bricks) if (b.r === r && !b.lit) { b.color = col; b.lit = true; }
+        refreshBricks();
+        api.burst(new THREE.Vector3((colX(c1) + colX(c2)) / 2, rowY(r) + .6, .4), [col, 0xffffff], 10);
+        soft(api.audio, { f0: PENTA[r % PENTA.length], t: .3, v: .035 });   // a rising pentatonic note
+        if (music) music.note(.6);
+      }
+    }
+  }
+
   // ---- place a piece ----
   let placing = 0;
   function placeCells(name, rot, anchor) {
@@ -477,6 +525,7 @@ function build(api, level, index) {
     }
     for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
     used++; lastPlaceT = api.time;
+    lightRows(vp.cells);
     // juice: a gentle bell in harmony with the music + a soft low "tock", pastel burst
     if (!music && api.audio) music = startMusic(api.audio, { mood: musicMoodFor(index) });
     music.note(.7);
@@ -567,6 +616,14 @@ function build(api, level, index) {
           api.burst(new THREE.Vector3(K.x, K.row * H + 1.2, .4), [0xffd23f, 0xfff7c0], 10);
           api.sfx('star'); starPop(K.x, K.row * H + 1.5);
           riseNotes();   // a little two-note rise, in harmony with the music
+        }
+        // checkpoint (level 11): a small celebration when the builder reaches the gold flag mid-climb
+        if (!cpDone && level.checkpoint !== undefined && K.col === level.checkpoint && cpFlag) {
+          cpDone = true; kid.cheer(); kid.wave(); api.sfx('star');
+          api.burst(new THREE.Vector3(K.x, K.row * H + 1, .5), [0xffd23f, 0xfff3c4].concat(PASTELS), 16);
+          starPop(K.x, K.row * H + 1.5);
+          winArpeggio(api.audio);
+          K.pause = Math.max(K.pause, .6);   // a moment to enjoy it, then on to the second flag
         }
         if (!K.path.length) planWalk();
       }
@@ -827,7 +884,7 @@ function build(api, level, index) {
   }
 
   // ---- win celebration: second flag planted, two cheers, face zoom ----
-  let winFlag = null, cheer2 = false;
+  let winFlag = null, cheer2 = false, waveT = 0;
   function startWin() {
     won = true; winT = 0; kid.cheer(); api.sfx('star');
     activePlace = null;
@@ -889,6 +946,7 @@ function build(api, level, index) {
         kid.object.rotation.y += (0 - kid.object.rotation.y) * Math.min(1, dt * 4);   // cheer at the camera
         if (winFlag) winFlag.scale.setScalar(Math.min(1, winT * 2.5));   // flag plants itself with a pop
         if (winT > .9 && !cheer2) { cheer2 = true; kid.cheer(); api.sfx('pop'); }
+        if (level.night) { waveT -= dt; if (waveT < 0) { waveT = 1.2; kid.wave(); } }   // the builder waves at the moon
         fireworks(dt, level.castle ? 2 : 1);
         if (winT > 2.8) api.win();
       }
@@ -920,6 +978,16 @@ function build(api, level, index) {
         if (Math.hypot(K.x - secret.position.x, K.row * H - secret.position.y) < 1.1) findSecret();
       }
       if (driftCloud) driftCloud.position.x = Math.sin(t * .35) * 3;
+      if (nightFx) nightFx.update(t);
+      if (moonFx) moonFx.update(t);
+      if (cpFlag) {
+        // the checkpoint flag pops up with the first brick on its column and rides the staircase up
+        if (!cpFlag.visible && top[level.checkpoint] >= 0) cpFlag.visible = true;
+        if (cpFlag.visible) {
+          cpFlag.position.set(colX(level.checkpoint) + .28, rowY(top[level.checkpoint]) + H / 2 - .06, .5);
+          cpFlag.userData.cloth.rotation.y = Math.sin(t * 3) * .3;
+        }
+      }
       if (windmill) windmill.userData.blades.rotation.z -= dt * 2;
       if (butterfly) {
         const u = butterfly.userData; u.t += dt;

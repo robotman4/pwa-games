@@ -53,4 +53,10 @@ export const levels = [
   { goalUp: 7, par: 42, start: [2, 9], kid: 9, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'I2', 'step', 'L', 'I3', 'T', 'I2', 'step', 'I2'], windmill: true },
   { goalUp: 6, par: 36, start: [2, 8], kid: 8, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true, secret: true },
   { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'L', 'I3'], castle: true },
+  // 11. Sunset bridge: golden-pink dusk, a wide gap crossed on a floating cloud pillar;
+  //     a gold checkpoint flag pops up mid-staircase — reach it for a mini celebration, then the goal flag.
+  { goalUp: 6, par: 36, start: [6, 9], kid: 9, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'L', 'T', 'O', 'I2', 'step', 'I3', 'L', 'I2'], dusk: true, checkpoint: 5, pillar: 3 },
+  // 12. Rainbow tower finale: starry night, the highest goal yet; every completed row lights up
+  //     in rainbow colors, and a big smiling moon waits at the top with fireworks.
+  { goalUp: 7, par: 42, start: [6, 9], kid: 9, goal: [0, 0], bag: ['I2', 'I3', 'step', 'I2', 'L', 'T', 'O', 'I2', 'step', 'L', 'T', 'I3', 'O', 'I2', 'step'], night: true, rainbow: true },
 ];
