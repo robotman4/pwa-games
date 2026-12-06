@@ -23,20 +23,21 @@ const BOUND = HALF + PITCH / 2 - 1;                           // soft clamp for 
 const FLY_H = 8, SPEED = 9, RING_R = 2.5, FIRE_TIME = 1.5;
 
 // waves of fire cells [col,row] on the 7x7 grid — spread across the districts
+// (4–7 waves of 2–4 fires so a calm child gets a full 60–120 s tour; pars set from bot time × 1.2)
 const levels = [
-  { par: 19, waves: [[[3, 3], [4, 3]], [[2, 4], [4, 4]], [[1, 3], [5, 3]]], birds: 0 },
-  { par: 28, waves: [[[2, 2], [4, 4]], [[1, 5], [5, 1]], [[3, 0], [0, 3]]], birds: 0 },
-  { par: 44, waves: [[[3, 2], [3, 4]], [[1, 1], [5, 5]], [[0, 6], [6, 0]]], birds: 0, tank: true },
-  { par: 38, waves: [[[2, 0], [4, 6]], [[0, 2], [6, 4]], [[1, 3], [5, 3]]], birds: 2, tank: true },
-  { par: 42, waves: [[[0, 1], [6, 1]], [[2, 5], [4, 5]], [[1, 3], [5, 3]], [[3, 0]]], birds: 4, tank: true },
-  { par: 42, waves: [[[0, 0], [6, 0]], [[2, 2], [4, 2]], [[0, 4], [6, 4]], [[3, 6]]], birds: 4, tank: true, grow: true },
-  { par: 56, waves: [[[3, 0], [0, 3]], [[6, 3], [3, 6]], [[1, 1], [5, 5]], [[1, 5], [5, 1]]], birds: 3, tank: true, crane: true },
-  { par: 52, waves: [[[2, 1], [4, 1]], [[0, 4], [6, 4]], [[2, 5], [4, 5]], [[1, 3], [5, 3]]], birds: 5, tank: true, lakes: 2 },
-  { par: 55, waves: [[[0, 0], [6, 6]], [[6, 0], [0, 6]], [[3, 1], [3, 5]], [[1, 3]]], birds: 3, tank: true, balloons: 3 },
-  { par: 82, waves: [[[3, 3], [1, 1]], [[5, 5], [1, 5]], [[5, 1], [0, 3]], [[3, 0], [6, 3], [3, 6], [6, 6]]], birds: 5, tank: true, balloons: 2, evening: true },
+  { par: 70, waves: [[[3, 4], [4, 4], [3, 3]], [[6, 6], [5, 6], [6, 5]], [[6, 0], [5, 0], [6, 1]], [[0, 0], [0, 1], [1, 0]], [[0, 6], [1, 6], [0, 5]], [[6, 3], [6, 4], [5, 3]], [[3, 1], [3, 2], [2, 1]]], birds: 0 },
+  { par: 93, waves: [[[0, 0], [6, 0], [3, 3]], [[6, 6], [0, 6], [3, 0]], [[6, 3], [0, 3], [1, 1]], [[3, 6], [2, 2], [5, 5]], [[1, 4], [5, 1], [4, 5]], [[1, 2], [5, 4], [2, 5]]], birds: 0 },
+  { par: 91, waves: [[[2, 2], [3, 2], [3, 3]], [[5, 5], [6, 5], [5, 4]], [[0, 4], [0, 5], [1, 5]], [[0, 0], [1, 0], [1, 1]]], birds: 0, tank: true },
+  { par: 100, waves: [[[2, 0], [3, 0], [4, 0]], [[6, 2], [6, 3], [5, 3]], [[4, 6], [3, 6], [2, 6]], [[0, 3], [0, 2], [1, 3]], [[4, 4], [5, 4], [4, 3]]], birds: 2, tank: true },
+  { par: 95, waves: [[[0, 0], [1, 0], [0, 1]], [[6, 0], [5, 0], [6, 1]], [[6, 6], [5, 6], [6, 5]], [[0, 6], [1, 6], [0, 5]], [[3, 3], [2, 3], [3, 4]]], birds: 4, tank: true },
+  { par: 107, waves: [[[0, 2], [0, 3], [1, 2], [1, 3]], [[6, 2], [6, 3], [5, 2], [5, 3]], [[2, 6], [3, 6], [2, 5], [3, 5]], [[2, 0], [3, 0], [4, 0], [4, 1]]], birds: 4, tank: true, grow: true },
+  { par: 100, waves: [[[3, 0], [2, 0], [4, 0]], [[6, 3], [6, 4], [5, 4]], [[3, 6], [4, 6], [2, 6]], [[0, 2], [0, 3], [1, 2]], [[4, 3], [3, 3], [4, 4]]], birds: 3, tank: true, crane: true },
+  { par: 87, waves: [[[1, 1], [2, 1], [1, 2]], [[5, 1], [5, 0], [6, 1]], [[5, 5], [6, 5], [5, 6]], [[1, 5], [0, 5], [1, 6]], [[3, 3], [3, 4], [4, 3]]], birds: 5, tank: true, lakes: 2 },
+  { par: 118, waves: [[[0, 1], [0, 2], [1, 1]], [[6, 1], [6, 0], [5, 1]], [[6, 5], [6, 6], [5, 6]], [[0, 5], [0, 6], [1, 6]], [[2, 3], [3, 3], [3, 2]]], birds: 3, tank: true, balloons: 3 },
+  { par: 139, waves: [[[3, 3], [2, 2], [4, 3]], [[6, 0], [5, 0], [6, 1]], [[0, 6], [0, 5], [1, 6]], [[6, 6], [5, 6], [6, 5]], [[1, 1], [2, 1], [1, 2]], [[0, 3], [0, 4], [1, 4]]], birds: 5, tank: true, balloons: 2, evening: true },
   // finale levels live in finale.js (harbor town + snowy mountain village)
-  { par: 36, theme: 'harbor', birds: 4 },
-  { par: 36, theme: 'snow' },
+  { par: 128, theme: 'harbor', birds: 4, grow: true },
+  { par: 105, theme: 'snow', grow: true },
 ];
 
 const cellPos = (c, r) => [(c - (N - 1) / 2) * PITCH, (r - (N - 1) / 2) * PITCH];
@@ -744,7 +745,7 @@ startGame({
 
     function updateHud() {
       const left = fires.filter(f => !f.out).length;
-      let hud = left ? '🔥'.repeat(left) : '🎉';
+      let hud = left > 6 ? '🔥 ' + left : left ? '🔥'.repeat(left) : '🎉'; // compact count when many fires
       if (level.tank) {
         const d = Math.ceil(tank);
         if (d > 0) hud += ' ' + '💧'.repeat(d);

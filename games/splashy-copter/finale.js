@@ -65,7 +65,7 @@ export function stopFinaleMusic() { if (music) { music.stop(); music = null; } }
 
 const RING_R = 2.5, INNER_R = 1, FIRE_TIME = 1.5;
 const FLY_H = 8, SPEED = 9;
-const TANK_MAX = 5, TANK_USE = TANK_MAX / 4;     // same tank rules as the town levels
+const TANK_MAX = 3, TANK_USE = TANK_MAX / 4;     // small tank: the buoy run is the real cost, like the town's far lakes
 const RAINBOW = [0xff3355, 0xff9500, 0xffee00, 0x66dd44, 0x2299ff, 0x9955ff];
 const mulberry32 = s => () => {
   s |= 0; s = s + 0x6D2B79F5 | 0;
@@ -119,7 +119,7 @@ export function buildFinale(api, level, levelIndex) {
 
   // ================= world =================
   let updateWorld = () => {};
-  const BUOY = { x: 0, z: -21 };                                   // harbor refill marker (anywhere on water refills)
+  const BUOY = { x: -16.5, z: -26 };                                 // harbor refill marker (anywhere on water refills)
   let boats = [];
   let houses = [];                                  // harbor town houses (fires sit on some)
   let PIER_X = 0, DECK_Y = 0;                      // harbor pier (fires sit on the deck)
@@ -328,8 +328,8 @@ export function buildFinale(api, level, levelIndex) {
     let hi = 0;
     for (const x of [-16, -12, -8, -4, 0, 4, 8, 12, 16]) houses.push({ x, z: -4.9, fire: false, i: hi++ });
     for (const x of [-14, -10, -6, -2, 2, 6, 10, 14]) houses.push({ x, z: 3.2, fire: false, i: hi++ });
-    // seven houses burn: they get flat roofs so the fire sits on top, never inside a pitch
-    const fireHouses = new Set([2, 4, 6, 9, 12, 13, 15]);
+    // twelve houses burn: they get flat roofs so the fire sits on top, never inside a pitch
+    const fireHouses = new Set([1, 2, 3, 4, 6, 8, 9, 10, 11, 13, 15, 16]);
     for (const h of houses) {
       h.fire = fireHouses.has(h.i);
       h.w = h.fire ? rand(3.4, 3.8) : rand(2.6, 3.0); h.d = rand(3.0, 3.4);
@@ -467,7 +467,7 @@ export function buildFinale(api, level, levelIndex) {
     scene.add(crateIM, barrelIM);
 
     // ---- cute toy boats bobbing in the harbor (hull + white trim + cabin + portholes + mast + flag) ----
-    const BOAT_POS = [[-4, -19.5], [-11, -24.5], [12.5, -18], [2, -26]];
+    const BOAT_POS = [[-4, -19.5], [-11, -24.5], [12.5, -18], [2, -26], [-16.5, -21], [16.5, -19.5], [-6, -26], [8, -23]];
     const BOAT_COLS = [0xe8433f, 0xf7f4ee, 0x3f6fd8, 0xe8433f];
     const NBT = BOAT_POS.length;
     const hullIM = new THREE.InstancedMesh(new RoundedBoxGeometry(3.2, .95, 1.7, 2, .32), S(0xffffff), NBT);
@@ -573,23 +573,37 @@ export function buildFinale(api, level, levelIndex) {
   // waves: a fresh group lights up when the previous one is out, so each finale is a
   // full 1–2 minute tour. Harbor = boat decks / pier / flat rooftops; snow = campfires.
   const snowWaves = [
-    [[3, 6], [-12, 10.5], [10.5, 5.5]],                       // close to the start
-    [[-5, -1.5], [-1, -4], [-9.5, -6.5]],                     // across the west village
-    [[2.5, -8], [8.5, -4.5], [17, 6.5]],                      // the far side of the valley
-    [[-18, -3], [16, -4], [6, 13]],                           // the wide-open corners
+    // 7 widely spread waves of 4 campfires — each wave spans the whole valley,
+    // so every flight between them is a real trip
+    [[2, 9], [-16, 13], [16, 13], [12, 4]],
+    [[-18, 2], [17, -2], [-8, -13], [8, 10]],
+    [[-16, -3], [15, -12], [-4, -7], [-2, 15]],
+    [[18, 5], [-11, -2], [6, -14], [-6, 12]],
+    [[-18, -9], [18, -8], [0, -15], [4, 15]],
+    [[-16, 0], [16, -5], [-4, -15], [10, 12]],
+    [[-14, -14], [14, -14], [0, 15], [-9, 5]],
   ];
   const harborWaves = snow ? [] : [
-    [{ x: PIER_X, z: -17, y: DECK_Y + .1 },                   // on the pier, right by the start
-      ...[0, 1].map(i => ({                                    // on the FORE decks of the two close boats
-        x: boats[i].x + Math.cos(boats[i].ry) * 1.0, z: boats[i].z - Math.sin(boats[i].ry) * 1.0,
-        y: 1.05, boat: i,
-      }))],
-    [{ x: PIER_X, z: -23.5, y: DECK_Y + .1 },                 // pier head + two houses
-      ...houses.filter(h => h.fire && [2, 9].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
-    [...houses.filter(h => h.fire && [6, 12].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),
-      { x: boats[2].x + Math.cos(boats[2].ry) * 1.0, z: boats[2].z - Math.sin(boats[2].ry) * 1.0, y: 1.05, boat: 2 }],
-    [...houses.filter(h => h.fire && [4, 13, 15].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),
-      { x: boats[3].x + Math.cos(boats[3].ry) * 1.0, z: boats[3].z - Math.sin(boats[3].ry) * 1.0, y: 1.05, boat: 3 }],
+    // 7 waves across pier + 8 boats + 12 rooftops, spread so every leg takes time
+    [{ x: PIER_X, z: -13.5, y: DECK_Y + .1 },                 // pier gate, right by the start
+      { x: boats[0].x + Math.cos(boats[0].ry), z: boats[0].z - Math.sin(boats[0].ry), y: 1.05, boat: 0 },
+      ...houses.filter(h => h.fire && [4, 3].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
+    [{ x: boats[2].x + Math.cos(boats[2].ry), z: boats[2].z - Math.sin(boats[2].ry), y: 1.05, boat: 2 },
+      { x: boats[7].x + Math.cos(boats[7].ry), z: boats[7].z - Math.sin(boats[7].ry), y: 1.05, boat: 7 },
+      ...houses.filter(h => h.fire && [6, 8].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
+    [{ x: boats[1].x + Math.cos(boats[1].ry), z: boats[1].z - Math.sin(boats[1].ry), y: 1.05, boat: 1 },
+      { x: boats[4].x + Math.cos(boats[4].ry), z: boats[4].z - Math.sin(boats[4].ry), y: 1.05, boat: 4 },
+      ...houses.filter(h => h.fire && [1, 2].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
+    [{ x: boats[3].x + Math.cos(boats[3].ry), z: boats[3].z - Math.sin(boats[3].ry), y: 1.05, boat: 3 },
+      { x: boats[6].x + Math.cos(boats[6].ry), z: boats[6].z - Math.sin(boats[6].ry), y: 1.05, boat: 6 },
+      ...houses.filter(h => h.fire && [9, 11].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
+    [{ x: boats[5].x + Math.cos(boats[5].ry), z: boats[5].z - Math.sin(boats[5].ry), y: 1.05, boat: 5 },
+      { x: PIER_X, z: -18, y: DECK_Y + .1 },
+      ...houses.filter(h => h.fire && [13, 10].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 }))],
+    [...houses.filter(h => h.fire && [15, 16].includes(h.i)).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),
+      { x: PIER_X, z: -23, y: DECK_Y + .1 }, { x: PIER_X, z: -25, y: DECK_Y + .1 }],
+    [{ x: PIER_X, z: -15.5, y: DECK_Y + .1 }, { x: PIER_X, z: -20.5, y: DECK_Y + .1 },
+      { x: PIER_X, z: -26, y: DECK_Y + .1 }],
   ];
   const fireWaves = (snow ? snowWaves : harborWaves).map(w =>
     w.map(sp => snow ? { x: sp[0], z: sp[1], y: .3 } : sp));
@@ -625,7 +639,7 @@ export function buildFinale(api, level, levelIndex) {
     for (let k = 0; k < 2; k++)
       slots.push({ mesh: flameInner, idx: i * 2 + k, x: rand(-.35, .35), z: rand(-.35, .35), base: 1, seed: rand(0, 10) });
     return {
-      ...sp, slots, health: 1, out: false, t: rand(0, 10), dormant: sp.wave > 0,
+      ...sp, slots, health: 1, out: false, t: rand(0, 10), age: 0, grow: 1, dormant: sp.wave > 0,
       puffIdx: [i * SMOKE_PER, i * SMOKE_PER + 1, i * SMOKE_PER + 2, i * SMOKE_PER + 3],
       fade: 0, dmgIn: 0, dmgOut: 0, sparkT: 0,
     };
@@ -803,7 +817,7 @@ export function buildFinale(api, level, levelIndex) {
 
   function updateHud() {
     const left = fires.filter(f => !f.out).length;
-    let hud = left ? '🔥'.repeat(left) : '🎉';
+    let hud = left > 6 ? '🔥 ' + left : left ? '🔥'.repeat(left) : '🎉'; // compact count when many fires
     if (!snow) {
       const d = Math.ceil(tank);
       if (d > 0) hud += ' ' + '💧'.repeat(d);
@@ -866,11 +880,13 @@ export function buildFinale(api, level, levelIndex) {
       const pulse = 1 + Math.sin(api.time * 5) * .03;
       ring.scale.set(pulse, pulse, 1);
 
-      // --- water tank: spray usage + refill anywhere over the sea (harbor) ---
+      // --- water tank: spray usage + refill at the BUOY only (the harbor's "lake",
+      // parked far out at the corner so every refill run is a real trip) ---
       let overWater = false;
       if (!snow) {
         overWater = copter.position.z < SEA_Z;
-        if (tank < TANK_MAX && overWater) {
+        const nearBuoy = Math.hypot(copter.position.x - BUOY.x, copter.position.z - BUOY.z) < 5;
+        if (tank < TANK_MAX && nearBuoy && overWater) {
           tank = Math.min(TANK_MAX, tank + dt * TANK_MAX);   // full refill in ~1 s
           glugT += dt;
           if (glugT > .2) { glugT = 0; api.sfx('pick'); }
@@ -958,8 +974,11 @@ export function buildFinale(api, level, levelIndex) {
           continue;
         }
         // flicker + growth via instance matrices (teardrops stretch and sway)
+        f.age += dt;
+        // campfires/boat fires grow a little bigger after 20 s (same rule as the town's level 6)
+        f.grow = level.grow ? 1 + Math.min(.6, Math.max(0, f.age - 20) * .025) : 1;
         for (const s of f.slots) {
-          const sc = Math.max(.06, f.health) * s.base * (1 + Math.sin(f.t * 12 + s.seed) * .14);
+          const sc = Math.max(.06, f.health) * s.base * f.grow * (1 + Math.sin(f.t * 12 + s.seed) * .14);
           const sy = sc * (1 + Math.sin(f.t * 17 + s.seed * 2) * .2);
           dummy.position.set(f.x + s.x, f.y, f.z + s.z);
           dummy.rotation.set(0, 0, Math.sin(f.t * 9 + s.seed) * .12);
@@ -981,7 +1000,7 @@ export function buildFinale(api, level, levelIndex) {
         const fd2 = fdx * fdx + fdz * fdz;
         if (spraying && fd2 < RING_R * RING_R) {
           const inner = fd2 < INNER_R * INNER_R;
-          const dmg = dt * (inner ? 2 : 1) / FIRE_TIME;
+          const dmg = dt * (inner ? 2 : 1) / (FIRE_TIME * f.grow);
           f.health -= dmg;
           if (inner) {
             f.dmgIn += dmg;
