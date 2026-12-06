@@ -11,7 +11,7 @@ export function buildParty(scene, std, mesh, solid, rand) {
   // ---------- two strings of paper pennants: back wall + right wall ----------
   const runs = [
     t => new T.Vector3(-12 + 24 * t, 4.8 - Math.sin(Math.PI * t) * 1.15, -HALF + .55),
-    t => new T.Vector3(HALF - .55, 4.8 - Math.sin(Math.PI * t) * 1.15, -12 + 24 * t),
+    t => new T.Vector3(HALF - .55, 4.8 - Math.sin(Math.PI * t) * 1.15, -12 + 8.5 * t), // stops before the doorway
   ];
   const pennantPts = [];
   for (const run of runs) {

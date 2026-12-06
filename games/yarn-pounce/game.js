@@ -1,8 +1,9 @@
 import { startGame, THREE } from '../../shared/engine.js';
 import { makeKitten } from '../../shared/toys.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
-import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
+import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, HOUSE, DOORS, inHouse, roomOf, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
 import { buildRoom, THEMES, ROOM_BG } from './rooms.js';
+import { buildWing, WING_THEMES } from './wing.js';
 import { buildDecor } from './decor.js';
 import { buildNight } from './night.js';
 import { buildParty, makePartyHat } from './party.js';
@@ -52,7 +53,7 @@ startGame({
     scene.add(new T.HemisphereLight(night ? 0xffd9b0 : 0xfff6ea, night ? 0x40342c : 0xd8bc98, night ? 1 : 1.35));
     const sun = new T.DirectionalLight(night ? 0xffc080 : 0xffe7c4, night ? .8 : 1.8);
     sun.position.set(-4, 10, 14); sun.castShadow = true; // from the room side, so wall faces get lit
-    Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18 });
+    Object.assign(sun.shadow.camera, { left: -24, right: 42, top: 24, bottom: -24 }); // wide enough to cover the whole home
     sun.shadow.mapSize.set(1024, 1024);
     scene.add(sun);
 
@@ -65,7 +66,9 @@ startGame({
     // ---------- the room: a different cozy place per pair of levels (task 012) ----------
     const boxes = []; // collision footprints
     const solid = (x, z, w, d) => boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
-    const room = buildRoom(scene, { scene, std, mesh, solid, rand, night }, theme);
+    const rctx = { scene, std, mesh, solid, rand, night };
+    const room = buildRoom(scene, rctx, theme);
+    buildWing(scene, rctx, WING_THEMES[index] || 'kitchen'); // task 013: hallway + second room through the doorway
     const underSofa = room.hide; // hiding spot for the peek-a-boo balls: under sofa / table / bed / chair
     const { legPts, plush, plushEyes, tree, pomPivot, pompom, pomWorld } = room;
     let pomSwing = 0; // dangling pompom swing state (batted by the kitten)
@@ -132,6 +135,13 @@ startGame({
     let head = null;
     cat.object.traverse(o => { if (o.isGroup && Math.abs(o.position.y - .66) < .001 && Math.abs(o.position.z - .36) < .001) head = o; });
     const pos = new T.Vector3(0, 0, 5);
+    // gentle controls: velocity eases toward the joystick target, turning is rate-limited (task 013)
+    const SPEED = 5.5, TURN = 1.8;
+    const vel = { x: 0, z: 0 };
+    const clampWorld = (r) => {
+      pos.x = Math.min(Math.max(pos.x, -HALF + r), HOUSE.wing.x1 - r);
+      pos.z = Math.min(Math.max(pos.z, -HALF + r), HALF - r);
+    };
     let yaw = Math.PI, moveAmt = 0, pounce = null, cooldown = 0, faceT = 0, idleT = 0, slowT = 0, sampleT = 0, purrWanted = false;
     let napT = 0, napping = 0, wakeT = 0; // sunbeam nap state
     const fwd = new T.Vector3();
@@ -184,12 +194,23 @@ startGame({
     // ---------- yarn balls ----------
     const balls = [];
     let hidersLeft = level.hiders || 0;
+    let outsideLeft = level.outside || 0; // balls napping in the hallway / the second room (task 013)
     const CLOSE = [[-2.6, 3.6], [2.9, 6.6], [-1, 8]]; // level 1: balls nap close to the kitten
+    const spotOutside = () => { // a cozy spot in the hallway or the wing room
+      for (let t = 0; t < 50; t++) {
+        const r = rand() < .35 ? HOUSE.hall : HOUSE.wing;
+        const x = r.x0 + 2 + rand() * (r.x1 - r.x0 - 4), z = r.z0 + 2 + rand() * (r.z1 - r.z0 - 4);
+        if (Math.hypot(x - BASKETP.x, z - BASKETP.z) > 3 && !boxes.some(b => hitsBox(x, z, 1.4, b))) return [x, z];
+      }
+      return [29.5, 3.5];
+    };
     for (let i = 0; i < level.balls; i++) {
       const color = SOFT[i % SOFT.length];
       let x, z, tries = 0, hidden = false;
-      if (level.close) {
-        [x, z] = CLOSE[i % CLOSE.length];
+      if (level.close && i < 3) {
+        [x, z] = CLOSE[i];
+      } else if (outsideLeft > 0 && i % 2 === (level.close ? 1 : 0)) {
+        [x, z] = spotOutside(); outsideLeft--;
       } else if (hidersLeft > 0 && i % 2 === 1) {
         hidden = true; hidersLeft--;
         x = underSofa.x0 + .8 + rand() * (underSofa.x1 - underSofa.x0 - 1.6); z = underSofa.z;
@@ -362,6 +383,7 @@ startGame({
         let d0 = 1e9;
         for (const b of balls) if (!b.caught && !b.delivered) d0 = Math.min(d0, Math.hypot(b.x - pos.x, b.z - pos.z));
         pounce = { phase: 'crouch', t: 0, fx: pos.x, fz: pos.z, d0 };
+        vel.x = 0; vel.z = 0;
         cat.wiggle(); cat.setStretch(-1);
       }
       if (pounce) {
@@ -371,8 +393,16 @@ startGame({
           if (pounce.t >= .25) {
             pounce.phase = 'air'; pounce.t = 0;
             const f = getFwd();
-            pounce.tx = Math.min(Math.max(pounce.fx + f.x * POUNCE_LEN, -HALF + KIT_R), HALF - KIT_R);
+            pounce.tx = Math.min(Math.max(pounce.fx + f.x * POUNCE_LEN, -HALF + KIT_R), HOUSE.wing.x1 - KIT_R);
             pounce.tz = Math.min(Math.max(pounce.fz + f.z * POUNCE_LEN, -HALF + KIT_R), HALF - KIT_R);
+            // never pounce out of the home: if the landing spot is outside (e.g. over a wing wall),
+            // shorten the jump along the same arc until it lands inside
+            const lx = pounce.tx, lz = pounce.tz;
+            for (let s = 1; s >= 0 && !inHouse(pounce.tx, pounce.tz); s -= .1) {
+              pounce.tx = pounce.fx + (lx - pounce.fx) * s;
+              pounce.tz = pounce.fz + (lz - pounce.fz) * s;
+            }
+            if (!inHouse(pounce.tx, pounce.tz)) { pounce.tx = pounce.fx; pounce.tz = pounce.fz; }
             cooldown = .55; api.sfx('whoosh'); cat.setStretch(1);
           }
         } else {
@@ -405,16 +435,23 @@ startGame({
         }
         moving = true;
       } else {
+        // gentle movement: ease velocity toward the joystick target (dt*3 lerp), never snap
+        const ease = Math.min(dt * 3, 1);
+        const tvx = moving && !won ? input.x * SPEED : 0;
+        const tvz = moving && !won ? -input.y * SPEED : 0;
+        vel.x += (tvx - vel.x) * ease;
+        vel.z += (tvz - vel.z) * ease;
+        if (Math.abs(vel.x) < .03) vel.x = 0;
+        if (Math.abs(vel.z) < .03) vel.z = 0;
+        pos.x += vel.x * dt;
+        pos.z += vel.z * dt;
+        resolveCircle(pos, KIT_R, boxes);
+        clampWorld(KIT_R);
         if (moving && !won) {
-          pos.x = Math.min(Math.max(pos.x + input.x * 6 * dt, -HALF + KIT_R), HALF - KIT_R);
-          pos.z = Math.min(Math.max(pos.z - input.y * 6 * dt, -HALF + KIT_R), HALF - KIT_R);
-          resolveCircle(pos, KIT_R, boxes);
-          pos.x = Math.min(Math.max(pos.x, -HALF + KIT_R), HALF - KIT_R);
-          pos.z = Math.min(Math.max(pos.z, -HALF + KIT_R), HALF - KIT_R);
           const tYaw = Math.atan2(input.x, -input.y);
           let dy = tYaw - yaw;
           while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-          yaw += dy * Math.min(dt * 10, 1);
+          yaw += Math.max(-TURN, Math.min(TURN, dy * 5)) * dt; // smooth turning, capped at 1.8 rad/s
         }
       }
       moveAmt += ((moving ? 1 : 0) - moveAmt) * Math.min(dt * 8, 1);
@@ -428,7 +465,7 @@ startGame({
       if (faceCam) {
         let dy = -yaw;
         while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-        yaw += dy * Math.min(dt * 4, 1);
+        yaw += Math.max(-TURN, Math.min(TURN, dy * 4)) * dt; // also a gentle, rate-limited turn
       }
       cat.object.position.set(pos.x, pos.y, pos.z);
       cat.object.rotation.y = yaw;
@@ -581,11 +618,15 @@ startGame({
           b.mesh.position.y = BALL_R;
           api.sfx('boing');
         }
-        // flee from the kitten, some zig-zag
+        // flee from the kitten, some zig-zag (tangled balls — see the bot watchdog — stay put)
         const dx = b.x - pos.x, dz = b.z - pos.z, d = Math.hypot(dx, dz) || 1;
-        if (d < 4.5 && !won) {
+        if (d < 4.5 && !won && !b.trapped) {
           const z = level.zig ? Math.sin(api.time * 3 + b.spin) * 1.2 : 0;
-          const tx = dx / d * spd - dz / d * z, tz = dz / d * spd + dx / d * z;
+          let tx = dx / d * spd - dz / d * z, tz = dz / d * spd + dx / d * z;
+          // zig-zag keeps its shape but never exceeds the flee speed (otherwise a zig ball could
+          // outrun the kitten forever and the chase would never end)
+          const tm = Math.hypot(tx, tz) || 1;
+          tx = tx / tm * spd; tz = tz / tm * spd;
           b.vx += (tx - b.vx) * Math.min(dt * 5, 1);
           b.vz += (tz - b.vz) * Math.min(dt * 5, 1);
         } else { b.vx *= 1 - Math.min(dt * 4, 1); b.vz *= 1 - Math.min(dt * 4, 1); }
@@ -595,8 +636,8 @@ startGame({
           if (b.y <= BALL_R) { b.y = BALL_R; b.pop = 0; b.vy = 0; api.burst(new T.Vector3(b.x, .3, b.z), 0xffd23f, 8); }
         }
         const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt;
-        if (hitsBox(nx, b.z, BALL_R, boxes) || Math.abs(nx) > HALF - BALL_R - .5) b.vx *= -1; else b.x = nx;
-        if (hitsBox(b.x, nz, BALL_R, boxes) || Math.abs(nz) > HALF - BALL_R - .5) b.vz *= -1; else b.z = nz;
+        if (hitsBox(nx, b.z, BALL_R, boxes) || !inHouse(nx, b.z)) b.vx *= -1; else b.x = nx;
+        if (hitsBox(b.x, nz, BALL_R, boxes) || !inHouse(b.x, nz)) b.vz *= -1; else b.z = nz;
         // never let a ball end up inside furniture (e.g. the tree/wall slot): push it out the nearest side
         for (const bx of boxes) {
           if (!hitsBox(b.x, b.z, BALL_R, bx)) continue;
@@ -714,7 +755,7 @@ startGame({
           const tYaw = Math.atan2(butterfly.position.x - pos.x, butterfly.position.z - pos.z);
           let dy = tYaw - yaw;
           while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-          yaw += dy * Math.min(dt * 2, 1);
+          yaw += Math.max(-TURN, Math.min(TURN, dy * 2)) * dt; // gentle, rate-limited turn toward it
         }
       }
       // basket goal hint: glowing ring + bouncing paw sign when carrying yarn
@@ -768,6 +809,8 @@ startGame({
     }
 
     let botTarget = null, wp = null, wpUntil = 0, chkX = 0, chkZ = 0, chkT = 0;
+    // progress watchdog: a ball the bot can't seem to reach gets skipped for a while (never deadlock)
+    let lastTarget = null, progD = 1e9, progT = 0, skipBall = null, skipUntil = 0;
     window.__yarn = { balls, get pos() { return pos; }, get carrying() { return balls.filter(b => b.caught && !b.delivered).length; }, get delivered() { return delivered; }, get perfects() { return perfects; }, get catches() { return catches; }, get dbg() { const cb = balls.find(b => b.caught && !b.delivered); return { botTarget: botTarget ? [botTarget.x | 0, botTarget.z | 0] : null, wp, cb: cb ? [+cb.x.toFixed(1), +cb.z.toFixed(1)] : null, dbasket: cb ? +Math.hypot(pos.x - BASKETP.x, pos.z - BASKETP.z).toFixed(1) : null }; } };
     return {
       update(dt, input) {
@@ -801,7 +844,7 @@ startGame({
             for (let i = 0; i < 12; i++) {
               const a = (chkT * 2.3999 + i * 1.7) % (Math.PI * 2); // deterministic golden-angle sweep
               const px = pos.x + Math.sin(a) * 3, pz = pos.z - Math.cos(a) * 3;
-              if (Math.abs(px) < HALF - 1.5 && Math.abs(pz) < HALF - 1.5 && !boxes.some(bb => hitsBox(px, pz, 1, bb))) {
+              if (inHouse(px, pz) && !boxes.some(bb => hitsBox(px, pz, 1, bb))) {
                 wp = { x: px, z: pz }; break;
               }
             }
@@ -821,11 +864,23 @@ startGame({
         let best = null, bs = 1e9;
         for (const b of balls) {
           if (b.caught || b.delivered) continue;
+          if (skipBall === b && api.time < skipUntil) continue;
           const d = Math.hypot(b.x - pos.x, b.z - pos.z);
           const s = d - (b === botTarget ? 4 : 0);
           if (s < bs) { bs = s; best = b; }
         }
-        if (!best) return { x: 0, y: 0, action: false };
+        if (!best) { skipBall = null; return { x: 0, y: 0, action: false }; }
+        // watchdog: no real progress toward the target for 6 s → skip it for 8 s and try another
+        if (best !== lastTarget) { lastTarget = best; progD = 1e9; progT = api.time; }
+        const curD = Math.hypot(best.x - pos.x, best.z - pos.z);
+        if (curD < progD - .3) { progD = curD; progT = api.time; }
+        else if (api.time - progT > 6) {
+          skipBall = best; skipUntil = api.time + 8; progD = 1e9; progT = api.time;
+          // escalation: a ball that keeps blocking progress gets "tangled" after 3 skips —
+          // it stops fleeing and stays put, so the level can always be finished
+          best.skips = (best.skips || 0) + 1;
+          if (best.skips >= 3) best.trapped = true;
+        }
         botTarget = best;
         // hidden balls nap under the sofa: approach the sofa front to make them peek out
         if (best.hidden) return steer(best.x - pos.x, underSofa.frontZ - pos.z, best.x, underSofa.frontZ, best);
@@ -834,8 +889,9 @@ startGame({
         if (bd < 2.6) {
           const f = getFwd();
           const aligned = f.x * (best.x - pos.x) / bd + f.z * (best.z - pos.z) / bd > .65;
-          // the giant rainbow ball has no contact catch — pounce it from ANY distance to bop it
-          const action = !pounce && cooldown <= 0 && aligned && (best.giant || bd > 2.35);
+          // the giant rainbow ball has no contact catch — pounce it from ANY distance to bop it;
+          // close + aligned also pounces (a pounce reaches 3.2 ahead, catching balls in tight pockets)
+          const action = !pounce && cooldown <= 0 && aligned && (best.giant || bd > 1.3);
           return { x: (best.x - pos.x) / bd, y: -(best.z - pos.z) / bd, action };
         }
         return steer(best.x - pos.x, best.z - pos.z, best.x, best.z, best);
@@ -847,7 +903,7 @@ startGame({
       const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.ceil(L / .6));
       for (let i = 1; i <= n; i++) {
         const px = x0 + (x1 - x0) * i / n, pz = z0 + (z1 - z0) * i / n;
-        if (Math.abs(px) > HALF - 1 || Math.abs(pz) > HALF - 1) return false;
+        if (!inHouse(px, pz)) return false;
         for (const b of boxes) if (hitsBox(px, pz, .72, b)) return false;
       }
       return true;
@@ -862,11 +918,11 @@ startGame({
         for (const b of boxes) if (hitsBox(px, pz, .72, b)) { blocker = b; break; }
       }
       if (!blocker) return null;
-      const corners = (off, bound, leg) => {
+      const corners = (off, leg) => {
         let best2 = null, bs2 = 1e9;
         for (const [cx, cz] of [[blocker.x0 - off, blocker.z0 - off], [blocker.x1 + off, blocker.z0 - off],
           [blocker.x0 - off, blocker.z1 + off], [blocker.x1 + off, blocker.z1 + off]]) {
-          if (Math.abs(cx) > bound || Math.abs(cz) > bound) continue;
+          if (!inHouse(cx, cz)) continue;
           const legA = Math.hypot(cx - pos.x, cz - pos.z);
           if (legA < leg) continue;
           if (!pathClear(pos.x, pos.z, cx, cz)) continue;
@@ -877,9 +933,17 @@ startGame({
         return best2;
       };
       // first pass: roomy corners; second pass: hug the blocker (tight pockets between furniture and walls)
-      return corners(1.2, HALF - 1, minLeg) || corners(1.0, HALF - .8, Math.min(minLeg, .8));
+      return corners(1.2, minLeg) || corners(1.0, Math.min(minLeg, .8));
     }
     function steer(dx, dz, tx, tz, target = null) {
+      const realD = Math.hypot(tx - pos.x, tz - pos.z) || 1;
+      // multi-room home (task 013): when the goal is in another room, head for the connecting doorway first
+      const rf = roomOf(pos.x), rt = roomOf(tx);
+      if (rf !== rt) {
+        const door = DOORS[rf < rt ? rf : rf - 1];
+        tx = door.x + Math.sign(rt - rf) * 1.6; tz = door.z;
+      }
+      dx = tx - pos.x; dz = tz - pos.z;
       const d = Math.hypot(dx, dz) || 1;
       dx /= d; dz /= d;
       const clear = pathClear(pos.x, pos.z, tx, tz);
@@ -898,7 +962,7 @@ startGame({
       const f = getFwd();
       const facing = f.x * mx + f.z * mz;
       // pounce from ~3 units away (perfect range) when lined up; else keep chasing for the contact catch
-      const action = target && d > 2.35 && d < 3.7 && facing > .7 && !pounce && cooldown <= 0;
+      const action = target && realD > 2.35 && realD < 3.7 && facing > .7 && !pounce && cooldown <= 0;
       return { x: mx, y: -mz, action };
     }
   },

@@ -74,6 +74,16 @@ const toggleFullscreen = () => {
 };
 
 // ---------- main ----------
+const SEG = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter() : null;
+function compactHud(text) {
+  if (!SEG || text.includes('<')) return text;            // leave real HTML alone
+  const g = [...SEG.segment(text)].map(x => x.segment), out = [];
+  for (let i = 0; i < g.length;) {
+    let j = i; while (j < g.length && g[j] === g[i]) j++;
+    out.push(j - i > 4 && g[i].trim() ? g[i] + '×' + (j - i) : g.slice(i, j).join('')); i = j;
+  }
+  return out.join('');
+}
 export function startGame(cfg) {
   const { id, title, icon = '⭐', action = null, joystick = true, levels, build } = cfg;
   const tapHandlers = [];
@@ -167,7 +177,8 @@ export function startGame(cfg) {
     // Games with their own rating (e.g. sparkles collected) set 1–3 here; replaces the time/hits rule.
     setStars(n) { starsOverride = Math.max(1, Math.min(3, Math.round(n))); },
     // Icons/emoji shown in the top bar, e.g. api.setHud('🔥🔥🔥'). Cheap to call every frame.
-    setHud(html) { if (hudExtra._h !== html) hudExtra.innerHTML = hudExtra._h = html; },
+    // Runs of more than 4 identical icons are shown compactly ("🧶×12") so the bar never overflows on an iPad.
+    setHud(html) { if (hudExtra._h !== html) { hudExtra._h = html; hudExtra.innerHTML = compactHud(html); } },
     // Smooth third-person camera. Call every frame from update().
     follow(target, offset = new THREE.Vector3(0, 8, 10), lerp = .08) {
       camera.position.lerp(target.position.clone().add(offset), lerp);

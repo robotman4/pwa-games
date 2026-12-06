@@ -20,6 +20,24 @@ iteration: 1
 - Test PASS; draw calls 174–242 (< 250).
 ## Log
 
+## Task 014 log — pacing finish
+- Level 1: 7 balls + basket moved to x 19.5 (deep in the hallway) — bot time ~45–60 s (was < 40).
+- Sunroom: wicker table moved from z −7.2 to −6.0 — no more narrow pocket between table & wicker chairs where a fleeing ball deadlocked the bot (levels 7–8).
+- Bot/physics robustness: pounce landing is pulled back inside the home (was: pouncing over a wing wall stranded the kitten outside forever); zig-zag flee speed normalized to ≤ ballSpeed (was ~1.56×, faster than the kitten → uncatchable); watchdog escalation — a ball that blocks progress 3× gets "tangled" (stops fleeing) so a level can always be finished.
+
+## Task 013 log — 1–2 minute levels, gentle controls
+- The home grows: every level now has a **hallway + second themed room** behind an open doorway in the main room's right
+  wall (new `wing.js`, `WING_THEMES` per level). Wing walls are ONE instanced mesh with collision footprints; striped
+  runner rug leads through the hallway; corner plants, poufs and a themed prop (fruit table / bookshelf+portrait /
+  toy box / wicker chair) fill the space. Party garlands shortened so they stop before the doorway.
+- Balls spread across the whole home: `outside` per level (1–6) places yarn in the hallway/wing room; level 1 has 2 so the
+  kitten still explores, basket on levels 4→9 varies (9 waits in the second room). Ball counts 5→12, walls now collide so
+  loose balls stay inside the house (`inHouse`).
+- Gentle controls: joystick eases velocity toward the target (dt*3 lerp, no snapping), turning is rate-limited to 1.8 rad/s
+  everywhere (steer, camera turn, butterfly). Bot routes through doorways (`roomOf`/`DOORS` waypointing) + corner-hop.
+- Pars retuned to measured autoplay (~1.1×, with margin for run variance): 40 → 140 s; bot wins every level within 2.5×par.
+- Test PASS; draw calls 181–237 (< 250), tris 69k–82k. Filmed levels 1 and 6 — world feels full, doorways read clearly.
+
 ## Publish gate (Claude, 2026-12-06)
 - Skill: PERFECT pounce from 2.5–3.5 units (timing the long jump) — slow-mo, gold ring, ball bounces on the kitten's head.
 - Reward: yarn trails tangle around the room, balls pile up in the basket, happy mrrp; stars from perfect ratio.

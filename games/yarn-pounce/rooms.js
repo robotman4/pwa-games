@@ -1,6 +1,6 @@
 import { THREE as T } from '../../shared/engine.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
-import { HALF, ROOM } from './levels.js';
+import { HALF, ROOM, DOOR_W } from './levels.js';
 import { plushAt, catTree, makeChair, sofa, roundTable, bookshelf, hangingPlants, pouf, roundRug } from './furniture.js';
 
 // Task 012: every level a different cozy place in the house.
@@ -67,7 +67,22 @@ export function buildRoom(scene, ctx, theme) {
   }
   seg(cur, HALF + 1, 0, 5);
   mesh(new T.BoxGeometry(.6, 5, ROOM + 2), wallMat, -HALF - .3, 2.5, 0);
-  mesh(new T.BoxGeometry(.6, 5, ROOM + 2), wallMat, HALF + .3, 2.5, 0);
+  // right wall: open doorway to the hallway (task 013) — two segments + a lintel above the opening
+  const segL = (ROOM + 2 - DOOR_W) / 2; // 12
+  mesh(new T.BoxGeometry(.6, 5, segL), wallMat, HALF + .3, 2.5, -(DOOR_W / 2 + segL / 2));
+  mesh(new T.BoxGeometry(.6, 5, segL), wallMat, HALF + .3, 2.5, DOOR_W / 2 + segL / 2);
+  mesh(new T.BoxGeometry(.6, 1.4, DOOR_W + .4), wallMat, HALF + .3, 4.3, 0);
+  // rounded doorway posts — cozy trim, also solid so nobody clips them
+  const trimMat = std(0xfbf7ea);
+  for (const s of [-1, 1]) {
+    mesh(new RoundedBoxGeometry(.55, 3.7, .55, 2, .14), trimMat, HALF + .3, 1.85, s * (DOOR_W / 2 + .3));
+    solid(HALF + .3, s * (DOOR_W / 2 + .3), .7, .6);
+  }
+  // wall collision: the kitten and the balls stay inside the home (doorways stay open)
+  solid(0, -HALF - .3, ROOM + 2, .6); // back wall
+  solid(-HALF - .3, 0, .6, ROOM + 2); // left wall
+  solid(HALF + .3, -(DOOR_W / 2 + segL / 2), .6, segL); // right wall, below-door segment
+  solid(HALF + .3, DOOR_W / 2 + segL / 2, .6, segL);   // right wall, above-door segment
   mesh(new T.BoxGeometry(ROOM + 2, 1.3, .16), wainscotMat, 0, .65, -HALF + .08); // wainscot strips
   mesh(new T.BoxGeometry(.16, 1.3, ROOM + 2), wainscotMat, -HALF + .08, .65, 0);
   mesh(new T.BoxGeometry(.16, 1.3, ROOM + 2), wainscotMat, HALF - .08, .65, 0);
@@ -278,7 +293,8 @@ function buildSunroom(ctx) {
   wickerChair(-1.9, -11.3, -.45);
   const { plush, plushEyes } = plushAt(ctx, -6.3, 1.25, -11); // plush cat naps in a wicker chair
   // little wicker table with a vase of daisies — balls nap underneath
-  const table = new T.Group(); table.position.set(-4, 0, -7.2); scene.add(table);
+  // (kept well clear of the wicker chairs: no narrow pocket for a fleeing yarn ball)
+  const table = new T.Group(); table.position.set(-4, 0, -6.0); scene.add(table);
   mesh(new T.CylinderGeometry(1.25, 1.25, .16, 12), wicker, 0, 1.02, 0, table);
   mesh(new T.CylinderGeometry(.32, .4, .9, 8), wicker, 0, .5, 0, table);
   mesh(new T.CylinderGeometry(.85, .9, .14, 12), wickerD, 0, .07, 0, table);
@@ -290,7 +306,7 @@ function buildSunroom(ctx) {
     const d = mesh(dGeo, std(0xfffdf2), Math.cos(a) * .12, 1.9, Math.sin(a) * .12, table); d.scale.y = .45;
     mesh(new T.SphereGeometry(.07, 6, 5), std(0xf5c74a), Math.cos(a) * .12, 1.97, Math.sin(a) * .12, table);
   }
-  solid(-4, -7.2, 2.7, 2.7);
+  solid(-4, -6.0, 2.7, 2.7);
   // plants in pots around the room (pots + foliage + trunks: 3 instanced meshes total)
   const spots = [[-11.3, -5.6, 1], [-11.7, 6.4, 1.2], [6.9, -12.1, 1.1], [12.1, -.9, 1], [-9.6, 11.9, 1.4], [11.7, 8.9, 1.3]];
   const pots = new T.InstancedMesh(new T.CylinderGeometry(.5, .38, .72, 9), std(0xd96c3f, { roughness: .8 }), spots.length);
@@ -314,5 +330,5 @@ function buildSunroom(ctx) {
   const tree = catTree(ctx);
   const legPts = makeChair(ctx, 10, 3.5, -.5, 0x8a5a33, 0xd8ecef, 0x8fc6cf, true);
   pouf(ctx, 2.5, 5.5, 0xfbf3dd);
-  return { hide: { x0: -5.35, x1: -2.65, z: -7.2, frontZ: -4.3 }, legPts, plush, plushEyes, ...tree };
+  return { hide: { x0: -5.35, x1: -2.65, z: -6.0, frontZ: -3.3 }, legPts, plush, plushEyes, ...tree };
 }
