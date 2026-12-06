@@ -2,6 +2,7 @@ import { startGame, THREE } from '../../shared/engine.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { makeChibi } from '../../shared/toys.js';
 import { startMusic } from '../../shared/music.js';
+import { addReef } from '../../shared/reef.js';
 
 // ---------- little helpers ----------
 const TAU = Math.PI * 2;
@@ -32,6 +33,24 @@ function basic(color, extra = {}) {
 }
 const light = (c, k = .6) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), k).getHex();
 const dark = (c, k = .25) => new THREE.Color(c).lerp(new THREE.Color(0x223), k).getHex();
+const sandY = (x, z) => Math.sin(x * .25) * Math.cos(z * .22) * .5 + Math.sin((x + z) * .11) * .4;
+
+// soft caustic light pattern: ~12 wavy rings/blobs drawn once into a 256×256 canvas, reused on all patches
+function makeCausticTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const ctx = cv.getContext('2d'), r = mulberry(777);
+  for (let i = 0; i < 12; i++) {
+    const x = 36 + r() * 184, y = 36 + r() * 184, rad = 24 + r() * 42;
+    const g = ctx.createRadialGradient(x, y, rad * .45, x, y, rad);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(.62, 'rgba(255,255,255,' + (.25 + r() * .2).toFixed(2) + ')');
+    g.addColorStop(.8, 'rgba(255,255,255,.55)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, TAU); ctx.fill();
+  }
+  const tx = new THREE.CanvasTexture(cv); return tx;
+}
 
 // ---------- cute fish (baby & parent share this builder) ----------
 function makeFish(color, s = 1) {
@@ -104,7 +123,6 @@ function instances(scene, ge, material, list, colors) {
 // ---------- lush reef: dunes, coral clusters, seaweed ribbons, rocks, starfish, shells ----------
 function buildReef(scene, rng, level, avoid) {
   // warm sunny sand floor with gentle dunes
-  const sandY = (x, z) => Math.sin(x * .25) * Math.cos(z * .22) * .5 + Math.sin((x + z) * .11) * .4;
   const fg = new THREE.PlaneGeometry(110, 110, 44, 44); fg.rotateX(-Math.PI / 2);
   const pos = fg.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, sandY(pos.getX(i), pos.getZ(i)));
@@ -130,14 +148,13 @@ function buildReef(scene, rng, level, avoid) {
   const sparks = Array.from({ length: 30 }, () => ({ x: (rng() - .5) * 90, z: (rng() - .5) * 90, ph: rng() * TAU }));
   scene.add(sparkle);
 
-  // caustics: ~30 bright additive light patches drifting and wobbling on the sand
-  const caustics = new THREE.InstancedMesh(geo.disc,
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false }), 30);
-  caustics.renderOrder = 2; scene.add(caustics);
-  const caus = Array.from({ length: 30 }, () => ({ x: (rng() - .5) * 66, z: (rng() - .5) * 66, s: 1.2 + rng() * 2.2, ph: rng() * TAU, rot: rng() * TAU }));
+  // caustics: soft drifting light patterns (canvas texture on large additive planes)
+  const causMat = new THREE.MeshBasicMaterial({ map: makeCausticTexture(), transparent: true, opacity: .18, blending: THREE.AdditiveBlending, depthWrite: false });
+  const caus = new THREE.InstancedMesh(new THREE.PlaneGeometry(6, 6), causMat, 12);
+  caus.renderOrder = 2; scene.add(caus);
+  const causParts = Array.from({ length: 12 }, () => ({ x: (rng() - .5) * 60, z: (rng() - .5) * 60, s: 1 + rng() * 1.4, ph: rng() * TAU, rot: rng() * TAU }));
 
   // dense saturated coral clusters: every ~7 units along the level edge + hugging each parent home
-  const CORALS = [0xff5fa2, 0xff7f50, 0xa35cff, 0xffd84a, 0x2ed1c5];
   const clusters = [];
   const edgeN = Math.round(TAU * 26 / 7);
   for (let i = 0; i < edgeN; i++) {
@@ -150,51 +167,15 @@ function buildReef(scene, rng, level, avoid) {
       clusters.push([h[1] + Math.cos(a) * d, h[2] + Math.sin(a) * d]);
     }
   });
-  const branch = [], branchC = [], bump = [], bumpC = [], fans = [], fanC = [], tubes = [], tubeC = [];
-  clusters.forEach((c, ci) => {
-    const n = 5 + Math.floor(rng() * 8); // 5–12 mixed pieces per cluster
+  const reefSpots = [];
+  clusters.forEach(c => {
+    const n = 6 + Math.floor(rng() * 4); // 6–9 designed corals per cluster
     for (let b = 0; b < n; b++) {
-      const a = rng() * TAU, d = rng() * 1.1;
-      const x = c[0] + Math.cos(a) * d, z = c[1] + Math.sin(a) * d, y0 = sandY(x, z);
-      const col = CORALS[(ci + b) % CORALS.length];
-      const kind = Math.floor(rng() * 4);
-      if (kind === 0) { // tilted branching capsule
-        const lean = .25 + rng() * .5, h = .9 + rng() * 1.3;
-        branch.push({ p: [x, y0 + h * .45, z], r: [Math.sin(a) * lean, 0, Math.cos(a) * -lean], s: [.16 + rng() * .1, h * .5, .16 + rng() * .1] });
-        branchC.push(new THREE.Color(rng() < .3 ? light(col, .3) : col));
-      } else if (kind === 1) { // brain coral with a lighter knob
-        const br = .35 + rng() * .4;
-        bump.push({ p: [x, y0 + br * .5, z], s: [br, br * .8, br] }); bumpC.push(new THREE.Color(col));
-        bump.push({ p: [x + (rng() - .5) * .3, y0 + br * .95, z + (rng() - .5) * .3], s: [br * .45, br * .45, br * .45] }); bumpC.push(new THREE.Color(light(col, .35)));
-      } else if (kind === 2) { // upright sea fan
-        const h = .9 + rng() * .9, ry = rng() * TAU;
-        fans.push({ p: [x, y0 + h * .55, z], r: [(rng() - .5) * .3, ry, (rng() - .5) * .25], s: [h * .7, h, .09] });
-        fanC.push(new THREE.Color(rng() < .3 ? light(col, .3) : col));
-      } else { // open tube coral
-        const h = .7 + rng() * 1.1;
-        tubes.push({ p: [x, y0 + h * .5, z], r: [(rng() - .5) * .25, 0, (rng() - .5) * .25], s: [.5 + rng() * .3, h, .5 + rng() * .3] });
-        tubeC.push(new THREE.Color(rng() < .25 ? light(col, .35) : col));
-      }
+      const a = rng() * TAU, d = rng() * 1.3;
+      reefSpots.push([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d, .8 + rng() * .6]);
     }
   });
-  const tubeGe = new THREE.CylinderGeometry(.16, .22, 1, 10, 1, true);
-  instances(scene, geo.cap, mat(0xffffff, { roughness: .55 }), branch, branchC);
-  instances(scene, geo.sph, mat(0xffffff, { roughness: .6 }), bump, bumpC);
-  instances(scene, geo.sph, mat(0xffffff, { roughness: .55 }), fans, fanC);
-  instances(scene, tubeGe, mat(0xffffff, { roughness: .5, side: THREE.DoubleSide }), tubes, tubeC);
-
-  // sea anemones: purple base + many short swaying pink tentacles (animated below)
-  const anemBase = [], anemTent = [];
-  for (let i = 0; i < 10; i++) {
-    const s = spot(); if (!s) continue;
-    anemBase.push({ p: [s[0], .28, s[1]], s: [.55, .4, .55] });
-    for (let b = 0; b < 9; b++) {
-      const a = b / 9 * TAU;
-      anemTent.push({ x: s[0] + Math.cos(a) * .28, z: s[1] + Math.sin(a) * .28, a, ph: rng() * TAU });
-    }
-  }
-  instances(scene, geo.sph, mat(0xa35cff, { roughness: .5 }), anemBase);
-  const tentMesh = instances(scene, geo.cap, mat(0xff5fa2, { roughness: .45 }), anemTent.map(() => ({ p: [0, -10, 0] })));
+  const reefKit = addReef(scene, reefSpots, { rng, groundY: sandY });
 
   // fewer but thicker seaweed: bent ribbon strips, swaying (2 greens)
   const ribbon = new THREE.PlaneGeometry(.62, 1, 1, 6);
@@ -211,8 +192,8 @@ function buildReef(scene, rng, level, avoid) {
 
   // rocks
   const rocks = [];
-  for (let i = 0; i < 12; i++) { const s = spot(); if (!s) continue; const r = .4 + rng() * .8; rocks.push({ p: [s[0], r * .3, s[1]], s: [r, r * .6, r], r: [0, rng() * TAU, 0] }); }
-  instances(scene, geo.sph, mat(0x6e8296, { roughness: .8 }), rocks);
+  for (let i = 0; i < 12; i++) { const s = spot(); if (!s) continue; const r = .4 + rng() * .8; rocks.push({ p: [s[0], r * .12, s[1]], s: [r, r * .78, r], r: [0, rng() * TAU, 0] }); }
+  instances(scene, geo.sph, mat(0xb7a48a, { roughness: .8 }), rocks);
 
   // starfish (body + 5 arm bumps) + shells
   const star = [], starB = [], shell = [];
@@ -246,31 +227,22 @@ function buildReef(scene, rng, level, avoid) {
   });
   const schools = [mkSchool([0xffd23f, 0xff8a3d, 0xffd84a], 24, 6.5, .12), mkSchool([0xff5fa2, 0x6fd6ff, 0xffffff], 28, 9, -.09)];
 
-  const UP = new THREE.Vector3(0, 1, 0);
   return {
-    update(t) {
+    update(t, dt) {
       const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), D = new THREE.Vector3();
       weeds.forEach((w, i) => {
         E.set(Math.sin(t * .8 + w.ph) * .13, w.ry, Math.cos(t * .7 + w.ph) * .13); Q.setFromEuler(E);
         P.set(w.x, 0, w.z); S.set(w.w, w.h, 1); M4.compose(P, Q, S); weedMesh.setMatrixAt(i, M4);
       });
       weedMesh.instanceMatrix.needsUpdate = true;
-      anemTent.forEach((tn, i) => {
-        const L = .5 + Math.sin(t * 2 + tn.ph) * .2;
-        D.set(Math.cos(tn.a) * Math.sin(L), Math.cos(L), Math.sin(tn.a) * Math.sin(L));
-        Q.setFromUnitVectors(UP, D);
-        P.set(tn.x + D.x * .22, .5 + D.y * .22, tn.z + D.z * .22); S.set(.09, .28, .09);
-        M4.compose(P, Q, S); tentMesh.setMatrixAt(i, M4);
-      });
-      tentMesh.instanceMatrix.needsUpdate = true;
-      caus.forEach((c, i) => {
-        const s = c.s * (1 + Math.sin(t * .9 + c.ph) * .25);
-        const cx2 = c.x + Math.sin(t * .1 + c.ph) * 1.5, cz2 = c.z + Math.cos(t * .08 + c.ph) * 1.5;
+      reefKit.update(dt);
+      causParts.forEach((c, i) => {
+        const cx2 = c.x + Math.sin(t * .07 + c.ph) * 2, cz2 = c.z + Math.cos(t * .05 + c.ph) * 2;
         P.set(cx2, sandY(cx2, cz2) + .18, cz2);
-        E.set(-Math.PI / 2, 0, c.rot + t * .05); Q.setFromEuler(E); S.set(s, s * .6, 1);
-        M4.compose(P, Q, S); caustics.setMatrixAt(i, M4);
+        E.set(-Math.PI / 2, 0, c.rot + t * .04); Q.setFromEuler(E); S.set(c.s, c.s, 1);
+        M4.compose(P, Q, S); caus.setMatrixAt(i, M4);
       });
-      caustics.instanceMatrix.needsUpdate = true;
+      caus.instanceMatrix.needsUpdate = true;
       sparks.forEach((sp, i) => {
         const tw = Math.max(0, Math.sin(t * 1.6 + sp.ph));
         P.set(sp.x, 15.8, sp.z); S.setScalar(.05 + tw * .13);
@@ -467,18 +439,15 @@ startGame({
     const bubbles = buildBubbles(scene, 90);
     scene.add(bubbles.mesh);
 
-    // narrow coral tunnel (level 5): dense wall with a gap
+    // narrow coral tunnel (level 5): dense wall of designed coral with a gap
+    let tunnelReef = null;
     if (level.tunnel) {
-      const list = [], cols = [], { x, gap } = level.tunnel;
-      for (let z = -28; z <= 28; z += 1.6) {
+      const { x, gap } = level.tunnel, spots = [];
+      for (let z = -28; z <= 28; z += 1.1) {
         if (z > gap[0] && z < gap[1]) continue;
-        for (let k = 0; k < 3; k++) {
-          const h = 1.4 + rng() * 1.4;
-          list.push({ p: [x + (rng() - .5) * 1.6, h * .45, z + (rng() - .5) * 1.2], r: [(rng() - .5) * .4, 0, (rng() - .5) * .4], s: [.22, h * .5, .22] });
-          cols.push(new THREE.Color([0xff5fa2, 0xa35cff, 0xff7f50][Math.floor(rng() * 3)]));
-        }
+        for (let k = 0; k < 3; k++) spots.push([x + (rng() - .5) * 2.2, z + (rng() - .5) * 1, 1.3 + rng() * .5]);
       }
-      instances(scene, geo.cap, mat(0xffffff, { roughness: .5 }), list, cols);
+      tunnelReef = addReef(scene, spots, { rng, groundY: sandY });
     }
 
     // currents: bubble streams + flat floor arrows showing which way they push
@@ -537,7 +506,8 @@ startGame({
     // ---------- per-frame ----------
     function update(dt, input) {
       t += dt;
-      reef.update(t);
+      reef.update(t, dt);
+      if (tunnelReef) tunnelReef.update(dt);
       pilot.update(dt, 0);
       if (!music && api.playing && api.audio) music = startMusic(api.audio, { mood: 'dreamy' });
       // the pilot waves at any fish swimming close by
