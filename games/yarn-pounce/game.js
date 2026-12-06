@@ -2,6 +2,7 @@ import { startGame, THREE } from '../../shared/engine.js';
 import { makeKitten } from '../../shared/toys.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { levels, SOFT, BALL_R, KIT_R, POUNCE_LEN, ROOM, HALF, BASKET, mulberry32, hitsBox, resolveCircle, makeYarnBall } from './levels.js';
+import { buildRoom, THEMES, ROOM_BG } from './rooms.js';
 import { buildDecor } from './decor.js';
 import { buildNight } from './night.js';
 import { buildParty, makePartyHat } from './party.js';
@@ -44,7 +45,8 @@ startGame({
     const T = THREE;
     const rand = mulberry32(1234 + index * 7717);
     const night = !!level.night; // level 9: the room after dark, lit by the warm lamp
-    scene.background = new T.Color(night ? 0x3a2a40 : 0xf6ead8); // evening: warm dark, no ceiling
+    const theme = THEMES[index] || 'living'; // every level a different cozy place (task 012)
+    scene.background = new T.Color(night ? 0x3a2a40 : ROOM_BG[theme]); // evening: warm dark, no ceiling
     // warm afternoon light: replace the engine's cool default lights
     for (const o of [...scene.children]) if (o.isLight) scene.remove(o);
     scene.add(new T.HemisphereLight(night ? 0xffd9b0 : 0xfff6ea, night ? 0x40342c : 0xd8bc98, night ? 1 : 1.35));
@@ -60,214 +62,14 @@ startGame({
     };
     const BASKETP = level.basket || BASKET; // level 1 keeps the basket close by
 
-    // ---------- floor + sunlight ----------
-    const floor = mesh(new T.PlaneGeometry(ROOM + 6, ROOM + 6), std(0xe2c39a, { roughness: .8 }), 0, 0, 0);
-    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-    // thin darker seams between the planks
-    const plankMat = std(0xc7a276, { roughness: .9 });
-    const planks = new T.InstancedMesh(new T.BoxGeometry(.05, .02, ROOM + 6), plankMat, 7);
-    const pm = new T.Matrix4();
-    for (let i = 0; i < 7; i++) { pm.identity().setPosition((i - 3) * 4.2, .012, 0); planks.setMatrixAt(i, pm); }
-    scene.add(planks);
-    // warm sun patches under the windows
-    const patchMat = new T.MeshBasicMaterial({ color: 0xfff3c0, transparent: true, opacity: .38, depthWrite: false });
-    for (const px of night ? [] : [-5, 3]) { // no sun patches after dark
-      const p = mesh(new T.PlaneGeometry(5.4, 7), patchMat, px, .02, -7.5);
-      p.rotation.x = -Math.PI / 2; p.rotation.z = .2;
-    }
-
-    // ---------- cream-sage walls + wainscot + big window openings with sky & leaves ----------
-    const wallMat = std(0xe9e4cf), wainscotMat = std(0xd3ccb0);
-    const wallSeg = (w, h, x, y) => mesh(new T.BoxGeometry(w, h, .6), wallMat, x, y, -HALF - .3);
-    wallSeg(6.8, 5, -11.1, 2.5); wallSeg(2.6, 5, -1, 2.5); wallSeg(8.8, 5, 10.1, 2.5); // full-height parts
-    for (const wx of [-5, 3]) { wallSeg(5.4, 1.4, wx, .7); wallSeg(5.4, .1, wx, 4.95); } // below/above openings
-    mesh(new T.BoxGeometry(.6, 5, ROOM + 2), wallMat, -HALF - .3, 2.5, 0);
-    mesh(new T.BoxGeometry(.6, 5, ROOM + 2), wallMat, HALF + .3, 2.5, 0);
-    mesh(new T.BoxGeometry(ROOM + 2, 1.3, .16), wainscotMat, 0, .65, -HALF + .08); // wainscot strips
-    mesh(new T.BoxGeometry(.16, 1.3, ROOM + 2), wainscotMat, -HALF + .08, .65, 0);
-    mesh(new T.BoxGeometry(.16, 1.3, ROOM + 2), wainscotMat, HALF - .08, .65, 0);
-    const frameMat = std(0xfbf7ea);
-    for (const wx of [-5, 3]) {
-      for (const [ox, oy, w, h] of [[0, 1.9, 5.8, .3], [0, -1.9, 5.8, .3], [-2.8, 0, .3, 4], [2.8, 0, .3, 4], [0, 0, .16, 3.5], [0, 0, 5.4, .16]])
-        mesh(new T.BoxGeometry(w, h, .18), frameMat, wx + ox, 3.15 + oy, -HALF + .1);
-    }
-    // bright sky panels behind the openings + leafy clusters just outside
-    const skyPanel = new T.InstancedMesh(new T.PlaneGeometry(5.4, 3.5), new T.MeshBasicMaterial({ color: night ? 0x1a2a55 : 0xfef8dd }), 2);
-    const spm = new T.Matrix4();
-    [-5, 3].forEach((wx, i) => { spm.identity().setPosition(wx, 3.15, -HALF - 1); skyPanel.setMatrixAt(i, spm); });
-    scene.add(skyPanel);
-    if (night) { // deep-blue evening sky: twinkling stars + a moon, one instanced mesh + one sphere
-      const stars = new T.InstancedMesh(new T.SphereGeometry(.06, 6, 5), new T.MeshBasicMaterial({ color: 0xfff6d8 }), 24);
-      const stm = new T.Matrix4();
-      for (let i = 0; i < 24; i++) {
-        const wx = i < 12 ? -5 : 3;
-        stm.identity().setPosition(wx + (rand() - .5) * 4.6, 1.9 + rand() * 2.7, -HALF - .88);
-        stars.setMatrixAt(i, stm);
-      }
-      scene.add(stars);
-      mesh(new T.SphereGeometry(.55, 12, 10), new T.MeshBasicMaterial({ color: 0xfff3c4 }), -3.5, 4.3, -HALF - .9);
-    }
-    const blobs = new T.InstancedMesh(new T.SphereGeometry(.55, 7, 6), std(night ? 0x3f5f47 : 0x77b25e, { roughness: .8 }), 20);
-    const bmm = new T.Matrix4(), bsc = new T.Vector3();
-    for (let i = 0; i < 20; i++) {
-      const wx = i < 10 ? -5 : 3, side = i % 2 ? 1 : -1;
-      const s = .6 + rand() * .8;
-      bmm.compose(new T.Vector3(wx + side * (.9 + rand() * 1.5), 1.7 + rand() * 3, -HALF - .55), new T.Quaternion(), bsc.setScalar(s));
-      blobs.setMatrixAt(i, bmm);
-    }
-    scene.add(blobs);
-
-    // ---------- soft round sage rug (under the coffee table) + striped runner ----------
-    const srug = mesh(new T.CircleGeometry(3, 26), std(0x9fb68f, { roughness: .95 }), -4, .02, -6.5);
-    srug.rotation.x = -Math.PI / 2; srug.receiveShadow = true;
-    const stripes = new T.InstancedMesh(new T.BoxGeometry(2.3, .04, .78), std(0xffffff, { roughness: .95 }), 8);
-    const sm = new T.Matrix4(), scol = new T.Color();
-    const stripeCols = [0xf2a0b5, 0xfbf3dd];
-    for (let i = 0; i < 8; i++) {
-      sm.identity().setPosition(7.6, .02, -3.6 + i * .82);
-      stripes.setMatrixAt(i, sm); stripes.setColorAt(i, scol.setHex(stripeCols[i % 2]));
-    }
-    stripes.receiveShadow = true; scene.add(stripes);
-
+    // ---------- the room: a different cozy place per pair of levels (task 012) ----------
     const boxes = []; // collision footprints
     const solid = (x, z, w, d) => boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
-
-    // ---------- sage sofa with blanket, pillows + plush cat ----------
-    const sage = std(0x9fb68f, { roughness: .8 });
-    const sofa = new T.Group(); sofa.position.set(-5, 0, -11.9); scene.add(sofa);
-    mesh(new RoundedBoxGeometry(6.4, 1, 2.6, 3, .22), sage, 0, .8, 0, sofa);            // seat base
-    mesh(new RoundedBoxGeometry(6.4, 2.2, .7, 3, .2), sage, 0, 1.6, -1.15, sofa);        // back
-    mesh(new RoundedBoxGeometry(.7, 1.6, 2.6, 3, .2), sage, -3.2, 1.2, 0, sofa);         // arms
-    mesh(new RoundedBoxGeometry(.7, 1.6, 2.6, 3, .2), sage, 3.2, 1.2, 0, sofa);
-    mesh(new RoundedBoxGeometry(2.6, .5, 2.2, 3, .18), std(0xb0c6a2), -1.5, 1.35, .15, sofa); // seat cushions
-    mesh(new RoundedBoxGeometry(2.6, .5, 2.2, 3, .18), std(0xb0c6a2), 1.3, 1.35, .15, sofa);
-    // chunky pink knitted blanket: draped rounded slabs + rolls
-    const pinkK = std(0xf5a8bc, { roughness: .95 });
-    mesh(new RoundedBoxGeometry(1.9, .35, 2.4, 2, .14), pinkK, 2.4, 2.25, -1.1, sofa);
-    mesh(new RoundedBoxGeometry(1.9, 1.4, .35, 2, .14), pinkK, 2.4, 1.5, .15, sofa);
-    for (let i = 0; i < 3; i++) {
-      const roll = mesh(new T.CylinderGeometry(.13, .13, 1.9, 8), pinkK, 2.4, 2.45 - i * .01, -1.75 + i * .62, sofa);
-      roll.rotation.z = Math.PI / 2;
-    }
-    // pink plaid pillow
-    mesh(new RoundedBoxGeometry(1.2, 1.2, .4, 2, .15), std(0xf7c6d4), -.6, 1.9, -.85, sofa);
-    for (const o of [-.3, .3]) mesh(new T.BoxGeometry(.14, 1.15, .42), std(0xe58aa6), -.6 + o, 1.9, -.85, sofa);
-    mesh(new T.BoxGeometry(1.15, .14, .42), std(0xe58aa6), -.6, 1.9, -.85, sofa);
-    // flower pillow (yellow)
-    const fl = new T.Group(); fl.position.set(1.4, 1.85, -.85); sofa.add(fl);
-    const petalGeo = new T.SphereGeometry(.32, 10, 8);
-    for (let i = 0; i < 6; i++) {
-      const a = i / 6 * Math.PI * 2;
-      mesh(petalGeo, std(0xf5c74a), Math.cos(a) * .34, Math.sin(a) * .34, 0, fl);
-    }
-    mesh(new T.SphereGeometry(.26, 10, 8), std(0xe8963a), 0, 0, .12, fl);
-    // sleeping plush cat (easter egg: winks when tapped)
-    const plush = new T.Group(); plush.position.set(-2.3, 1.75, -.5); sofa.add(plush);
-    const plushMat = std(0xe8cfa8);
-    const plushBody = mesh(new T.SphereGeometry(.55, 12, 10), plushMat, 0, 0, 0, plush); plushBody.scale.set(1.3, .8, .9);
-    mesh(new T.SphereGeometry(.38, 12, 10), plushMat, .6, .25, .1, plush);
-    for (const s of [-1, 1]) mesh(new T.ConeGeometry(.14, .26, 6), plushMat, .6 + s * .22, .62, .05, plush);
-    const plushEyes = [-1, 1].map(s => mesh(new T.BoxGeometry(.12, .03, .03), std(0x6b4a3a), .6 + s * .15, .3, .45, plush));
-    mesh(new T.SphereGeometry(.16, 8, 6), std(0xd9b98c), -.8, .05, .2, plush); // tail
-    let plushWink = 0;
-    solid(-5, -11.9, 7.4, 2.8);
-    const underSofa = { x0: -7.8, x1: -2.2, z: -12.4 }; // hiding spot (z center)
-
-    // ---------- round coffee table with doily, mug, daisies ----------
-    const woodMat = std(0x8a5a33, { roughness: .5 });
-    const table = new T.Group(); table.position.set(-4, 0, -6.5); scene.add(table);
-    const top = mesh(new T.CylinderGeometry(1.7, 1.7, .22, 22), woodMat, 0, 1.05, 0, table); top.castShadow = true;
-    mesh(new T.CylinderGeometry(.3, .42, 1, 10), woodMat, 0, .5, 0, table);
-    mesh(new T.CylinderGeometry(.9, 1, .14, 14), woodMat, 0, .07, 0, table);
-    mesh(new T.CylinderGeometry(1.15, 1.15, .03, 20), std(0xfff6e8, { roughness: .95 }), 0, 1.18, 0, table); // lace doily
-    mesh(new T.CylinderGeometry(.24, .22, .38, 12), std(0xf5a8bc), -.7, 1.38, .4, table); // mug
-    const handle = mesh(new T.TorusGeometry(.15, .05, 6, 12), std(0xf5a8bc), -.95, 1.38, .4, table);
-    handle.rotation.y = Math.PI / 2;
-    mesh(new T.CylinderGeometry(.2, .26, .5, 12), std(0x9fc6d8), .55, 1.44, -.3, table); // vase
-    const daisyWhite = std(0xfffdf2), daisyY = std(0xf5c74a);
-    const dGeo = new T.SphereGeometry(.16, 8, 6);
-    for (let i = 0; i < 3; i++) {
-      const a = i / 3 * Math.PI * 2;
-      mesh(new T.CylinderGeometry(.02, .02, .5, 5), std(0x6fa05a), .55 + Math.cos(a) * .1, 1.85, -.3 + Math.sin(a) * .1, table);
-      const d = mesh(dGeo, daisyWhite, .55 + Math.cos(a) * .14, 2.1, -.3 + Math.sin(a) * .14, table);
-      d.scale.y = .45;
-      mesh(new T.SphereGeometry(.07, 6, 5), daisyY, .55 + Math.cos(a) * .14, 2.17, -.3 + Math.sin(a) * .14, table);
-    }
-    solid(-4, -6.5, 3.2, 3.2);
-
-    // ---------- bookshelf with colorful books (instanced) ----------
-    const shelf = new T.Group(); shelf.position.set(-HALF + .95, 0, 2); scene.add(shelf);
-    mesh(new RoundedBoxGeometry(1.1, 4.2, 4.4, 2, .1), woodMat, 0, 2.1, 0, shelf);
-    mesh(new T.BoxGeometry(.9, 3.9, 4), std(0x74491f), .15, 2.1, 0, shelf); // inner dark
-    for (const y of [1.2, 2.4]) mesh(new T.BoxGeometry(.95, .1, 4), woodMat, .1, y, 0, shelf);
-    const bookGeo = new T.BoxGeometry(.55, .85, .22);
-    const books = new T.InstancedMesh(bookGeo, std(0xffffff), 18);
-    const bookCols = [0xe2574c, 0x4d9de0, 0xf5c74a, 0x7bd95a, 0xb983ff, 0xf2955a];
-    const bm = new T.Matrix4(); const col = new T.Color();
-    for (let i = 0; i < 18; i++) {
-      const row = i < 9 ? 0 : 1, k = i % 9;
-      bm.makeRotationX(0); bm.setPosition(.15, 1.72 + row * 1.2, -1.7 + k * .42);
-      books.setMatrixAt(i, bm); books.setColorAt(i, col.setHex(bookCols[i % 6]));
-    }
-    books.castShadow = true; shelf.add(books);
-    solid(-HALF + .95, 2, 1.4, 4.6);
-
-    // ---------- hanging plant (instanced vine leaves) ----------
-    const leafGeo = new T.SphereGeometry(.16, 7, 6);
-    const leaves = new T.InstancedMesh(leafGeo, std(0x5f9e4f, { roughness: .7 }), 46);
-    const lm = new T.Matrix4();
-    for (let i = 0; i < 46; i++) {
-      const vine = i % 2, t = (i / 46 | 0) % 8;
-      const vz = vine ? -2.2 : 3.2;
-      const drop = 1 + (t % 8) * .55 + Math.random() * .3;
-      lm.setPosition(-HALF + .55 + Math.sin(t * 2 + vine) * .3, 4.6 - drop, vz + Math.cos(t * 1.7) * .5);
-      leaves.setMatrixAt(i, lm);
-    }
-    scene.add(leaves);
-    for (const vz of [-2.2, 3.2]) {
-      mesh(new T.CylinderGeometry(.42, .32, .55, 10), std(0xd96c3f), -HALF + .55, 4.7, vz);
-      mesh(new T.CylinderGeometry(.02, .02, .6, 4), std(0x8a5a33), -HALF + .55, 5.2, vz);
-    }
-
-    // ---------- cat tree with dangling pompom ----------
-    const tree = new T.Group(); tree.position.set(10.5, 0, -9); scene.add(tree);
-    const fuzzy = std(0xe0cba8, { roughness: 1 });
-    mesh(new T.CylinderGeometry(1.5, 1.6, .3, 16), fuzzy, 0, .15, 0, tree);
-    mesh(new T.CylinderGeometry(.42, .42, 2.6, 12), fuzzy, -.6, 1.6, 0, tree);
-    mesh(new T.CylinderGeometry(.42, .42, 1.8, 12), fuzzy, .7, 1.2, .3, tree);
-    mesh(new T.CylinderGeometry(1, 1, .22, 14), std(0xc98b52), -.6, 2.95, 0, tree);
-    mesh(new T.CylinderGeometry(.8, .8, .22, 14), std(0xc98b52), .7, 2.2, .3, tree);
-    mesh(new RoundedBoxGeometry(1.3, .9, 1.1, 2, .15), std(0xbfa886), 0, .75, -1.1, tree); // condo
-    const pomPivot = new T.Group(); pomPivot.position.set(-.6, 2.85, .95); tree.add(pomPivot);
-    mesh(new T.CylinderGeometry(.02, .02, .9, 4), std(0xd96c3f), 0, -.45, 0, pomPivot);
-    const pompom = mesh(new T.SphereGeometry(.28, 10, 8), std(0xf5a8bc, { roughness: 1 }), 0, -.95, 0, pomPivot);
-    let pomSwing = 0;
-    solid(10.5, -9, 3.4, 3.4);
-    const pomWorld = new T.Vector3(10.5 - .6, 1.9, -9 + .95);
-
-    // ---------- wooden chair with gingham cushion ----------
-    const chair = new T.Group(); chair.position.set(10, 0, 3.5); chair.rotation.y = -.5; scene.add(chair);
-    mesh(new RoundedBoxGeometry(1.7, .25, 1.7, 2, .08), woodMat, 0, 1.15, 0, chair);
-    mesh(new RoundedBoxGeometry(1.7, 1.9, .22, 2, .08), woodMat, 0, 2.2, -.75, chair);
-    for (const [lx, lz] of [[-.7, -.7], [.7, -.7], [-.7, .7], [.7, .7]])
-      mesh(new T.CylinderGeometry(.09, .11, 1.15, 8), woodMat, lx, .57, lz, chair);
-    mesh(new RoundedBoxGeometry(1.45, .22, 1.45, 2, .08), std(0xf2efe0), 0, 1.35, .05, chair); // gingham cushion
-    const gingham = std(0x9fb68f);
-    for (const o of [-.38, .38]) {
-      mesh(new T.BoxGeometry(1.45, .05, .34), gingham, 0, 1.47, .05 + o, chair);
-      mesh(new T.BoxGeometry(.34, .05, 1.45), gingham, o, 1.47, .05, chair);
-    }
-    solid(10, 3.5, 2.2, 2.2);
-    // world positions of the chair legs — the yarn trail wraps around them when it passes
-    const legPts = [[-.7, -.7], [.7, -.7], [-.7, .7], [.7, .7]].map(([lx, lz]) => {
-      const a = -.5;
-      return new T.Vector3(10 + lx * Math.cos(a) + lz * Math.sin(a), 0, 3.5 - lx * Math.sin(a) + lz * Math.cos(a));
-    });
-
-    // ---------- knitted pouf ----------
-    const pouf = mesh(new T.SphereGeometry(.85, 14, 10), std(0xf0d9b8, { roughness: 1 }), 2.5, .5, 5.5);
-    pouf.scale.y = .62;
-    solid(2.5, 5.5, 1.7, 1.7);
+    const room = buildRoom(scene, { scene, std, mesh, solid, rand, night }, theme);
+    const underSofa = room.hide; // hiding spot for the peek-a-boo balls: under sofa / table / bed / chair
+    const { legPts, plush, plushEyes, tree, pomPivot, pompom, pomWorld } = room;
+    let pomSwing = 0; // dangling pompom swing state (batted by the kitten)
+    let plushWink = 0; // plush-cat wink timer (tap easter egg)
 
     // ---------- cozy edge-of-room dressing + ambient fibers/dust ----------
     const decor = buildDecor(scene, std, mesh, solid, rand, night);
@@ -390,7 +192,7 @@ startGame({
         [x, z] = CLOSE[i % CLOSE.length];
       } else if (hidersLeft > 0 && i % 2 === 1) {
         hidden = true; hidersLeft--;
-        x = underSofa.x0 + 1 + rand() * 4; z = underSofa.z;
+        x = underSofa.x0 + .8 + rand() * (underSofa.x1 - underSofa.x0 - 1.6); z = underSofa.z;
       } else {
         do {
           x = (rand() * 2 - 1) * (HALF - 3); z = (rand() * 2 - 1) * (HALF - 4); tries++;
@@ -643,7 +445,7 @@ startGame({
         }
       }
       // ---------- sunbeam nap: stand still in the warm floor patch for 2 s → curl up, "z" bubbles, stretch awake ----------
-      const inBeam = Math.abs(pos.x - 3) < 2.4 && Math.abs(pos.z + 7.5) < 3.2 && pos.y === 0;
+      const inBeam = Math.abs(pos.x - room.beam.x) < 2.4 && Math.abs(pos.z - room.beam.z) < 3.2 && pos.y === 0;
       if (napping > 0) {
         napping -= dt;
         if (moving || input.actionPressed) { napping = 0; cat.setStretch(0); cat.object.scale.setScalar(1.6); wakeT = .45; } // any move wakes up
@@ -1026,7 +828,7 @@ startGame({
         if (!best) return { x: 0, y: 0, action: false };
         botTarget = best;
         // hidden balls nap under the sofa: approach the sofa front to make them peek out
-        if (best.hidden) return steer(best.x - pos.x, -8.9 - pos.z, best.x, -8.9, best);
+        if (best.hidden) return steer(best.x - pos.x, underSofa.frontZ - pos.z, best.x, underSofa.frontZ, best);
         const bd = Math.hypot(best.x - pos.x, best.z - pos.z);
         // close enough: just chase straight in — the contact catch is generous
         if (bd < 2.6) {
@@ -1060,28 +862,33 @@ startGame({
         for (const b of boxes) if (hitsBox(px, pz, .72, b)) { blocker = b; break; }
       }
       if (!blocker) return null;
-      let best = null, bs = 1e9;
-      for (const [cx, cz] of [[blocker.x0 - 1.2, blocker.z0 - 1.2], [blocker.x1 + 1.2, blocker.z0 - 1.2],
-        [blocker.x0 - 1.2, blocker.z1 + 1.2], [blocker.x1 + 1.2, blocker.z1 + 1.2]]) {
-        if (Math.abs(cx) > HALF - 1 || Math.abs(cz) > HALF - 1) continue;
-        const legA = Math.hypot(cx - pos.x, cz - pos.z);
-        if (legA < minLeg) continue;
-        if (!pathClear(pos.x, pos.z, cx, cz)) continue;
-        const back = Math.max(0, .25 - ((cx - pos.x) * dx + (cz - pos.z) * dz) / (legA || 1)) * 10;
-        const sc = legA + Math.hypot(tx - cx, tz - cz) + back;
-        if (sc < bs) { bs = sc; best = { x: cx, z: cz }; }
-      }
-      return best;
+      const corners = (off, bound, leg) => {
+        let best2 = null, bs2 = 1e9;
+        for (const [cx, cz] of [[blocker.x0 - off, blocker.z0 - off], [blocker.x1 + off, blocker.z0 - off],
+          [blocker.x0 - off, blocker.z1 + off], [blocker.x1 + off, blocker.z1 + off]]) {
+          if (Math.abs(cx) > bound || Math.abs(cz) > bound) continue;
+          const legA = Math.hypot(cx - pos.x, cz - pos.z);
+          if (legA < leg) continue;
+          if (!pathClear(pos.x, pos.z, cx, cz)) continue;
+          const back = Math.max(0, .25 - ((cx - pos.x) * dx + (cz - pos.z) * dz) / (legA || 1)) * 10;
+          const sc = legA + Math.hypot(tx - cx, tz - cz) + back;
+          if (sc < bs2) { bs2 = sc; best2 = { x: cx, z: cz }; }
+        }
+        return best2;
+      };
+      // first pass: roomy corners; second pass: hug the blocker (tight pockets between furniture and walls)
+      return corners(1.2, HALF - 1, minLeg) || corners(1.0, HALF - .8, Math.min(minLeg, .8));
     }
     function steer(dx, dz, tx, tz, target = null) {
       const d = Math.hypot(dx, dz) || 1;
       dx /= d; dz /= d;
       const clear = pathClear(pos.x, pos.z, tx, tz);
       if (wp && clear) { wp = null; wpUntil = 0; }
-      if (!wp && !clear) { wp = pickCorner(dx, dz, tx, tz, 0); wpUntil = api.time + 1.6; }
+      if (!wp && !clear) { wp = pickCorner(dx, dz, tx, tz, 1.2); wpUntil = api.time + 1.6; }
       else if (wp && !clear && Math.hypot(wp.x - pos.x, wp.z - pos.z) < 1.5 && api.time >= wpUntil) {
         const c = pickCorner(dx, dz, tx, tz, 1.5);
         if (c) { wp = c; wpUntil = api.time + 1.6; }
+        else { wp = null; } // no better corner: chase directly — physics slides us around the blocker
       }
       let gx = tx, gz = tz;
       if (wp) { gx = wp.x; gz = wp.z; }

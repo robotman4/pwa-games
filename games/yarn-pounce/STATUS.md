@@ -35,3 +35,16 @@ iteration: 1
   a dancing red laser dot on the finale level (level 8) that sparkles + melody when chased.
 - Secret menu: all levels 3-starred → menu backdrop shows the kitten wearing a golden crown on a pile of yarn.
 - All surprises are invisible (0 draw calls) during normal play; nothing blocks winning or the autoplay bot.
+
+## Task 012 log — every level a different room
+- New `rooms.js`: `THEMES` maps the 10 levels to rooms — 1–2 living, 3–4 kitchen (checkered tile floor, round table + chairs,
+  fridge with magnets, fruit bowl, counter), 5–6 kid's bedroom (bed with patchwork quilt, toy box, rocket lamp, star rug),
+  7–8 sunroom (big windows, potted plants, wicker chairs + table), 9 living at night, 10 party. Per-room wall/floor colors and
+  background tint (`ROOM_BG`).
+- New `furniture.js`: shared builders (sofa, round table, chair with leg-wrap points, cat tree, bookshelf, pouf, rug, plants)
+  reused across rooms with new colors/layouts; `game.js` now just calls `buildRoom(scene, ctx, theme)` and uses the returned
+  hide-spot, chair legs, plush, pompom and sun-beam data. Mechanics, level data and `frameShot` untouched.
+- Fixed a rare autoplay deadlock (found on level 9): a ball cornered between furniture and the wall made the bot's corner-hop
+  pick a waypoint it was already standing on, flipping its steering every frame. `pickCorner` now never picks a corner it's on
+  (minLeg 1.2), has a second tight-corner pass for wall pockets, and falls back to a direct chase when no better corner exists.
+- Test PASS; draw calls 171–222, tris 61k–84k. Filmed levels 3/5/7 — kitchen, bedroom and sunroom all look distinct.
