@@ -6,6 +6,7 @@ import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, m
   makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad } from './scenery.js';
 import { levels } from './levels.js';
 import { startMusic } from '../../shared/music.js';
+import { makeSkyEvent, makeSecretStar, makeGoldenTrail, makePartyHat, RAINBOW, GOLD } from './surprise.js';
 
 let music = null; // the one background-music instance (module-level, stopped in build())
 
@@ -223,6 +224,29 @@ startGame({
     const wingR = put(chicken, BOX, 0xffee44, .44, .55, 0, .12, .32, .42);
     const chickenState = { found: false, t: 0, egg: false };
 
+    // ----- surprise moments: rare sky event, secret golden star (levels 7+), party hat -----
+    const sky = makeSkyEvent();
+    const trail = makeGoldenTrail(api);
+    const hat = makePartyHat(truck);
+    let secret = null;
+    if (index >= 6) { // hidden in the fields of the later levels, far from the road
+      let sx = 0, sz = 0;
+      for (let tries = 0; tries < 60; tries++) {
+        sx = (rnd() - .5) * 70; sz = -rnd() * 70;
+        if (!nearRoad(sx, sz)) break;
+      }
+      const star = makeSecretStar(); star.position.set(sx, 1.6, sz); star.scale.setScalar(1.5); scene.add(star);
+      secret = { mesh: star, found: false, ph: Math.random() * 6 };
+    }
+    const findSecret = () => {
+      if (secret.found) return;
+      secret.found = true; scene.remove(secret.mesh);
+      trail.lightUp(); // golden sparkle trail for the rest of the level
+      api.burst(secret.mesh.position.clone(), [0xffd700, 0xffee88, ...RAINBOW], 70);
+      api.melody([523, 659, 784, 1047, 1319, 1568], .09); api.sfx('star');
+    };
+    let dance = 0, danceCd = 0, fwT = 0, partyT = 0, partyAll = false;
+
     // ----- duck families crossing the road in a loop -----
     const duckGroups = (level.ducks || []).map(([a, b]) => {
       const grp = { ax: a[0], az: a[1], bx: b[0], bz: b[1], t: Math.random(), dir: 1, units: [] };
@@ -376,8 +400,18 @@ startGame({
     };
     const flap = () => api.melody([900, 1200], .05, 'square');
     api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
-    api.onTap((ray) => { // tap: cows moo & spin, sheep hop, everything else goes "flap"
+    api.onTap((ray) => { // tap: the truck dances, the secret star sparkles, cows moo & spin, sheep hop
       if (!music && api.audio) music = startMusic(api.audio, { mood: level.evening ? 'cozy' : 'happy' });
+      if (secret && !secret.found && ray.intersectObject(secret.mesh, true).length) { findSecret(); return; }
+      if (ray.intersectObject(truck, true).length) { // the main character does a little dance + giggle
+        dance = 1.2;
+        if (danceCd <= 0) {
+          danceCd = .5;
+          api.melody([880, 988, 1175, 1568], .05, 'square'); api.sfx('boing');
+          api.burst(truck.localToWorld(new THREE.Vector3(0, 3, 0)), GOLD, 14);
+        }
+        return;
+      }
       const cowHit = ray.intersectObjects(cows.map(c => c.mesh), true)[0];
       if (cowHit) {
         let o = cowHit.object;
@@ -665,6 +699,41 @@ startGame({
           cows.forEach(c => { if (truck.position.distanceTo(c.mesh.position) < 7) { c.jump = 1; if (mooCd <= 0) { moo(); mooCd = .8; } } });
           sheep.forEach(s => { if (truck.position.distanceTo(s.mesh.position) < 7) s.hop = .8; });
         }
+
+        // ----- surprise moments -----
+        danceCd -= dt;
+        if (sky) sky.update(dt, api, truck);
+        trail.update(dt, truck);
+        if (secret && !secret.found) { // bobs, spins & pulses so little fingers can find and tap it
+          secret.mesh.position.y = 1.6 + Math.sin(api.time * 2.5 + secret.ph) * .25;
+          secret.mesh.rotation.y = api.time * 2;
+          secret.mesh.scale.setScalar(1.5 + Math.sin(api.time * 4 + secret.ph) * .12);
+          if (truck.position.distanceTo(secret.mesh.position) < 2.6) findSecret(); // or drive through it
+        }
+        if (dance > 0) { // happy hop & wiggle when tapped
+          dance -= dt;
+          truck.position.y += Math.abs(Math.sin(dance * 10)) * .5;
+          truck.rotation.z = Math.sin(dance * 13) * .18;
+        }
+        if (!api.playing) { // menu backdrop: fireworks + party hat when every level has 3 stars
+          partyT -= dt;
+          if (partyT <= 0) {
+            partyT = 1;
+            try {
+              const sv = JSON.parse(localStorage.getItem('pwa-games:moo-moo-delivery'));
+              partyAll = !!(sv && levels.every((_, i) => sv.stars?.[i] === 3));
+            } catch { partyAll = false; }
+            hat.visible = partyAll;
+          }
+          if (partyAll) {
+            fwT -= dt;
+            if (fwT <= 0) {
+              fwT = .6 + Math.random() * .5;
+              api.burst(new THREE.Vector3(truck.position.x + (Math.random() - .5) * 24, 10 + Math.random() * 6, truck.position.z - Math.random() * 14), RAINBOW, 26);
+              if (Math.random() < .5) api.sfx('pop');
+            }
+          }
+        } else hat.visible = false;
 
         chase();
         truckShadow.position.set(truck.position.x, .16, truck.position.z);
