@@ -1,7 +1,16 @@
 # Bumble Garden — status
 phase: published (10 levels)
-iteration: 5
+iteration: 6
 ## Log
+- Task 006: every level feels like a new place (seeded by level index; mechanics + level data untouched).
+  Path shape varies (loop around a tree, straight to a white gate, S-curves, a wooden plank bridge over the
+  level-4 pond); shed/watering can/wheelbarrow, cottage corner, bench + bird bath (placed beside the path)
+  and 3–6 flower beds (round discs or long staked borders) get seeded spots that avoid all gameplay objects;
+  a hero feature sits near the start each level: level 1 beehive home (the bee takes off from it), apple tree
+  with falling apples, rope swing, pond ducks, rose arch over the path, washing line with swaying laundry;
+  level 7 starts on the path facing the greenhouse so it's in view from the first frame. Scenery builders
+  (path/beds/fence/trees/bushes/cottage/clouds/heroes) live in props.js; game.js back under ~870 lines.
+  Test PASS (10 levels), 120–250 draw calls.
 - Task 001: first playable version. Cute fluffy bee (chase cam, bob/lean/flutter), pollen-carry + hover-to-bloom loop with
   PERFECT inner-circle skill bonus, 5 levels (2 colors→sprinkler→pond/lilies→wind+hedgehog+gnome easter egg),
   giver swap prevents dead ends, sticky autoplay target (fixes flip-flop freeze), shadows trimmed → 115–197 draw calls.

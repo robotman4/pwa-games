@@ -1,7 +1,9 @@
 import { startGame, THREE } from '../../shared/engine.js';
 import { startMusic } from '../../shared/music.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
-import { addVegetablePatch, addGreenhouse, addSunflowers, addBunting, addFireflies, tintSunset, makeBird } from './props.js';
+import { addVegetablePatch, addGreenhouse, addSunflowers, addBunting, addFireflies, tintSunset, makeBird,
+  addHero, addFence, addBorderTrees, addBushes, addCottage, addClouds,
+  buildPath, addFlowerBeds, PATH_ORDER } from './props.js';
 
 // ---------------------------------------------------------------- palette
 const COLORS = {
@@ -13,7 +15,6 @@ const COLORS = {
 };
 const NOTES = [523, 587, 659, 784, 880, 1047, 1175];
 const SPEED = 5.6;                 // bee top speed
-const SHED = [-16, -14];           // the little red-roofed shed (fixed spot)
 
 // Levels are pure data. Each level adds one new idea.
 const levels = [
@@ -80,6 +81,35 @@ startGame({
     const { scene } = api;
     scene.background = new THREE.Color(level.sunset ? 0xffa46b : 0xbfe8ff); // sunset: golden-pink sky
 
+    // -------------------------------------------------- seeded layout variation (task 006): every level is a new place
+    let _seed = (index + 1) * 7919 + 104729;
+    const srnd = () => (_seed = _seed * 16807 % 2147483647) / 2147483647;
+    const spick = (arr) => arr[Math.floor(srnd() * arr.length)];
+    const occupied = [
+      ...level.givers.map(([, x, z]) => [x, z]),
+      ...level.buds.map(([, x, z]) => [x, z]),
+      ...(level.sprinklers || []),
+      ...(level.hedgehog ? [level.hedgehog] : []),
+      ...(level.pond ? [level.pond] : []),
+      ...(level.patch ? [[13, 4.5]] : []),
+      ...(level.greenhouse ? [level.greenhouse] : []),
+    ];
+    const clearOf = (x, z, r = 3) => occupied.every(([ox, oz]) => Math.hypot(ox - x, oz - z) > r);
+    const inPondArea = (x, z, extra = 1) => !!level.pond && Math.hypot(x - level.pond[0], z - level.pond[1]) < level.pond[2] + extra;
+    const shedPos = spick([[-16, -14], [15, -14], [-15, 13], [16, 13]]);
+    const shedRy = spick([.5, 2.2, -1.2, 3.6]);
+    // one hero feature per level near the start (level 7's hero IS the greenhouse)
+    const heroKind = ['hive', 'apple', 'swing', 'ducks', 'arch', 'laundry', null, 'apple', 'swing', 'laundry'][index];
+    const heroSpot = (() => {
+      if (!heroKind || heroKind === 'arch' || heroKind === 'ducks') return null;
+      const cands = [[-5, -3], [5, -3], [-5, 5], [5, 5], [0, -5], [0, 6], [-7, 1], [7, 1]].filter(([x, z]) => clearOf(x, z, 3.4));
+      return cands.length ? spick(cands) : [-6, -6];
+    })();
+    // bee start: level 1 sets off from the beehive, level 7 stands on the path facing the greenhouse
+    let startX = 0, startZ = 1;
+    if (index === 0 && heroSpot) { startX = heroSpot[0]; startZ = heroSpot[1] + 1.7; }
+    if (index === 6) { startX = 13; startZ = 8.5; }
+
     // -------------------------------------------------- shared stuff for this level
     const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .5, ...extra });
     // low-poly primitives everywhere (iPad triangle budget < 250k/level): spheres 10×8, cylinders 8, discs 14
@@ -120,51 +150,39 @@ startGame({
     const ground = new THREE.Mesh(gGeo, mat(0xffffff, { roughness: .85, vertexColors: true }));
     ground.receiveShadow = true; scene.add(ground);
 
-    // winding stone path (instanced pebbles along a spline) — pts reused for scattering
-    const pathPts = (() => {
-      const curve = new THREE.CatmullRomCurve3([[-14, -12], [-7, -7], [-1, -2], [4, 2], [8, 7], [14, 10]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
-      const pts = curve.getPoints(46), n = pts.length;
-      const im = new THREE.InstancedMesh(CYL, mat(0xcfc8bd, { roughness: .9 }), n * 2);
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3();
-      let i = 0;
-      for (const p of pts) for (const side of [-.4, .4]) {
-        pos.set(p.x + side + Math.sin(i * 2.7) * .25, groundY(p.x, p.z) + .05, p.z + Math.cos(i * 1.9) * .3);
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i); s.set(.42, .1, .34);
-        im.setMatrixAt(i, m4.compose(pos, q, s)); i++;
+    // winding stone path — a different shape per level (props.js)
+    const pathPts = buildPath(scene, groundY, mat, PATH_ORDER[index] || 's1', level.pond);
+    // a spot beside the path at control-point index i, offset s units to one side
+    const sideSpot = (i, s) => {
+      const p = pathPts[Math.min(i, pathPts.length - 1)], p0 = pathPts[Math.max(0, i - 1)];
+      const dx = p.x - p0.x, dz = p.z - p0.z, l = Math.hypot(dx, dz) || 1;
+      return [p.x + dz / l * s, p.z - dx / l * s];
+    };
+
+    // -------------------------------------------------- white picket fence
+    addFence(scene, groundY);
+
+    // -------------------------------------------------- flower beds: this level gets 3–6 of them, round or long
+    // rectangular borders, placed away from the gameplay spots (shared with bush placement below)
+    const beds = (() => {
+      const cands = [[-14, -20.5], [-7, -21], [0, -21], [7, -20.5], [14, -20], [-20.5, -12], [-21, -3], [-20.5, 6],
+        [20.5, -12], [21, -3], [20, 6], [-12, 20.5], [-3, 21], [6, 20.5], [-4, -9], [5, -4],
+        [12, -17], [-17, 16], [17, -16], [-20, 15]]
+        .filter(([x, z]) => clearOf(x, z, 3) && !inPondArea(x, z, 3));
+      const want = 3 + Math.floor(srnd() * 4), out = [];
+      while (out.length < want && cands.length) {
+        const i = Math.floor(srnd() * cands.length);
+        const [x, z] = cands.splice(i, 1)[0];
+        if (out.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 4.5)) continue;
+        out.push([x, z, srnd() < .5 ? 'round' : 'rect']);
       }
-      im.receiveShadow = true; scene.add(im);
-      return pts;
+      return out;
     })();
 
-    // -------------------------------------------------- white picket fence (2 instanced meshes)
-    { const posts = [], F = 23, step = 1.15;
-      for (let v = -F; v <= F; v += step) { posts.push([v, -F], [v, F], [-F, v], [F, v]); }
-      // plain boxes: at 14 cm wide the rounded corners are invisible, and RoundedBox(seg2) would be 300 tris each
-      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, .75, .07), mat(0xffffff, { roughness: .4 }), posts.length);
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
-      posts.forEach(([x, z], i) => { pos.set(x, groundY(x, z) + .37, z); im.setMatrixAt(i, m4.compose(pos, q, s)); });
-      im.castShadow = true; scene.add(im);
-      const railGeo = new THREE.BoxGeometry(1, .09, .05);
-      const rails = new THREE.InstancedMesh(railGeo, mat(0xf2f2f2), 16);
-      let i = 0;
-      for (const [x, z, ry, len] of [[0, -F, 0, 2 * F], [0, F, 0, 2 * F], [-F, 0, Math.PI / 2, 2 * F], [F, 0, Math.PI / 2, 2 * F]])
-        for (const h of [.25, .55]) {
-          pos.set(x, groundY(x, z) + h, z); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry); s.set(len, 1, 1);
-          rails.setMatrixAt(i++, m4.compose(pos, q, s));
-        }
-      scene.add(rails);
-    }
-
     // -------------------------------------------------- bushes (one instanced mesh of blobs)
-    const bushSpots = [[-20, 6], [18, -6], [16, 14], [-18, -4], [3, 14], [-4, -16], [20, 3], [-20, 16], [8, -16], [level.hedgehog?.[0] ?? -30, level.hedgehog?.[1] ?? -30]];
-    { const blobs = [];
-      for (const [bx, bz] of bushSpots) { const n = 4 + (blobs.length % 3);
-        for (let i = 0; i < n; i++) blobs.push([bx + Math.sin(i * 2.4) * .7, bz + Math.cos(i * 1.7) * .7, .55 + (i % 3) * .18]); }
-      const im = new THREE.InstancedMesh(SPH, mat(0x58b84c, { roughness: .7 }), blobs.length);
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), s = new THREE.Vector3();
-      blobs.forEach(([x, z, r], i) => { pos.set(x, groundY(x, z) + r * .6, z); s.setScalar(r); im.setMatrixAt(i, m4.compose(pos, q, s)); });
-      im.castShadow = true; scene.add(im);
-    }
+    const bushSpots = [[-20, 6], [18, -6], [16, 14], [-18, -4], [3, 14], [-4, -16], [20, 3], [-20, 16], [8, -16], [level.hedgehog?.[0] ?? -30, level.hedgehog?.[1] ?? -30]]
+      .filter(([bx, bz]) => !beds.some(([bx2, bz2]) => Math.hypot(bx2 - bx, bz2 - bz) < 2.8));
+    addBushes(scene, groundY, bushSpots);
 
     // -------------------------------------------------- lush lawn: grass tufts + daisies/buttercups
     const rnd = (a, b) => a + Math.random() * (b - a);
@@ -201,125 +219,30 @@ startGame({
       im.count = i; scene.add(im);
     }
 
-    // -------------------------------------------------- flower beds: dark soil, wooden stakes, REAL tiny flowers
-    // merge helper: parts [{geo, matrix, color}] → one non-indexed geometry with vertex colors
-    // (stem stays green, petals are white so instanceColor tints only the petals)
-    const mergeParts = (parts) => {
-      const pos = [], nrm = [], col = [];
-      const nm3 = new THREE.Matrix3(), v = new THREE.Vector3(), nv = new THREE.Vector3();
-      for (const { geo, matrix, color } of parts) {
-        const g = geo.index ? geo.toNonIndexed() : geo;
-        const p = g.attributes.position, n = g.attributes.normal;
-        nm3.getNormalMatrix(matrix);
-        for (let i = 0; i < p.count; i++) {
-          v.fromBufferAttribute(p, i).applyMatrix4(matrix); pos.push(v.x, v.y, v.z);
-          nv.fromBufferAttribute(n, i).applyMatrix3(nm3).normalize(); nrm.push(nv.x, nv.y, nv.z);
-          col.push(color.r, color.g, color.b);
-        }
-      }
-      const out = new THREE.BufferGeometry();
-      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-      out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      return out;
-    };
-    let bedFlowerIM = null; const bedFlowerData = [];
-    { const beds = [[-14, -20.5], [-7, -21], [0, -21], [7, -20.5], [14, -20], [-20.5, -12], [-21, -3], [-20.5, 6],
-        [20.5, -12], [21, -3], [20, 6], [-12, 20.5], [-3, 21], [6, 20.5], [-4, -9], [5, -4]];
-      const soil = new THREE.InstancedMesh(new RoundedBoxGeometry(2.6, .26, 1.3, 2, .08), mat(0x6b4a32, { roughness: 1 }), beds.length);
-      // low wooden stakes edging every bed (one instanced mesh)
-      const stakeSpots = [];
-      beds.forEach(([bx, bz]) => {
-        for (let k = 0; k < 6; k++) { const x = bx - 1.2 + k * .48; stakeSpots.push([x, bz - .74], [x, bz + .74]); }
-        for (let k = 0; k < 3; k++) { const z = bz - .4 + k * .4; stakeSpots.push([bx - 1.36, z], [bx + 1.36, z]); }
-      });
-      const stakes = new THREE.InstancedMesh(new THREE.BoxGeometry(.13, .36, .13), mat(0xb98a5a, { roughness: .9 }), stakeSpots.length); // plain box: 288 × 300-tri RoundedBox would blow the budget
-      stakeSpots.forEach(([x, z], i) => {
-        PV.set(x, groundY(x, z) + .13, z); QQ.identity(); SV.set(1, 1, 1); stakes.setMatrixAt(i, M4.compose(PV, QQ, SV));
-      });
-      stakes.castShadow = true; scene.add(stakes);
-      // one merged tiny flower: thin green stem + 5-petal head + yellow center
-      const mtx = (x, y, z, sx, sy, sz, ry = 0) => new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(sx, sy, sz));
-      const greenC = new THREE.Color(0x3f9a3a), whiteC = new THREE.Color(0xffffff), goldC = new THREE.Color(0xffd23f);
-      // tiny flowers use ultra-low-poly parts (160 instances: a 20×14 sphere here alone would be ~450k tris)
-      const PETAL = new THREE.SphereGeometry(1, 6, 4), FSTEM = new THREE.CylinderGeometry(1, 1, 1, 5);
-      const parts = [{ geo: FSTEM, matrix: mtx(0, .24, 0, .028, .48, .028), color: greenC }];
-      for (let i = 0; i < 5; i++) {
-        const a = i / 5 * Math.PI * 2;
-        parts.push({ geo: PETAL, matrix: mtx(Math.cos(a) * .085, .5, Math.sin(a) * .085, .095, .035, .055, -a), color: whiteC });
-      }
-      parts.push({ geo: PETAL, matrix: mtx(0, .52, 0, .05, .04, .05), color: goldC });
-      const flowerGeo = mergeParts(parts);
-      const fl = new THREE.InstancedMesh(flowerGeo, mat(0xffffff, { roughness: .6, vertexColors: true }), beds.length * 10);
-      const FC = [0xff6fa5, 0xffd23f, 0xb98aff, 0x6ab7ff, 0xff5a5a, 0xff9d5c];
-      const fc = new THREE.Color(); let fi = 0;
-      beds.forEach(([bx, bz], bi) => {
-        const by = groundY(bx, bz);
-        PV.set(bx, by + .09, bz); QQ.identity(); SV.set(1, 1, 1); soil.setMatrixAt(bi, M4.compose(PV, QQ, SV));
-        for (let r = 0; r < 2; r++) for (let cI = 0; cI < 5; cI++) {
-          const x = bx + (cI - 2) * .55 + rnd(-.06, .06), z = bz + (r - .5) * .55 + rnd(-.06, .06);
-          bedFlowerData.push({ x, y: by + .2, z, ph: Math.random() * 6.3,
-            hs: rnd(.8, 1.25), tx: rnd(-.1, .1), tz: rnd(-.1, .1), ry: rnd(0, 6.3) });
-          PV.set(x, by + .2, z); QQ.setFromEuler(EE.set(0, bedFlowerData[fi].ry, 0)); SV.set(1, 1, 1);
-          fl.setMatrixAt(fi, M4.compose(PV, QQ, SV));
-          fc.setHex(FC[(bi + cI + r * 2) % FC.length]); fl.setColorAt(fi, fc); fi++;
-        }
-      });
-      fl.castShadow = false; soil.receiveShadow = true; scene.add(soil, fl);
-      bedFlowerIM = fl;
-    }
+    // -------------------------------------------------- flower beds: this level's soil, stakes + real tiny flowers
+    const { im: bedFlowerIM, data: bedFlowerData } = addFlowerBeds(scene, groundY, mat, beds);
 
     // -------------------------------------------------- tall round trees + hedges behind the fence
-    { const treeSpots = [[-14, -28], [-2, -30], [7, -29], [23, -21], [28, -6], [26, 8], [24, 20], [-25, -18], [-28, -2], [-25, 10], [-16, 27], [2, 30], [15, 27]];
-      const trunkIM = new THREE.InstancedMesh(CYL, mat(0x9a6a3e, { roughness: .9 }), treeSpots.length);
-      const leafIM = new THREE.InstancedMesh(SPH, mat(0xffffff, { roughness: .7 }), treeSpots.length * 3);
-      const lc = new THREE.Color(); let li = 0;
-      treeSpots.forEach(([tx, tz], i) => {
-        const ty = groundY(tx, tz), th = 2.2 + (i % 3) * .6;
-        PV.set(tx, ty + th / 2, tz); QQ.identity(); SV.set(.32, th, .32); trunkIM.setMatrixAt(i, M4.compose(PV, QQ, SV));
-        for (let k = 0; k < 3; k++) {
-          PV.set(tx + Math.sin(i * 2.1 + k * 2.4) * .9, ty + th + .7 + k * 1.05, tz + Math.cos(i * 1.7 + k * 2.1) * .9);
-          SV.setScalar(1.8 - k * .35); leafIM.setMatrixAt(li, M4.compose(PV, QQ, SV));
-          lc.setHex([0x58b84c, 0x4aa844, 0x67c957][(i + k) % 3]); leafIM.setColorAt(li, lc); li++;
-        }
-      });
-      trunkIM.castShadow = true; leafIM.castShadow = true; scene.add(trunkIM, leafIM);
-      const hedgeSpots = [[-16, -25, 0], [-9, -25.5, 0], [10, -25.5, 0], [17, -24.5, 0], [-25.5, 15, Math.PI / 2], [25.5, 15, Math.PI / 2]];
-      const him = new THREE.InstancedMesh(new RoundedBoxGeometry(6.5, 1.7, 1.5, 3, .55), mat(0x4faf46, { roughness: .7 }), hedgeSpots.length);
-      hedgeSpots.forEach(([hx, hz, ry], i) => {
-        PV.set(hx, groundY(hx, hz) + .75, hz); QQ.setFromEuler(EE.set(0, ry, 0)); SV.set(1, 1, 1);
-        him.setMatrixAt(i, M4.compose(PV, QQ, SV));
-      });
-      him.castShadow = true; scene.add(him);
+    addBorderTrees(scene, groundY);
+
+    // -------------------------------------------------- soft clouds (drifting)
+    const { im: cloudIM, list: clouds } = addClouds(scene);
+
+    // -------------------------------------------------- cottage with red roof + round windows (seeded corner)
+    { const [cx, cz] = spick([[17, -29], [-17, -29], [29, 9], [-29, 11]]);
+      addCottage(scene, groundY, cx, cz, Math.atan2(-cx, -cz) + (srnd() - .5) * .6);
     }
 
-    // -------------------------------------------------- soft clouds (one instanced mesh, drifting)
-    const CLOUDS = 5;
-    const cloudIM = new THREE.InstancedMesh(SPH, mat(0xffffff, { roughness: 1, emissive: 0xffffff, emissiveIntensity: .5 }), CLOUDS * 4);
-    const clouds = [];
-    for (let ci = 0; ci < CLOUDS; ci++) clouds.push({ x: rnd(-45, 45), y: rnd(11, 16), z: rnd(-48, 5), s: rnd(1.7, 3.2) });
-    scene.add(cloudIM);
-
-    // -------------------------------------------------- cottage with red roof + round windows, beyond the far fence
-    { const cx = 17, cz = -29, cy = groundY(cx, cz);
-      const cottage = new THREE.Group(); cottage.position.set(cx, cy, cz); cottage.rotation.y = -.55; scene.add(cottage);
-      add(new RoundedBoxGeometry(5, 3, 4, 3, .18), mat(0xfff0da, { roughness: .6 }), 0, 1.5, 0, cottage);
-      const roofM = mat(0xe8574a, { roughness: .55 });
-      const r1 = add(new RoundedBoxGeometry(5.7, .25, 2.8, 2, .08), roofM, 0, 3.95, 1.2, cottage); r1.rotation.x = .78;
-      const r2 = add(new RoundedBoxGeometry(5.7, .25, 2.8, 2, .08), roofM, 0, 3.95, -1.2, cottage); r2.rotation.x = -.78;
-      add(new RoundedBoxGeometry(.7, 1.5, .7, 2, .1), mat(0xc96f4a), 1.5, 4.4, -.7, cottage);            // chimney
-      add(new RoundedBoxGeometry(1, 1.9, .12, 2, .05), mat(0x9a6a3e), 0, .95, 2.04, cottage);            // door
-      const glassM = mat(0x9fd8ff, { roughness: .2 }), frameM = mat(0xffffff, { roughness: .4 });
-      for (const s of [-1.55, 1.55]) {
-        add(new THREE.TorusGeometry(.5, .1, 6, 14), frameM, s, 1.9, 2.04, cottage);
-        add(new THREE.CircleGeometry(.47, 14), glassM, s, 1.9, 2.02, cottage).castShadow = false;
-      }
-    }
-
-    // -------------------------------------------------- bench + bird bath by the path
-    const BATH = [1.5, -6.5];
-    { const bench = new THREE.Group(); bench.position.set(3, groundY(3, 10), 10); bench.rotation.y = 2.7; scene.add(bench);
+    // -------------------------------------------------- bench + bird bath beside the path (seeded spots)
+    const BATH = (() => {
+      const opts = [sideSpot(12, -1.9), sideSpot(15, 2.1), sideSpot(20, -2.2)]
+        .filter(([x, z]) => Math.abs(x) < 21 && Math.abs(z) < 21 && !inPondArea(x, z) && clearOf(x, z, 1.8));
+      return opts.length ? opts[0] : [1.5, -6.5];
+    })();
+    { const spot = spick([sideSpot(30, 2), sideSpot(34, -2), sideSpot(38, 2.2), sideSpot(26, -2.2)]);
+      const [bxs, bzs] = Math.abs(spot[0]) < 21 && Math.abs(spot[1]) < 21 && !inPondArea(spot[0], spot[1]) ? spot : [3, 10];
+      const bench = new THREE.Group();
+      bench.position.set(bxs, groundY(bxs, bzs), bzs); bench.rotation.y = srnd() * 6.3; scene.add(bench);
       const woodM = mat(0xb98a5a, { roughness: .8 });
       add(new RoundedBoxGeometry(2.2, .12, .7, 2, .05), woodM, 0, .62, 0, bench);
       add(new RoundedBoxGeometry(2.2, .55, .1, 2, .04), woodM, 0, 1.05, -.32, bench);
@@ -335,9 +258,9 @@ startGame({
     const bird = makeBird(scene);
     let birdT = 0, bathCd = 0;
 
-    // -------------------------------------------------- shed, watering can, wheelbarrow
-    { const [sx, sz] = SHED, sy = groundY(sx, sz), shed = new THREE.Group();
-      shed.position.set(sx, sy, sz); shed.rotation.y = .5; scene.add(shed);
+    // -------------------------------------------------- shed, watering can, wheelbarrow (shed corner is seeded)
+    { const [sx, sz] = shedPos, sy = groundY(sx, sz), shed = new THREE.Group();
+      shed.position.set(sx, sy, sz); shed.rotation.y = shedRy; scene.add(shed);
       add(new RoundedBoxGeometry(3.2, 2.2, 2.6, 3, .12), mat(0xfff3dd), 0, 1.1, 0, shed);
       const roofM = mat(0xe8574a, { roughness: .55 });
       const r1 = add(new RoundedBoxGeometry(3.7, .18, 1.9, 2, .06), roofM, 0, 2.75, .72, shed); r1.rotation.x = .72;
@@ -345,18 +268,29 @@ startGame({
       add(new RoundedBoxGeometry(.9, 1.4, .1, 2, .04), mat(0x9a6a3e), 0, .7, 1.32, shed);
       add(SPH, mat(0x9fd8ff, { roughness: .2 }), 0, 1.6, 1.32, shed).scale.setScalar(.28);
     }
-    { const wx = -12.8, wz = -16.5, wy = groundY(wx, wz); // watering can by the shed
+    { const wx = shedPos[0] - 3, wz = shedPos[1] + 2.4, wy = groundY(wx, wz); // watering can by the shed
       const can = new THREE.Group(); can.position.set(wx, wy, wz); can.rotation.y = -.8; scene.add(can);
       add(CYL, mat(0x58c9b0), 0, .42, 0, can).scale.set(.42, .8, .42);
       const sp = add(CYL, mat(0x58c9b0), .55, .62, 0, can); sp.scale.set(.09, .8, .09); sp.rotation.z = -1;
       const h = add(new THREE.TorusGeometry(.3, .05, 6, 12, Math.PI), mat(0x58c9b0), -.15, .85, 0, can);
     }
-    { const wx = -12.2, wz = -13, wy = groundY(wx, wz); // wheelbarrow by the shed
-      const wb = new THREE.Group(); wb.position.set(wx, wy, wz); wb.rotation.y = 1.9; scene.add(wb);
+    { const wx = shedPos[0] + 2.9, wz = shedPos[1] + 2.7, wy = groundY(wx, wz); // wheelbarrow by the shed
+      const wb = new THREE.Group(); wb.position.set(wx, wy, wz); wb.rotation.y = 1.9 + shedRy; scene.add(wb);
       add(new RoundedBoxGeometry(1.5, .55, 1, 3, .12), mat(0x7fb2e8), 0, .75, 0, wb);
       add(CYL, mat(0x555566), 0, .3, .7, wb).scale.set(.3, .12, .3);
       for (const s of [-1, 1]) { const leg = add(CYL, mat(0x9a6a3e), s * .55, .35, -.45, wb); leg.scale.set(.07, .7, .07); }
       for (const s of [-1, 1]) add(new RoundedBoxGeometry(.12, .12, 1.6, 2, .04), mat(0x9a6a3e), s * .55, .7, -.7, wb);
+    }
+
+    // -------------------------------------------------- this level's hero feature near the start
+    let hero = null;
+    if (heroKind === 'arch') { // the rose arch spans the path just after the start
+      const p = pathPts[7], p2 = pathPts[9];
+      hero = addHero(scene, groundY, 'arch', { x: p.x, z: p.z, ry: Math.atan2(p2.x - p.x, p2.z - p.z) });
+    } else if (heroKind === 'ducks') {
+      hero = addHero(scene, groundY, 'ducks', { pond: level.pond });
+    } else if (heroKind) {
+      hero = addHero(scene, groundY, heroKind, { x: heroSpot[0], z: heroSpot[1], ry: srnd() * 6.3 });
     }
 
     // -------------------------------------------------- pond + lily pads
@@ -464,14 +398,14 @@ startGame({
     // -------------------------------------------------- gnome easter egg (levels 5 & 10)
     let gnome = null;
     if (level.wind || level.party) {
-      const [gx, gz] = [SHED[0] + 2.6, SHED[1] + 2.8], gy = groundY(gx, gz);
+      const [gx, gz] = [shedPos[0] - .5, shedPos[1] + 3.6], gy = groundY(gx, gz);
       const g = new THREE.Group(); g.position.set(gx, gy, gz); g.rotation.y = .9; scene.add(g);
       add(new RoundedBoxGeometry(.6, .7, .45, 3, .15), mat(0x5a7fe0), 0, .35, 0, g);          // body
       add(SPH, mat(0xffd9b8), 0, .85, 0, g).scale.setScalar(.24);                              // head
       const beard = add(SPH, mat(0xffffff, { roughness: .9 }), 0, .72, .12, g); beard.scale.set(.2, .24, .14);
       add(new THREE.ConeGeometry(.2, .55, 8), mat(0xe8574a), 0, 1.2, 0, g);                   // hat
       g.traverse(o => o.castShadow = false);
-      gnome = { g, dance: 0, done: false, buds: buds.filter(b => Math.hypot(b.x - SHED[0], b.z - SHED[1]) < 6) };
+      gnome = { g, dance: 0, done: false, buds: buds.filter(b => Math.hypot(b.x - shedPos[0], b.z - shedPos[1]) < 6) };
     }
 
     // -------------------------------------------------- butterflies
@@ -492,8 +426,8 @@ startGame({
     let patch = null, fireflies = null;
     if (level.patch) patch = addVegetablePatch(scene, groundY);
     if (level.greenhouse) addGreenhouse(scene, groundY, level.greenhouse[0], level.greenhouse[1]);
-    if (level.sunflowers) addSunflowers(scene, groundY, [[SHED[0], SHED[1], 5.5]]);
-    if (level.party) addBunting(scene, groundY);
+    if (level.sunflowers) addSunflowers(scene, groundY, [[shedPos[0], shedPos[1], 5.5]]);
+    if (level.party) addBunting(scene, groundY, shedPos);
     if (level.sunset) { fireflies = addFireflies(scene); tintSunset(scene); }
 
     // -------------------------------------------------- drifting dandelion fluff (instanced)
@@ -549,7 +483,7 @@ startGame({
       const tip = add(new THREE.ConeGeometry(.22, .45, 8), am, 0, 0, .58, arrow); tip.rotation.x = Math.PI / 2; tip.castShadow = false;
     }
 
-    bee.position.set(0, 1.5, 1);
+    bee.position.set(startX, 1.5, startZ);
     // surprise: tapping the bee makes it do a happy spin with a giggle buzz
     api.onTap((raycaster) => {
       if (!api.playing || spinT > 0) return;
@@ -798,6 +732,7 @@ startGame({
 
       // --- level scenery updates
       if (patch) patch.update(dt, t);
+      if (hero) hero.update(dt, t);
       if (fireflies) fireflies.update(t);
 
       // --- dandelion fluff drifts (faster in wind)

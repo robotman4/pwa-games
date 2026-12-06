@@ -160,13 +160,13 @@ export function addSunflowers(scene, groundY, avoid = []) {
 }
 
 // ---------------------------------------------------------------- level 10: party bunting
-export function addBunting(scene, groundY) {
+export function addBunting(scene, groundY, shed = [-16, -14]) {
   // garlands around the garden edge (they must not cross the bee's flight space)
   const strings = [
     [[-22, -22], [22, -22]],
     [[-22, -22], [-22, 22]],
     [[22, -22], [22, 22]],
-    [[-16, -22], [-16, -14]], // short tail from the far fence to the shed roof area
+    [[shed[0], shed[1] < 0 ? -22 : 22], [shed[0], shed[1]]], // tail from the fence to the shed roof area
   ];
   const flagM = M(0xffffff, { roughness: .6, side: THREE.DoubleSide });
   const flags = new THREE.InstancedMesh(new THREE.ConeGeometry(.17, .34, 4), flagM, strings.length * 14);
@@ -228,4 +228,426 @@ export function makeBird(scene) {
   const wings = [-1, 1].map(s => { const w = new THREE.Mesh(SPH_LO, M(0x5a9fe0)); w.scale.set(.05, .12, .18); w.position.set(s * .18, .05, 0); g.add(w); return w; });
   g.traverse(o => o.castShadow = false);
   return { g, wings };
+}
+// ---------------------------------------------------------------- task 006: path shapes (seeded per level)
+// Control points for the pebble path. 'bridge' crosses the level-4 pond (11, 5, r4.5);
+// 'loop' circles a tree at (0.5, -4); gate shapes end at a little fence gate.
+export const PATH_SHAPES = {
+  loop: [[-15, -13], [-9, -10], [-4.5, -8], [-2.5, -4], [0.5, -2], [3.5, -4], [4.5, -8], [1, -9.5], [-2, -7], [-1, -2.5], [3, 1.5], [9, 5], [15, 9]],
+  s1:   [[-15, -12], [-8, -8], [-4, -2], [-6, 4], [0, 7], [7, 6], [11, 10], [16, 14]],
+  s2:   [[-15, 11], [-9, 7], [-11, 1], [-6, -4], [1, -5], [6, -9], [13, -12]],
+  s3:   [[15, -12], [8, -8], [4, -2], [6, 4], [0, 7], [-7, 6], [-11, 10], [-16, 14]],
+  s4:   [[15, 11], [9, 7], [11, 1], [6, -4], [-1, -5], [-6, -9], [-13, -12]],
+  gate: [[-15, 12], [-9, 8], [-3, 4], [3, 0], [9, -4], [14, -8], [18.5, -11]],
+  gate2: [[15, 12], [9, 8], [3, 4], [-3, 0], [-9, -4], [-14, -8], [-18.5, -11]],
+  bridge: [[-14, -10], [-8, -5], [-2, -1], [4, 1.5], [7.5, 3], [11, 5], [14.5, 7.5], [16.5, 11]],
+  gh:   [[13, 15], [13, 11], [13, 7.5], [13, 4.2]],
+};
+// which shape each level takes (level 7 walks straight up to the greenhouse door)
+export const PATH_ORDER = ['loop', 'gate', 's1', 'bridge', 's2', 'loop', 'gh', 'gate2', 's3', 's4'];
+
+// ---------------------------------------------------------------- task 006: hero features
+export function addHero(scene, groundY, kind, opts = {}) {
+  const { x = 0, z = 0, ry = 0, pond = null } = opts;
+  if (kind === 'ducks') return addDucks(scene, pond || [0, 0, 4]);
+  const g = new THREE.Group(); g.position.set(x, groundY(x, z), z); g.rotation.y = ry; scene.add(g);
+  let update = null;
+  if (kind === 'hive') update = addHive(g);
+  else if (kind === 'apple') update = addAppleTree(g);
+  else if (kind === 'swing') update = addSwing(g);
+  else if (kind === 'arch') addRoseArch(g);
+  else if (kind === 'laundry') update = addLaundry(g);
+  return { g, update: update || (() => {}) };
+}
+
+// a beehive home: stacked straw tiers, cone roof, dark doorway, two idle bees buzzing by
+function addHive(g) {
+  const straw = M(0xf2bd4d, { roughness: .8 });
+  for (const [w, h, y] of [[2, .72, .5], [1.72, .66, 1.16], [1.4, .6, 1.76]]) {
+    const t = new THREE.Mesh(new RoundedBoxGeometry(w, h, w * .8, 3, .22), straw);
+    t.position.y = y; g.add(t);
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.05, .75, 8), M(0xe8574a, { roughness: .6 }));
+  roof.position.y = 2.4; g.add(roof);
+  const door = new THREE.Mesh(SPH_LO, M(0x4a3320, { roughness: 1 }));
+  door.scale.set(.22, .26, .1); door.position.set(0, .48, .78); g.add(door);
+  const porch = new THREE.Mesh(new RoundedBoxGeometry(.55, .07, .5, 2, .03), M(0xb98a5a, { roughness: .9 }));
+  porch.position.set(0, .3, .95); g.add(porch);
+  for (const s of [-1, 1]) { const leg = new THREE.Mesh(CYL, M(0xb98a5a)); leg.scale.set(.05, .3, .05); leg.position.set(s * .8, .15, .6); g.add(leg); }
+  const bees = [];
+  for (let i = 0; i < 2; i++) {
+    const b = new THREE.Mesh(SPH_LO, M(0xffcf3f, { roughness: .6 }));
+    b.scale.setScalar(.09); g.add(b); bees.push(b);
+  }
+  g.traverse(o => o.castShadow = true);
+  return (dt, t) => {
+    bees.forEach((b, i) => {
+      const a = t * 2.4 + i * 3.1;
+      b.position.set(Math.cos(a) * 1.1, 1.4 + Math.sin(t * 3.3 + i) * .3, Math.sin(a) * 1.1 + .4);
+    });
+  };
+}
+
+// apple tree: fat canopy, red apples on the branches + 5 apples that drop, bounce and pop back up
+function addAppleTree(g) {
+  const trunk = new THREE.Mesh(CYL, M(0x9a6a3e, { roughness: .9 }));
+  trunk.scale.set(.35, 2.8, .35); trunk.position.y = 1.4; g.add(trunk);
+  const canopy = [[0, 3.6, 0, 2], [1.1, 3.1, .5, 1.5], [-1, 3.2, -.4, 1.6], [.2, 4.6, -.2, 1.3]];
+  for (const [x, y, z, r] of canopy) { const s = new THREE.Mesh(SPH, M(0x4aa844, { roughness: .7 })); s.scale.setScalar(r); s.position.set(x, y, z); g.add(s); }
+  const onTree = new THREE.InstancedMesh(SPH_LO, M(0xe83a3a, { roughness: .4 }), 10);
+  for (let i = 0; i < 10; i++) {
+    const a = i * 2.4, r = 1.6 + (i % 3) * .3;
+    PV.set(Math.cos(a) * r, 3.2 + (i % 4) * .6, Math.sin(a) * r); QQ.identity(); SV.setScalar(.14);
+    onTree.setMatrixAt(i, M4.compose(PV, QQ, SV));
+  }
+  onTree.castShadow = true; g.add(onTree);
+  const fallers = [];
+  for (let i = 0; i < 5; i++) {
+    const a = new THREE.Mesh(SPH_LO, M(0xe83a3a, { roughness: .4 }));
+    a.scale.setScalar(.15); a.castShadow = true; g.add(a);
+    fallers.push({ m: a, x: (i - 2) * .7 + rnd(-.2, .2), z: rnd(-.6, .6), ph: i * 1.4, y: 3.4, rest: 0 });
+  }
+  return (dt, t) => {
+    for (const f of fallers) {
+      const cyc = (t * .55 + f.ph) % 3.2; // fall (0–.8) → lie (0.8–2.4) → pop back (2.4–3.2)
+      if (cyc < .8) { f.y = 3.4 - cyc / .8 * 3.2; f.m.rotation.x += dt * 6; }
+      else if (cyc < 2.4) f.y = .15;
+      else f.y = .15 + (cyc - 2.4) / .8 * 3.2;
+      f.m.position.set(f.x, f.y, f.z);
+    }
+    g.rotation.z = Math.sin(t * .8) * .008;
+  };
+}
+
+// big tree with a branch and a swaying rope swing
+function addSwing(g) {
+  const trunk = new THREE.Mesh(CYL, M(0x9a6a3e, { roughness: .9 }));
+  trunk.scale.set(.4, 3.4, .4); trunk.position.y = 1.7; g.add(trunk);
+  for (const [x, y, z, r] of [[0, 4.2, 0, 2.1], [1.4, 3.7, .6, 1.4], [-1.2, 3.8, -.5, 1.5], [0, 5.4, .1, 1.2]]) {
+    const s = new THREE.Mesh(SPH, M(0x58b84c, { roughness: .7 })); s.scale.setScalar(r); s.position.set(x, y, z); g.add(s);
+  }
+  const woodM = M(0xb98a5a, { roughness: .85 });
+  const branch = new THREE.Mesh(CYL, woodM);
+  branch.scale.set(.13, 1.8, .13); branch.position.set(1.3, 2.9, 0); branch.rotation.z = Math.PI / 2 - .35; g.add(branch);
+  const pivot = new THREE.Group(); pivot.position.set(1.9, 2.85, 0); g.add(pivot);
+  const ropeM = M(0xd9c08a, { roughness: .9 });
+  for (const s of [-1, 1]) { const r = new THREE.Mesh(CYL, ropeM); r.scale.set(.03, 1.7, .03); r.position.set(0, -.85, s * .3); pivot.add(r); }
+  const seat = new THREE.Mesh(new RoundedBoxGeometry(.3, .08, .85, 2, .03), M(0xe8574a, { roughness: .6 }));
+  seat.position.set(0, -1.72, 0); pivot.add(seat);
+  g.traverse(o => o.castShadow = true);
+  return (dt, t) => { pivot.rotation.z = Math.sin(t * 1.4) * .28; };
+}
+
+// wooden arch covered in pink roses (spans the path)
+function addRoseArch(g) {
+  const woodM = M(0xfff6e0, { roughness: .5 });
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(CYL, woodM);
+    post.scale.set(.1, 2.5, .1); post.position.set(s * 1.35, 1.25, 0); g.add(post);
+  }
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(1.35, .1, 6, 14, Math.PI), woodM);
+  arch.position.y = 2.5; g.add(arch);
+  const roses = new THREE.InstancedMesh(SPH_LO, M(0xff7ab6, { roughness: .5 }), 16);
+  const leaves = new THREE.InstancedMesh(SPH_LO, M(0x4faf46, { roughness: .7 }), 12);
+  const rc = new THREE.Color();
+  for (let i = 0; i < 16; i++) {
+    const a = i / 15 * Math.PI;
+    const r = 1.35 + rnd(-.08, .12);
+    PV.set(Math.cos(a) * r, 2.5 + Math.sin(a) * r + rnd(-.1, .1), rnd(-.12, .12));
+    QQ.identity(); SV.setScalar(rnd(.13, .2)); roses.setMatrixAt(i, M4.compose(PV, QQ, SV));
+    rc.setHex([0xff7ab6, 0xff9dc6, 0xff5a9e][i % 3]); roses.setColorAt(i, rc);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = rnd(0, Math.PI);
+    PV.set(Math.cos(a) * 1.35 + rnd(-.15, .15), 2.5 + Math.sin(a) * 1.35 + rnd(-.2, .1), rnd(-.15, .15));
+    QQ.identity(); SV.set(.14, .07, .1); leaves.setMatrixAt(i, M4.compose(PV, QQ, SV));
+  }
+  roses.castShadow = true; g.add(roses, leaves);
+}
+
+// washing line with colorful laundry swaying in the breeze
+function addLaundry(g) {
+  const poleM = M(0xb98a5a, { roughness: .85 });
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(CYL, poleM); p.scale.set(.09, 2.6, .09); p.position.set(s * 2.3, 1.3, 0); g.add(p);
+  }
+  const line = new THREE.Mesh(CYL, M(0xffffff, { roughness: .6 }));
+  line.scale.set(.02, 4.6, .02); line.rotation.z = Math.PI / 2; line.position.y = 2.45; g.add(line);
+  const cloths = [];
+  const cols = [0xff7ab6, 0xffd23f, 0x6ab7ff, 0xfff6e0, 0xb98aff];
+  cols.forEach((c, i) => {
+    const piv = new THREE.Group(); piv.position.set(-1.6 + i * .8, 2.42, 0); g.add(piv);
+    const cloth = new THREE.Mesh(new RoundedBoxGeometry(.55, .72, .05, 2, .02), M(c, { roughness: .7 }));
+    cloth.position.y = -.4; piv.add(cloth);
+    cloths.push(piv);
+  });
+  g.traverse(o => o.castShadow = true);
+  return (dt, t) => { cloths.forEach((p, i) => { p.rotation.x = Math.sin(t * 2 + i * 1.3) * .16; p.rotation.z = Math.sin(t * 1.4 + i) * .06; }); };
+}
+
+// two ducks paddling slow circles on the pond
+function addDucks(scene, [px, pz, pr]) {
+  const ducks = [];
+  for (let i = 0; i < 2; i++) {
+    const d = new THREE.Group(); scene.add(d);
+    const body = new THREE.Mesh(SPH, M(i ? 0xffffff : 0xfff0b0, { roughness: .6 }));
+    body.scale.set(.32, .26, .42); body.position.y = .1; d.add(body);
+    const head = new THREE.Mesh(SPH, M(i ? 0xffffff : 0xfff0b0, { roughness: .6 }));
+    head.scale.setScalar(.19); head.position.set(0, .42, .28); d.add(head);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(.07, .18, 6), M(0xff9d2e, { roughness: .5 }));
+    beak.rotation.x = Math.PI / 2; beak.position.set(0, .4, .48); d.add(beak);
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(SPH_LO, M(0x222233)); e.scale.setScalar(.035); e.position.set(s * .1, .48, .38); d.add(e); }
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(.1, .22, 5), M(i ? 0xffffff : 0xfff0b0));
+    tail.rotation.x = -Math.PI / 2.5; tail.position.set(0, .22, -.4); d.add(tail);
+    d.traverse(o => o.castShadow = false);
+    ducks.push(d);
+  }
+  return { update(dt, t) {
+    ducks.forEach((d, i) => {
+      const a = t * .35 + i * Math.PI, r = pr * .5;
+      d.position.set(px + Math.cos(a) * r, -.1 + Math.sin(t * 2 + i) * .03, pz + Math.sin(a) * r);
+      d.rotation.y = -a; // paddle head-first along the circle
+    });
+  } };
+}
+
+// ================================================================ task 006: base layout pieces
+// (moved out of game.js so it stays slim — each level composes a different garden from these)
+
+const addM = (geo, m, x = 0, y = 0, z = 0, parent) => {
+  const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o;
+};
+
+// winding stone path (instanced pebbles along a spline); 'bridge' crosses the pond on a
+// wooden bridge, gate shapes end in a fence gate, 'loop' circles a tree. Returns the points.
+export function buildPath(scene, groundY, mat, kind, pond) {
+  const curve = new THREE.CatmullRomCurve3(PATH_SHAPES[kind].map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  const pts = curve.getPoints(46);
+  const onPond = (x, z) => !!pond && Math.hypot(x - pond[0], z - pond[1]) < pond[2] + 1.2;
+  const bridge = pts.map(p => onPond(p.x, p.z)); // points over the pond become bridge planks
+  const land = pts.map((p, i) => ({ p, i })).filter(o => !bridge[o.i]);
+  const im = new THREE.InstancedMesh(CYL, mat(0xcfc8bd, { roughness: .9 }), land.length * 2);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3();
+  let i = 0;
+  for (const { p } of land) for (const side of [-.4, .4]) {
+    pos.set(p.x + side + Math.sin(i * 2.7) * .25, groundY(p.x, p.z) + .05, p.z + Math.cos(i * 1.9) * .3);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i); s.set(.42, .1, .34);
+    im.setMatrixAt(i, m4.compose(pos, q, s)); i++;
+  }
+  im.receiveShadow = true; scene.add(im);
+  // wooden bridge over the pond: planks + railing posts
+  const bIdx = pts.map((p, j) => bridge[j] ? j : -1).filter(j => j >= 0);
+  if (bIdx.length) {
+    const dirOf = (j) => { const a = pts[Math.max(0, j - 1)], b = pts[Math.min(pts.length - 1, j + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+    const planks = new THREE.InstancedMesh(new RoundedBoxGeometry(1.25, .09, .42, 2, .03), mat(0xb98a5a, { roughness: .85 }), bIdx.length);
+    const posts = new THREE.InstancedMesh(CYL, mat(0x9a6a3e, { roughness: .8 }), bIdx.length * 2);
+    let pi = 0;
+    for (const j of bIdx) {
+      const { x, z } = pts[j], [dx, dz] = dirOf(j);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dx, dz));
+      pos.set(x, .32, z); s.set(1, 1, 1); planks.setMatrixAt(pi, m4.compose(pos, q, s));
+      for (const sd of [-1, 1]) {
+        q.identity(); s.set(.06, .8, .06);
+        pos.set(x + dz * .62 * sd, .62, z - dx * .62 * sd); posts.setMatrixAt(pi, m4.compose(pos, q, s));
+      }
+      pi++;
+    }
+    planks.castShadow = true; posts.castShadow = true; scene.add(planks, posts);
+  }
+  // little white gate where the path meets the fence
+  if (kind === 'gate' || kind === 'gate2') {
+    const a = pts[40], b = pts[43] || pts[42];
+    const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l;
+    const gateM = mat(0xffffff, { roughness: .45 });
+    for (const sd of [-1, 1]) {
+      const gx = a.x + nx * 1.5 * sd, gz = a.z + nz * 1.5 * sd;
+      const post = new THREE.Mesh(CYL, gateM);
+      post.scale.set(.13, 2.7, .13); post.position.set(gx, groundY(gx, gz) + 1.35, gz);
+      post.castShadow = true; scene.add(post);
+    }
+    const bar = new THREE.Mesh(new RoundedBoxGeometry(3.4, .3, .18, 2, .06), gateM);
+    bar.position.set(a.x, groundY(a.x, a.z) + 2.75, a.z);
+    bar.rotation.y = Math.atan2(dx, dz); bar.castShadow = true; scene.add(bar);
+  }
+  // leafy tree in the middle of the loop path
+  if (kind === 'loop') {
+    const ty = groundY(.5, -4);
+    const trunk = new THREE.Mesh(CYL, mat(0x9a6a3e, { roughness: .9 }));
+    trunk.scale.set(.34, 2.6, .34); trunk.position.set(.5, ty + 1.3, -4); trunk.castShadow = true; scene.add(trunk);
+    for (const [ox, oy, oz, r] of [[0, 3.4, 0, 1.9], [1, 2.9, .4, 1.3], [-.9, 3, -.3, 1.4]]) {
+      const s2 = new THREE.Mesh(SPH, mat(0x58b84c, { roughness: .7 }));
+      s2.scale.setScalar(r); s2.position.set(.5 + ox, ty + oy, -4 + oz); s2.castShadow = true; scene.add(s2);
+    }
+  }
+  return pts;
+}
+
+// merge helper: parts [{geo, matrix, color}] → one non-indexed geometry with vertex colors
+function mergeParts(parts) {
+  const pos = [], nrm = [], col = [];
+  const nm3 = new THREE.Matrix3(), v = new THREE.Vector3(), nv = new THREE.Vector3();
+  for (const { geo, matrix, color } of parts) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    const p = g.attributes.position, n = g.attributes.normal;
+    nm3.getNormalMatrix(matrix);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(matrix); pos.push(v.x, v.y, v.z);
+      nv.fromBufferAttribute(n, i).applyMatrix3(nm3).normalize(); nrm.push(nv.x, nv.y, nv.z);
+      col.push(color.r, color.g, color.b);
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return out;
+}
+
+// flower beds: dark soil (long rounded borders or round discs), wooden stakes, REAL tiny flowers.
+// beds: [[x, z, 'rect'|'round'], ...]. Returns { im, data } for the per-frame sway.
+export function addFlowerBeds(scene, groundY, mat, beds) {
+  const data = [];
+  const rect = beds.filter(b => b[2] === 'rect'), round = beds.filter(b => b[2] === 'round');
+  if (rect.length) {
+    const soil = new THREE.InstancedMesh(new RoundedBoxGeometry(2.6, .26, 1.3, 2, .08), mat(0x6b4a32, { roughness: 1 }), rect.length);
+    rect.forEach(([bx, bz], i) => {
+      PV.set(bx, groundY(bx, bz) + .09, bz); QQ.identity(); SV.set(1, 1, 1); soil.setMatrixAt(i, M4.compose(PV, QQ, SV));
+    });
+    soil.receiveShadow = true; scene.add(soil);
+    const stakeSpots = [];
+    rect.forEach(([bx, bz]) => {
+      for (let k = 0; k < 6; k++) { const x = bx - 1.2 + k * .48; stakeSpots.push([x, bz - .74], [x, bz + .74]); }
+      for (let k = 0; k < 3; k++) { const z = bz - .4 + k * .4; stakeSpots.push([bx - 1.36, z], [bx + 1.36, z]); }
+    });
+    const stakes = new THREE.InstancedMesh(new THREE.BoxGeometry(.13, .36, .13), mat(0xb98a5a, { roughness: .9 }), stakeSpots.length); // plain box: RoundedBox × 288 would blow the budget
+    stakeSpots.forEach(([x, z], i) => {
+      PV.set(x, groundY(x, z) + .13, z); QQ.identity(); SV.set(1, 1, 1); stakes.setMatrixAt(i, M4.compose(PV, QQ, SV));
+    });
+    stakes.castShadow = true; scene.add(stakes);
+  }
+  if (round.length) {
+    const soil = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.3, 1.42, .26, 14), mat(0x6b4a32, { roughness: 1 }), round.length);
+    round.forEach(([bx, bz], i) => {
+      PV.set(bx, groundY(bx, bz) + .09, bz); QQ.identity(); SV.set(1, 1, 1); soil.setMatrixAt(i, M4.compose(PV, QQ, SV));
+    });
+    soil.receiveShadow = true; scene.add(soil);
+  }
+  // one merged tiny flower: thin green stem + 5-petal head + yellow center
+  const mtx = (x, y, z, sx, sy, sz, ry = 0) => new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(sx, sy, sz));
+  const greenC = new THREE.Color(0x3f9a3a), whiteC = new THREE.Color(0xffffff), goldC = new THREE.Color(0xffd23f);
+  // tiny flowers use ultra-low-poly parts (160 instances: a 20×14 sphere here alone would be ~450k tris)
+  const PETAL = new THREE.SphereGeometry(1, 6, 4), FSTEM = new THREE.CylinderGeometry(1, 1, 1, 5);
+  const parts = [{ geo: FSTEM, matrix: mtx(0, .24, 0, .028, .48, .028), color: greenC }];
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    parts.push({ geo: PETAL, matrix: mtx(Math.cos(a) * .085, .5, Math.sin(a) * .085, .095, .035, .055, -a), color: whiteC });
+  }
+  parts.push({ geo: PETAL, matrix: mtx(0, .52, 0, .05, .04, .05), color: goldC });
+  const flowerGeo = mergeParts(parts);
+  const fl = new THREE.InstancedMesh(flowerGeo, mat(0xffffff, { roughness: .6, vertexColors: true }), beds.length * 10);
+  const FC = [0xff6fa5, 0xffd23f, 0xb98aff, 0x6ab7ff, 0xff5a5a, 0xff9d5c];
+  const fc = new THREE.Color(); let fi = 0;
+  beds.forEach(([bx, bz, kind], bi) => {
+    const by = groundY(bx, bz);
+    const spots = [];
+    if (kind === 'rect') { for (let r = 0; r < 2; r++) for (let cI = 0; cI < 5; cI++) spots.push([bx + (cI - 2) * .55, bz + (r - .5) * .55]); }
+    else {
+      for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + .4; spots.push([bx + Math.cos(a) * .5, bz + Math.sin(a) * .5]); }
+      for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; spots.push([bx + Math.cos(a) * .95, bz + Math.sin(a) * .95]); }
+    }
+    spots.forEach(([x0, z0], si) => {
+      const x = x0 + rnd(-.06, .06), z = z0 + rnd(-.06, .06);
+      data.push({ x, y: by + .2, z, ph: Math.random() * 6.3,
+        hs: rnd(.8, 1.25), tx: rnd(-.1, .1), tz: rnd(-.1, .1), ry: rnd(0, 6.3) });
+      PV.set(x, by + .2, z); QQ.setFromEuler(EE.set(0, data[fi].ry, 0)); SV.set(1, 1, 1);
+      fl.setMatrixAt(fi, M4.compose(PV, QQ, SV));
+      fc.setHex(FC[(bi + si) % FC.length]); fl.setColorAt(fi, fc); fi++;
+    });
+  });
+  fl.castShadow = false; scene.add(fl);
+  return { im: fl, data };
+}
+
+// white picket fence (2 instanced meshes)
+export function addFence(scene, groundY) {
+  const posts = [], F = 23, step = 1.15;
+  for (let v = -F; v <= F; v += step) { posts.push([v, -F], [v, F], [-F, v], [F, v]); }
+  // plain boxes: at 14 cm wide the rounded corners are invisible, and RoundedBox(seg2) would be 300 tris each
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, .75, .07), M(0xffffff, { roughness: .4 }), posts.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
+  posts.forEach(([x, z], i) => { pos.set(x, groundY(x, z) + .37, z); im.setMatrixAt(i, m4.compose(pos, q, s)); });
+  im.castShadow = true; scene.add(im);
+  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .09, .05), M(0xf2f2f2), 16);
+  let i = 0;
+  for (const [x, z, ry, len] of [[0, -F, 0, 2 * F], [0, F, 0, 2 * F], [-F, 0, Math.PI / 2, 2 * F], [F, 0, Math.PI / 2, 2 * F]])
+    for (const h of [.25, .55]) {
+      pos.set(x, groundY(x, z) + h, z); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry); s.set(len, 1, 1);
+      rails.setMatrixAt(i++, m4.compose(pos, q, s));
+    }
+  scene.add(rails);
+}
+
+// tall round trees + rounded hedges behind the fence (instanced)
+export function addBorderTrees(scene, groundY) {
+  const treeSpots = [[-14, -28], [-2, -30], [7, -29], [23, -21], [28, -6], [26, 8], [24, 20], [-25, -18], [-28, -2], [-25, 10], [-16, 27], [2, 30], [15, 27]];
+  const trunkIM = new THREE.InstancedMesh(CYL, M(0x9a6a3e, { roughness: .9 }), treeSpots.length);
+  const leafIM = new THREE.InstancedMesh(SPH, M(0xffffff, { roughness: .7 }), treeSpots.length * 3);
+  const lc = new THREE.Color(); let li = 0;
+  treeSpots.forEach(([tx, tz], i) => {
+    const ty = groundY(tx, tz), th = 2.2 + (i % 3) * .6;
+    PV.set(tx, ty + th / 2, tz); QQ.identity(); SV.set(.32, th, .32); trunkIM.setMatrixAt(i, M4.compose(PV, QQ, SV));
+    for (let k = 0; k < 3; k++) {
+      PV.set(tx + Math.sin(i * 2.1 + k * 2.4) * .9, ty + th + .7 + k * 1.05, tz + Math.cos(i * 1.7 + k * 2.1) * .9);
+      SV.setScalar(1.8 - k * .35); leafIM.setMatrixAt(li, M4.compose(PV, QQ, SV));
+      lc.setHex([0x58b84c, 0x4aa844, 0x67c957][(i + k) % 3]); leafIM.setColorAt(li, lc); li++;
+    }
+  });
+  trunkIM.castShadow = true; leafIM.castShadow = true; scene.add(trunkIM, leafIM);
+  const hedgeSpots = [[-16, -25, 0], [-9, -25.5, 0], [10, -25.5, 0], [17, -24.5, 0], [-25.5, 15, Math.PI / 2], [25.5, 15, Math.PI / 2]];
+  const him = new THREE.InstancedMesh(new RoundedBoxGeometry(6.5, 1.7, 1.5, 3, .55), M(0x4faf46, { roughness: .7 }), hedgeSpots.length);
+  hedgeSpots.forEach(([hx, hz, ry], i) => {
+    PV.set(hx, groundY(hx, hz) + .75, hz); QQ.setFromEuler(EE.set(0, ry, 0)); SV.set(1, 1, 1);
+    him.setMatrixAt(i, M4.compose(PV, QQ, SV));
+  });
+  him.castShadow = true; scene.add(him);
+}
+
+// fluffy bushes: clusters of overlapping spheres, one instanced mesh
+export function addBushes(scene, groundY, spots) {
+  const blobs = [];
+  for (const [bx, bz] of spots) { const n = 4 + (blobs.length % 3);
+    for (let i = 0; i < n; i++) blobs.push([bx + Math.sin(i * 2.4) * .7, bz + Math.cos(i * 1.7) * .7, .55 + (i % 3) * .18]); }
+  const im = new THREE.InstancedMesh(SPH, M(0x58b84c, { roughness: .7 }), blobs.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), s = new THREE.Vector3();
+  blobs.forEach(([x, z, r], i) => { pos.set(x, groundY(x, z) + r * .6, z); s.setScalar(r); im.setMatrixAt(i, m4.compose(pos, q, s)); });
+  im.castShadow = true; scene.add(im);
+}
+
+// cottage with red roof + round windows (faces the garden)
+export function addCottage(scene, groundY, cx, cz, ry) {
+  const cy = groundY(cx, cz);
+  const cottage = new THREE.Group(); cottage.position.set(cx, cy, cz); cottage.rotation.y = ry; scene.add(cottage);
+  addM(new RoundedBoxGeometry(5, 3, 4, 3, .18), M(0xfff0da, { roughness: .6 }), 0, 1.5, 0, cottage);
+  const roofM = M(0xe8574a, { roughness: .55 });
+  const r1 = addM(new RoundedBoxGeometry(5.7, .25, 2.8, 2, .08), roofM, 0, 3.95, 1.2, cottage); r1.rotation.x = .78;
+  const r2 = addM(new RoundedBoxGeometry(5.7, .25, 2.8, 2, .08), roofM, 0, 3.95, -1.2, cottage); r2.rotation.x = -.78;
+  addM(new RoundedBoxGeometry(.7, 1.5, .7, 2, .1), M(0xc96f4a), 1.5, 4.4, -.7, cottage);            // chimney
+  addM(new RoundedBoxGeometry(1, 1.9, .12, 2, .05), M(0x9a6a3e), 0, .95, 2.04, cottage);            // door
+  const glassM = M(0x9fd8ff, { roughness: .2 }), frameM = M(0xffffff, { roughness: .4 });
+  for (const s of [-1.55, 1.55]) {
+    addM(new THREE.TorusGeometry(.5, .1, 6, 14), frameM, s, 1.9, 2.04, cottage);
+    addM(new THREE.CircleGeometry(.47, 14), glassM, s, 1.9, 2.02, cottage).castShadow = false;
+  }
+}
+
+// soft clouds (one instanced mesh). Returns { im, list } — drift the list each frame.
+export function addClouds(scene) {
+  const CLOUDS = 5;
+  const im = new THREE.InstancedMesh(SPH, M(0xffffff, { roughness: 1, emissive: 0xffffff, emissiveIntensity: .5 }), CLOUDS * 4);
+  const list = [];
+  for (let ci = 0; ci < CLOUDS; ci++) list.push({ x: rnd(-45, 45), y: rnd(11, 16), z: rnd(-48, 5), s: rnd(1.7, 3.2) });
+  scene.add(im);
+  return { im, list };
 }
