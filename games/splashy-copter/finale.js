@@ -7,9 +7,57 @@
 // Kept separate from game.js so levels 1–10 stay untouched.
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
 import { makeCopter } from './copter.js';
-import { makeBirds } from './streets.js';
 import { makeChibi } from '../../shared/toys.js';
 import { startMusic } from '../../shared/music.js';
+
+// Proper little seagulls: white body, grey flapping wings, orange beak — instanced, 4 draw calls.
+function makeSeagulls(THREE, scene, count, { rand, S, FLY_H }) {
+  const n = Math.max(1, count);
+  const bodyGeo = new THREE.SphereGeometry(.26, 10, 8);
+  bodyGeo.scale(1.3, .75, .8);                                // stretched into a little bird
+  const bodyIM = new THREE.InstancedMesh(bodyGeo, S(0xffffff, { roughness: .5 }), n);
+  const wingIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.8, .05, .32).translate(.4, 0, 0), S(0xb9c6d2), n * 2);
+  const tipIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.22, .045, .26).translate(.11, 0, 0), S(0x6b7683), n * 2);
+  const beakIM = new THREE.InstancedMesh(new THREE.ConeGeometry(.07, .22, 6).rotateX(Math.PI / 2), S(0xff8c1a), n);
+  for (const im of [bodyIM, wingIM, tipIM, beakIM]) {
+    im.frustumCulled = false;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(im);
+  }
+  const birds = [];
+  for (let i = 0; i < count; i++) {
+    birds.push({
+      a: rand(0, 6.3), r: rand(7, 15), sp: rand(.22, .4) * (i % 2 ? 1 : -1),
+      cx: rand(-8, 8), cz: rand(6, 20), ph: rand(0, 6), y: FLY_H + rand(-.6, .6),
+    });
+  }
+  const dm = new THREE.Object3D(), wd = new THREE.Object3D(), td = new THREE.Object3D(), bd = new THREE.Object3D(), mw = new THREE.Matrix4();
+  return (dt, time, copterPos, onHit, onBump) => {
+    birds.forEach((b, i) => {
+      b.a += b.sp * dt;
+      const x = b.cx + Math.cos(b.a) * b.r, z = b.cz + Math.sin(b.a) * b.r;
+      const yaw = -b.a - Math.PI / 2 * Math.sign(b.sp);
+      const y = b.y + Math.sin(time * 1.3 + b.ph) * .3;
+      dm.position.set(x, y, z); dm.rotation.set(0, yaw, Math.sign(b.sp) * .12); dm.scale.setScalar(1);
+      dm.updateMatrix(); bodyIM.setMatrixAt(i, dm.matrix);
+      bd.position.set(0, .03, .32); bd.rotation.set(0, 0, 0); bd.scale.setScalar(1); bd.updateMatrix();
+      mw.multiplyMatrices(dm.matrix, bd.matrix); beakIM.setMatrixAt(i, mw);
+      const flap = Math.sin(time * 7 + b.ph) * .5;
+      for (const s of [1, -1]) {
+        const k = i * 2 + (s > 0 ? 0 : 1);
+        // right wing: flap around z; left wing: same flap, then mirrored with a Y-turn
+        wd.position.set(0, .06, 0); wd.rotation.set(0, s > 0 ? 0 : Math.PI, flap); wd.scale.setScalar(1);
+        wd.updateMatrix();
+        mw.multiplyMatrices(dm.matrix, wd.matrix); wingIM.setMatrixAt(k, mw);
+        td.position.set(.76, 0, 0); td.rotation.set(0, 0, 0); td.scale.setScalar(1); td.updateMatrix();
+        mw.multiplyMatrices(wd.matrix, td.matrix); mw.premultiply(dm.matrix); tipIM.setMatrixAt(k, mw);
+      }
+      const d = Math.hypot(x - copterPos.x, b.y - copterPos.y, z - copterPos.z);
+      if (d < 1.8 && onHit()) onBump(copterPos);
+    });
+    for (const im of [bodyIM, wingIM, tipIM, beakIM]) im.instanceMatrix.needsUpdate = true;
+  };
+}
 
 let music = null;
 export function stopFinaleMusic() { if (music) { music.stop(); music = null; } }
@@ -198,9 +246,70 @@ export function buildFinale(api, level, levelIndex) {
     // land (z < 15), sand strip, and a big sea that runs off to the horizon
     const land = new THREE.Mesh(new THREE.PlaneGeometry(320, 200).rotateX(-Math.PI / 2), S(0x7ccf5a));
     land.position.z = -85; land.receiveShadow = true; scene.add(land);
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(320, 220).rotateX(-Math.PI / 2),
-      S(0x3d9bff, { roughness: .15, metalness: .2 }));
-    sea.position.set(0, .04, 125); scene.add(sea);
+    // far flat sea to the horizon + a near sea with gentle vertex-displaced waves
+    const farSea = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2),
+      S(0x3aa8e0, { roughness: .3 }));
+    farSea.position.set(0, .01, 335); scene.add(farSea);
+    const SEA_SX = 48, SEA_SZ = 18;
+    const seaGeo = new THREE.PlaneGeometry(220, 70, SEA_SX, SEA_SZ).rotateX(-Math.PI / 2);
+    seaGeo.translate(0, 0, 50);                                          // covers z 15..85
+    const seaMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .25, metalness: .1 });
+    const sea = new THREE.Mesh(seaGeo, seaMat);
+    sea.position.y = .04; scene.add(sea);
+    const seaPos = seaGeo.attributes.position;
+    const seaCol = new THREE.BufferAttribute(new Float32Array(seaPos.count * 3), 3);
+    seaGeo.setAttribute('color', seaCol);
+    const baseC = new THREE.Color(0x3aa8e0), crestC = new THREE.Color(0x8fd6f5), tmpCol = new THREE.Color();
+    const waveH = (x, z, t) => Math.sin(x * .32 + t * 1.1) * .13 + Math.sin(z * .45 - t * .8) * .1
+      + Math.sin((x + z) * .18 + t * .55) * .07;
+    const writeSea = t => {
+      for (let i = 0; i < seaPos.count; i++) {
+        const h = waveH(seaPos.getX(i), seaPos.getZ(i), t);
+        seaPos.setY(i, h);
+        tmpCol.copy(baseC).lerp(crestC, Math.max(0, Math.min(1, h / .22 + .15)));
+        seaCol.setXYZ(i, tmpCol.r, tmpCol.g, tmpCol.b);
+      }
+      seaPos.needsUpdate = true; seaCol.needsUpdate = true;
+      seaGeo.computeVertexNormals();
+    };
+    // white foam dots lapping along the beach
+    const FOAM = 30;
+    const foamIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.5, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .85 }), FOAM);
+    foamIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    foamIM.frustumCulled = false; scene.add(foamIM);
+    const foamSpots = [];
+    for (let i = 0; i < FOAM; i++) foamSpots.push({
+      x: -50 + i * (100 / (FOAM - 1)) + rand(-1.2, 1.2), z: 15.35 + rand(-.25, .45), ph: rand(0, 6), s: rand(.7, 1.4),
+    });
+    const writeFoam = t => {
+      foamSpots.forEach((f, i) => {
+        const p = 1 + Math.sin(t * 1.6 + f.ph) * .3;
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(f.x, .1, f.z + Math.sin(t * 1.1 + f.ph) * .18);
+        dummy.scale.set(f.s * p, .16, f.s * .7);
+        dummy.updateMatrix(); foamIM.setMatrixAt(i, dummy.matrix);
+      });
+      foamIM.instanceMatrix.needsUpdate = true;
+    };
+    // sun sparkles twinkling on the water
+    const SPARK = 18;
+    const sparkIM = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.14),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), SPARK);
+    sparkIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    sparkIM.frustumCulled = false; scene.add(sparkIM);
+    const sparks = [];
+    for (let i = 0; i < SPARK; i++) sparks.push({ x: rand(-28, 28), z: rand(17, 40), ph: rand(0, 6) });
+    const writeSparkles = t => {
+      sparks.forEach((s, i) => {
+        const tw = Math.pow(Math.max(0, Math.sin(t * 2.2 + s.ph)), 6);
+        dummy.rotation.set(0, t + s.ph, 0);
+        dummy.position.set(s.x, .3 + waveH(s.x, s.z, t), s.z);
+        dummy.scale.setScalar(Math.max(.001, tw));
+        dummy.updateMatrix(); sparkIM.setMatrixAt(i, dummy.matrix);
+      });
+      sparkIM.instanceMatrix.needsUpdate = true;
+    };
     const sand = new THREE.Mesh(new THREE.PlaneGeometry(320, 4.6).rotateX(-Math.PI / 2), S(0xf2dc9e));
     sand.position.set(0, .02, 12.8); sand.receiveShadow = true; scene.add(sand);
 
@@ -215,8 +324,8 @@ export function buildFinale(api, level, levelIndex) {
     const fireHouses = new Set([1, 5, 8, 10, 14]);
     for (const h of houses) {
       h.fire = fireHouses.has(h.i);
-      h.w = rand(4.2, 4.6); h.d = rand(4, 4.4);
-      h.h = h.fire ? 3.1 : rand(2.6, 3.6);
+      h.w = h.fire ? rand(4.0, 4.4) : rand(3.0, 3.6); h.d = rand(3.6, 4.2);
+      h.h = h.fire ? 3.1 : rand(3.0, 4.4);
       h.col = pick(HOUSE_COLS); h.roofCol = pick(ROOF_COLS);
       h.roofH = h.fire ? 0 : rand(.7, 1);
       addPad(h.x, h.z, h.w / 2 + .3, h.d / 2 + .3, h.h + .45);
@@ -239,7 +348,8 @@ export function buildFinale(api, level, levelIndex) {
         dummy.scale.set((h.w + .2) / 1.3, rs, h.d + .2); dummy.updateMatrix();
         roofIM.setMatrixAt(h.i, dummy.matrix); roofIM.setColorAt(h.i, new THREE.Color(h.roofCol));
       } else roofIM.setMatrixAt(h.i, zeroM);
-      for (const side of [-1.1, 1.1]) wins.push([h.x + side, 2, h.z + h.d / 2 + .03]);   // windows face the sea
+      for (const side of [-h.w / 4, h.w / 4]) wins.push([h.x + side, h.fire ? 2 : 2.3, h.z + h.d / 2 + .03]);   // windows face the sea
+      if (!h.fire) wins.push([h.x, h.h - .7, h.z + h.d / 2 + .03]);                                            // loft window under the point
       doors.push([h.x, .75, h.z + h.d / 2 + .05]);
     });
     bodyIM.instanceColor.needsUpdate = roofIM.instanceColor.needsUpdate = true;
@@ -291,37 +401,109 @@ export function buildFinale(api, level, levelIndex) {
     scene.add(plankIM, postIM);
     addPad(PIER_X, (PIER_Z0 + PIER_Z1) / 2, 1.6, (PIER_Z1 - PIER_Z0) / 2, DECK_Y + .1);
 
-    // ---- boats bobbing in the harbor (hull + cabin + mast, instanced) ----
+    // ---- bunting: little colorful flags strung along the pier between tall posts ----
+    const BZ_A = PIER_Z0 + 1.5, BZ_B = PIER_Z1 - 2, BUNT_N = 7;
+    const poleIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.07, .09, 2.6, 6), S(0xfff6e8), 4);
+    const knobIM = new THREE.InstancedMesh(new THREE.SphereGeometry(.12, 8, 6), S(0xe8433f), 4);
+    poleIM.frustumCulled = knobIM.frustumCulled = false;
+    let ki = 0;
+    for (const z of [BZ_A, BZ_B]) for (const s of [-1.35, 1.35]) {
+      dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
+      dummy.position.set(PIER_X + s, DECK_Y + 1.3, z); dummy.updateMatrix(); poleIM.setMatrixAt(ki, dummy.matrix);
+      dummy.position.set(PIER_X + s, DECK_Y + 2.65, z); dummy.updateMatrix(); knobIM.setMatrixAt(ki++, dummy.matrix);
+    }
+    scene.add(poleIM, knobIM);
+    const bunting = new THREE.InstancedMesh(new THREE.PlaneGeometry(.36, .44).translate(0, -.22, 0),
+      S(0xffffff, { side: THREE.DoubleSide }), BUNT_N * 2);
+    bunting.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    bunting.frustumCulled = false; scene.add(bunting);
+    const buntSpots = [];
+    for (const s of [-1.35, 1.35]) for (let k = 0; k < BUNT_N; k++) {
+      const p = k / (BUNT_N - 1);
+      buntSpots.push({ x: PIER_X + s, z: BZ_A + (BZ_B - BZ_A) * p, y: DECK_Y + 2.55 - Math.sin(p * Math.PI) * .55, ph: rand(0, 6) });
+    }
+    buntSpots.forEach((b, i) => bunting.setColorAt(i, new THREE.Color(RAINBOW[i % RAINBOW.length])));
+    bunting.instanceColor.needsUpdate = true;
+    const writeBunting = t => {
+      buntSpots.forEach((b, i) => {
+        dummy.rotation.set(0, Math.PI / 2, Math.sin(t * 2.5 + b.ph) * .2);
+        dummy.scale.setScalar(1);
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.updateMatrix(); bunting.setMatrixAt(i, dummy.matrix);
+      });
+      bunting.instanceMatrix.needsUpdate = true;
+    };
+    writeBunting(0);
+
+    // ---- stacked crates + barrels by the pier head ----
+    const CRATE_COLS = [0xd9a05a, 0xbf8a52, 0xe0b070];
+    const BARREL_COLS = [0x8d6e63, 0xe8433f, 0x3f6fd8];
+    const crateIM = new THREE.InstancedMesh(new RoundedBoxGeometry(.78, .78, .78, 2, .08), S(0xffffff), 7);
+    const barrelIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.3, .36, .85, 10), S(0xffffff), 5);
+    crateIM.castShadow = barrelIM.castShadow = true;
+    crateIM.frustumCulled = barrelIM.frustumCulled = false;
+    const CRATES = [[-.85, .42, 13.4], [-.85, 1.22, 13.5], [-.1, .42, 13.9], [.75, .42, 13.3], [-.8, .42, 14.5], [.6, .42, 14.7], [.55, 1.22, 14.65]];
+    CRATES.forEach(([cx, cy, cz], i) => {
+      dummy.rotation.set(0, rand(-.4, .4), 0); dummy.scale.setScalar(1);
+      dummy.position.set(PIER_X + cx, DECK_Y + cy, cz); dummy.updateMatrix();
+      crateIM.setMatrixAt(i, dummy.matrix);
+      crateIM.setColorAt(i, new THREE.Color(CRATE_COLS[i % CRATE_COLS.length]));
+    });
+    [[-1.0, 15.6], [1.0, 15.4], [1.05, 12.9], [-.35, 15.2], [.2, 12.85]].forEach(([bx, bz], i) => {
+      dummy.rotation.set(0, rand(0, 3), 0); dummy.scale.setScalar(1);
+      dummy.position.set(PIER_X + bx, DECK_Y + .45, bz); dummy.updateMatrix();
+      barrelIM.setMatrixAt(i, dummy.matrix);
+      barrelIM.setColorAt(i, new THREE.Color(BARREL_COLS[i % BARREL_COLS.length]));
+    });
+    crateIM.instanceColor.needsUpdate = barrelIM.instanceColor.needsUpdate = true;
+    scene.add(crateIM, barrelIM);
+
+    // ---- cute toy boats bobbing in the harbor (hull + white trim + cabin + portholes + mast + flag) ----
     const BOAT_POS = [[-6, 19.5], [-13, 25], [12.5, 18], [2, 26]];
-    const BOAT_COLS = [0xe8433f, 0x3fa7a0, 0xffc83d, 0x5b7fb5];
-    const hullIM = new THREE.InstancedMesh(new RoundedBoxGeometry(3.2, .95, 1.7, 2, .32), S(0xffffff), BOAT_POS.length);
-    const cabinIM = new THREE.InstancedMesh(new RoundedBoxGeometry(1.2, .85, 1.25, 2, .2), S(0xfff6e8), BOAT_POS.length);
-    const mastIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.05, .07, 2.4, 6), S(0x8d6e63), BOAT_POS.length);
-    for (const im of [hullIM, cabinIM, mastIM]) {
+    const BOAT_COLS = [0xe8433f, 0xf7f4ee, 0x3f6fd8, 0xe8433f];
+    const NBT = BOAT_POS.length;
+    const hullIM = new THREE.InstancedMesh(new RoundedBoxGeometry(3.2, .95, 1.7, 2, .32), S(0xffffff), NBT);
+    const trimIM = new THREE.InstancedMesh(new THREE.BoxGeometry(3.3, .16, 1.78), S(0xf7f4ee), NBT);
+    const cabinIM = new THREE.InstancedMesh(new RoundedBoxGeometry(1.2, .85, 1.25, 2, .2), S(0xfff6e8), NBT);
+    const portIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.15, .15, .1, 10).rotateZ(Math.PI / 2),
+      S(0x9fd4ff, { emissive: 0x223a55, roughness: .2 }), NBT * 2);
+    const mastIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.05, .07, 2.4, 6), S(0x8d6e63), NBT);
+    const flagIM = new THREE.InstancedMesh(new THREE.BoxGeometry(.5, .3, .04), S(0xffffff), NBT);
+    for (const im of [hullIM, trimIM, cabinIM, portIM, mastIM, flagIM]) {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false; scene.add(im);
     }
     boats = BOAT_POS.map(([x, z], i) => ({ x, z, ry: rand(-.5, .5) + (i % 2 ? .3 : -.2), ph: rand(0, 6), y: .05 }));
     boats.forEach((b, i) => hullIM.setColorAt(i, new THREE.Color(BOAT_COLS[i])));
-    hullIM.instanceColor.needsUpdate = true;
+    boats.forEach((b, i) => flagIM.setColorAt(i, new THREE.Color(RAINBOW[i % RAINBOW.length])));
+    hullIM.instanceColor.needsUpdate = flagIM.instanceColor.needsUpdate = true;
+    const bp = new THREE.Object3D();                          // boat parent: bobs + rolls on the waves
+    const bpd = new THREE.Object3D(), bpm = new THREE.Matrix4();
+    const part = (im, idx, x, y, z, ry = 0) => {
+      bpd.position.set(x, y, z); bpd.rotation.set(0, ry, 0); bpd.scale.setScalar(1); bpd.updateMatrix();
+      bpm.multiplyMatrices(bp.matrix, bpd.matrix); im.setMatrixAt(idx, bpm);
+    };
     const writeBoats = time => {
       for (let i = 0; i < boats.length; i++) {
         const b = boats[i];
         b.y = .05 + Math.sin(time * 1.4 + b.ph) * .07;
-        dummy.rotation.set(Math.sin(time * 1.1 + b.ph) * .04, b.ry, Math.sin(time * 1.7 + b.ph) * .05);
-        dummy.scale.setScalar(1);
-        dummy.position.set(b.x, b.y + .48, b.z); dummy.updateMatrix(); hullIM.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(b.x - Math.cos(b.ry) * .8, b.y + 1.35, b.z + Math.sin(b.ry) * .8); dummy.updateMatrix();
-        cabinIM.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(b.x + Math.cos(b.ry) * .9, b.y + 2.1, b.z - Math.sin(b.ry) * .9); dummy.updateMatrix();
-        mastIM.setMatrixAt(i, dummy.matrix);
+        bp.position.set(b.x, b.y, b.z);
+        bp.rotation.set(Math.sin(time * 1.1 + b.ph) * .04, b.ry, Math.sin(time * 1.7 + b.ph) * .05);
+        bp.updateMatrix();
+        part(hullIM, i, 0, .48, 0);
+        part(trimIM, i, 0, .78, 0);
+        part(cabinIM, i, -.8, 1.35, 0);
+        part(portIM, i * 2, -.17, 1.42, -.3);                 // round windows on the cabin front
+        part(portIM, i * 2 + 1, -.17, 1.42, .3);
+        part(mastIM, i, .9, 2.1, 0);
+        part(flagIM, i, 1.17, 3.0, 0, Math.sin(time * 5 + b.ph) * .5);   // little flag flapping
       }
-      hullIM.instanceMatrix.needsUpdate = cabinIM.instanceMatrix.needsUpdate = mastIM.instanceMatrix.needsUpdate = true;
+      for (const im of [hullIM, trimIM, cabinIM, portIM, mastIM, flagIM]) im.instanceMatrix.needsUpdate = true;
     };
     writeBoats(0);
 
-    // ---- the lighthouse on its rocky point ----
-    const LX = -16, LZ = 27;
+    // ---- red-and-white striped lighthouse on its rocky point (near the start, lamp sweeping) ----
+    const LX = -17, LZ = 22;
     const rockIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), S(0x9a958c), 5);
     rockIM.frustumCulled = false;
     for (let i = 0; i < 5; i++) {
@@ -332,15 +514,29 @@ export function buildFinale(api, level, levelIndex) {
     }
     scene.add(rockIM);
     const lhParts = [
-      [new THREE.CylinderGeometry(1, 1.4, 3.4, 10), S(0xffffff), 1.9],
-      [new THREE.CylinderGeometry(.85, .95, 1.1, 10), S(0xe8433f), 4.1],
-      [new THREE.CylinderGeometry(.7, .8, 1.1, 10), S(0xffffff), 5.2],
-      [new THREE.SphereGeometry(.5, 10, 8), S(0xfff0a0, { emissive: 0xffc94d, emissiveIntensity: 1.6 }), 6.15],
-      [new THREE.ConeGeometry(.75, .8, 8), S(0xe8433f), 6.9],
+      [new THREE.CylinderGeometry(.95, 1.35, 2.2, 12), S(0xffffff), 1.5],
+      [new THREE.CylinderGeometry(.82, .95, 1.1, 12), S(0xe8433f), 3.15],   // red stripe
+      [new THREE.CylinderGeometry(.7, .82, 1.1, 12), S(0xffffff), 4.25],
+      [new THREE.CylinderGeometry(.92, .78, .28, 12), S(0x51606e), 4.95],   // gallery
+      [new THREE.SphereGeometry(.45, 10, 8), S(0xfff0a0, { emissive: 0xffc94d, emissiveIntensity: 2 }), 5.45],
+      [new THREE.ConeGeometry(.68, .75, 8), S(0xe8433f), 6.15],
     ];
     for (const [geo, mat, y] of lhParts) {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(LX, y, LZ); m.castShadow = true; scene.add(m);
+    }
+    // two soft beams sweeping slowly from the lamp
+    const beamG = new THREE.Group();
+    beamG.position.set(LX, 5.45, LZ); scene.add(beamG);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3b0, transparent: true, opacity: .16, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    });
+    for (const dir of [1, -1]) {
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, .06, 9, 10, 1, true), beamMat);
+      beam.rotation.z = dir * -Math.PI / 2;
+      beam.position.x = dir * 4.6;
+      beamG.add(beam);
     }
 
     // ---- the refill buoy (marker only — any water refills) ----
@@ -349,11 +545,16 @@ export function buildFinale(api, level, levelIndex) {
     buoyBody.position.set(BUOY.x, .5, BUOY.z); buoyTop.position.set(BUOY.x, 1.05, BUOY.z);
     scene.add(buoyBody, buoyTop);
 
-    // ---- seagulls circling the harbor ----
-    const updateBirds = makeBirds(THREE, scene, level.birds || 4, { rand, S, FLY_H });
+    // ---- seagulls gliding over the harbor (proper little birds, see makeSeagulls below) ----
+    const updateBirds = makeSeagulls(THREE, scene, level.birds || 4, { rand, S, FLY_H });
 
     updateWorld = (dt, time, copterPos, onHit, onBump) => {
+      writeSea(time);
+      writeFoam(time);
+      writeSparkles(time);
       writeBoats(time);
+      writeBunting(time);
+      beamG.rotation.y = time * .5;                           // the lighthouse lamp sweeps
       buoyBody.position.y = .5 + Math.sin(time * 1.6) * .08;
       buoyTop.position.y = 1.05 + Math.sin(time * 1.6) * .08;
       updateBirds(dt, time, copterPos, onHit, onBump);
@@ -366,7 +567,10 @@ export function buildFinale(api, level, levelIndex) {
     ? [[-9.5, -6.5], [2.5, -8], [8.5, -4.5], [-5, -1.5], [10.5, 5.5], [-12, 10.5], [17, 6.5], [-1, -4], [3, 6]]
       .map(([x, z]) => ({ x, z, y: .3 }))
     : [
-      ...[0, 2].map(i => ({ x: boats[i].x, z: boats[i].z, y: 1.15, boat: i })),  // on boat decks
+      ...[0, 2].map(i => ({                                        // on the FORE decks of the boats
+        x: boats[i].x + Math.cos(boats[i].ry) * 1.0, z: boats[i].z - Math.sin(boats[i].ry) * 1.0,
+        y: 1.05, boat: i,
+      })),
       { x: PIER_X, z: 17, y: DECK_Y + .1 }, { x: PIER_X, z: 23.5, y: DECK_Y + .1 },  // on the pier
       ...houses.filter(h => h.fire).map(h => ({ x: h.x, z: h.z, y: h.h + .02 })),     // flat rooftops
     ];
@@ -630,7 +834,7 @@ export function buildFinale(api, level, levelIndex) {
       updateWorld(dt, api.time, copter.position, () => api.hit(), p => api.burst(p, [0xffffff, 0xffcccc]));
 
       // boat fires bob with their boat
-      for (const f of fires) if (f.boat !== undefined) f.y = boats[f.boat].y + 1.05;
+      for (const f of fires) if (f.boat !== undefined) f.y = boats[f.boat].y + 1.0;
 
       // ring follows the copter, sitting on roof / pier / ground / water
       ring.position.x = copter.position.x; ring.position.z = copter.position.z;
