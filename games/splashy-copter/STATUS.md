@@ -10,6 +10,11 @@ iteration: 1
 - [ ] Juice: sounds, bursts, bounces on every action
 ## Log
 
+## 012 — finale levels 11 & 12 (levels 1–10 untouched)
+- New `finale.js` module with two themed worlds sharing the copter/spray/tank core: harbor town (lighthouse, bobbing boats, seagulls, fires on boat decks + pier, refill anywhere on the sea, par 120) and snowy mountain village (snow-capped chalets, pines, ski lift, campfires, water freezes into snowflake bursts, villagers build a snowman in the pilot's hat at the end, par 130).
+- `game.js`: 2 new level entries + early dispatch on `level.theme`; `stopFinaleMusic()` hook so only one music instance is ever alive.
+- Bot wins both in ~21 s (2.5×par limit 300/325 s); 85 / 131 draw calls, ~51k / ~68k triangles. Test PASS, 12 levels.
+
 ## 009 — final polish
 - Countryside ring around the town (fields, hedges, hills, farm houses, trees) + 400-long river: no world edge visible.
 - Level 1: copter starts facing the two close fires, 1.4× bouncing arrow, extra-big first-PERFECT celebration.

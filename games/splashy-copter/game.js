@@ -6,6 +6,7 @@ import { buildHouseDetails } from './houses.js';
 import { makeBuildingGhosts } from './ghosts.js';
 import { makeCars, makeBirds } from './streets.js';
 import { buildRooftopDetails } from './rooftops.js';
+import { buildFinale, stopFinaleMusic } from './finale.js';
 import { makeChibi } from '../../shared/toys.js';
 import { startMusic } from '../../shared/music.js';
 
@@ -30,6 +31,9 @@ const levels = [
   { par: 90, fires: [[0, 0], [2, 0], [4, 0], [0, 2], [4, 2], [0, 4], [2, 4], [4, 4]], birds: 5, tank: true, lakes: 2 },
   { par: 95, fires: [[0, 1], [2, 0], [4, 1], [1, 2], [3, 2], [0, 4], [2, 3], [4, 4]], birds: 3, tank: true, balloons: 3 },
   { par: 120, fires: [[0, 0], [1, 0], [3, 0], [4, 0], [0, 2], [4, 2], [0, 4], [1, 4], [3, 4], [4, 4]], birds: 5, tank: true, balloons: 2, evening: true },
+  // finale levels live in finale.js (harbor town + snowy mountain village)
+  { par: 120, theme: 'harbor', birds: 4 },
+  { par: 130, theme: 'snow' },
 ];
 
 const cellPos = (c, r) => [(c - (N - 1) / 2) * PITCH, (r - (N - 1) / 2) * PITCH];
@@ -79,6 +83,8 @@ startGame({
   id: 'splashy-copter', title: 'Splashy Copter', icon: '🚁', action: '💧', levels,
   build(api, level, levelIndex) {
     if (music) { music.stop(); music = null; }        // never leave an old level's music running
+    stopFinaleMusic();
+    if (level.theme === 'harbor' || level.theme === 'snow') return buildFinale(api, level, levelIndex);
     const { scene } = api;
     // gentle background music: starts on the first tap/keys during play
     const mood = level.evening ? 'cozy' : 'happy';
