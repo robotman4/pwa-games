@@ -45,19 +45,22 @@ for (const k in SHAPES) {
 const shapeW = cells => Math.max(...cells.map(c => c[0])) + 1;
 
 // ---------------- levels ----------------
-// goal island top stand row = 1 + goalUp; start island grass cells at row 0.
-// par = pieces * 6 seconds. bag = tray refill pool.
+// Staircase levels: the kid waits at the island edge and climbs the staircase you build.
+// Design invariant: |kid - goalEdge| === goalUp + 2, so the last step lands right next to
+// the goal island and the kid can walk straight on. par = bot pieces * 6 s (the bot uses
+// exactly goalUp pieces: one flat step per hint cell). bag = tray refill pool (varied shapes
+// for little hands; the autoplay bot builds the clean staircase itself).
 const levels = [
-  { goalUp: 3, par: 18, start: [2, 6], kid: 6, goal: [0, 1], bag: ['I2', 'step', 'step', 'I2', 'I2', 'step'] },
-  { goalUp: 5, par: 30, start: [4, 8], kid: 8, goal: [2, 3], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3'] },
-  { goalUp: 6, par: 36, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'step'], gap: [3, 4] },
-  { goalUp: 7, par: 48, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'step', 'L', 'I2', 'step', 'L', 'I3', 'I2', 'step'], butterfly: true },
-  { goalUp: 8, par: 48, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'step', 'T', 'I2', 'step', 'T', 'I3', 'I2', 'step'], driftCloud: true },
-  { goalUp: 9, par: 54, start: [5, 8], kid: 8, goal: [1, 2], bag: ['I2', 'I3', 'O', 'step', 'I2', 'O', 'step', 'I3', 'I2', 'step', 'O'], vines: true },
-  { goalUp: 10, par: 60, start: [3, 7], kid: 3, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'step', 'I3', 'I2', 'step', 'I3', 'I2', 'step'], mirror: true },
-  { goalUp: 11, par: 66, start: [4, 8], kid: 8, goal: [0, 1], bag: ['I2', 'I3', 'step', 'L', 'T', 'I2', 'step', 'L', 'I3', 'T', 'I2', 'step'], windmill: true },
-  { goalUp: 12, par: 78, start: [4, 8], kid: 8, goal: [0, 1], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true },
-  { goalUp: 14, par: 90, start: [3, 7], kid: 3, goal: [8, 9], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'L', 'I3'], castle: true },
+  { goalUp: 3, par: 18, start: [2, 6], kid: 6, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'I2', 'step', 'I2', 'I3', 'O'] },
+  { goalUp: 4, par: 24, start: [2, 7], kid: 7, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'I2', 'L'], butterfly: true },
+  { goalUp: 5, par: 30, start: [2, 8], kid: 8, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'O', 'T'], driftCloud: true },
+  { goalUp: 6, par: 36, start: [3, 9], kid: 9, goal: [0, 1], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'L', 'I3', 'T', 'O'], vines: true },
+  { goalUp: 5, par: 30, start: [1, 7], kid: 1, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'I2', 'step'] },
+  { goalUp: 6, par: 36, start: [0, 6], kid: 0, goal: [8, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'O', 'L', 'I2'], windmill: true },
+  { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'I3', 'step', 'I2', 'T', 'O'], butterfly: true },
+  { goalUp: 7, par: 42, start: [2, 9], kid: 9, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'I2', 'step', 'L', 'I3', 'T', 'I2', 'step', 'I2'], windmill: true },
+  { goalUp: 6, par: 36, start: [2, 8], kid: 8, goal: [0, 0], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'I2'], sunset: true },
+  { goalUp: 7, par: 42, start: [0, 7], kid: 0, goal: [9, 9], bag: ['I2', 'I3', 'step', 'L', 'T', 'O', 'I2', 'step', 'L', 'I3', 'T', 'O', 'I2', 'step', 'L', 'I3'], castle: true },
 ];
 
 // ---------------- shared geometry & materials ----------------
@@ -67,6 +70,7 @@ const brickGeo = new RoundedBoxGeometry(.98, .58, .98, 3, .08);
 const studGeo = new THREE.CylinderGeometry(.27, .27, .14, 14);
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .35, metalness: 0, ...extra });
 const brickMat = mat(0xffffff);                       // instanced bricks use instanceColor
+console.log("BUILD-VERSION", 7);
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .35, roughness: .9 });
 const rockMat = mat(0xa9744f, { roughness: .8 });
 const grassMat = mat(0x7bd36a, { roughness: .7 });   // lighter candy-grass top
@@ -229,7 +233,7 @@ function build(api, level, index) {
   const kid = makeChibi({ hat: 0xffc93c, pants: 0x4f8df5, shirt: 0xff8a5c });
   kid.object.scale.setScalar(.9);   // ~1.4 bricks tall, nice and chunky
   scene.add(kid.object);
-  const K = { col: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0, pause: 0 };
+  const K = { col: level.kid, col0: level.kid, x: colX(level.kid), row: 1, target: level.kid, path: [], best: 1, idleT: 0, pause: 0 };
   kid.object.position.set(K.x, K.row * H, .35);
   kid.object.rotation.y = dir > 0 ? .35 : -.35;
 
@@ -241,6 +245,7 @@ function build(api, level, index) {
   studMesh.count = 0; studMesh.frustumCulled = false; scene.add(studMesh);
   const bricks = [];   // {c, r, color, drop, squash}
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  const _camT = new THREE.Vector3(), _camP = new THREE.Vector3();
   function refreshBricks() {
     for (let i = 0; i < bricks.length; i++) {
       const b = bricks[i], sq = b.squash;
@@ -266,6 +271,54 @@ function build(api, level, index) {
   const ghostCells = [];
   for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(brickGeo, ghostMat); ghostGroup.add(m); ghostCells.push(m); }
   const ghost = { col: 3, rot: 0, slot: 0, ok: false, row: 0, ax: 0 };
+  // green-gold ghost glow: used when the ghost would fill the hint cell
+  const ghostGoodMat = new THREE.MeshStandardMaterial({ color: 0xb9ff5e, transparent: true, opacity: .55, emissive: 0x9dff3c, emissiveIntensity: .85, roughness: .2, depthWrite: false });
+
+  // ---- build hint: soft glowing white-gold outline cell at the "good next step" ----
+  // The staircase plan: tread j (j = 1..goalUp) covers columns K.col0 + j·dir and +1 more,
+  // row j. The hint is the first tread cell that isn't built yet — for a kid standing on a
+  // tread that's exactly "the column next to the kid toward the goal, one row up".
+  const hintMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, transparent: true, opacity: .35, emissive: 0xffe9a3, emissiveIntensity: .8, roughness: .2, depthWrite: false });
+  const hintMesh = new THREE.Mesh(new RoundedBoxGeometry(.94, .56, .94, 2, .09), hintMat);
+  hintMesh.visible = false; scene.add(hintMesh);
+  let lastPlaceT = 0, colorCycle = 0;
+  function nextHint() {
+    for (let j = 1; j <= level.goalUp; j++) {
+      const c = K.col0 + j * dir;
+      if (c < 0 || c >= COLS || goalCols.includes(c)) return null;   // staircase done
+      if (top[c] < j) return { c, r: j };
+    }
+    return null;
+  }
+
+  // ---- golden star pop (a tiny "+1" above the kid — a star, never text) ----
+  const starGeo = (() => {
+    const s = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? .2 : .48, a = i / 10 * Math.PI * 2 - Math.PI / 2;
+      if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    s.closePath();
+    return new THREE.ShapeGeometry(s, 2);
+  })();
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const starPops = [];
+  function starPop(x, y) {
+    const m = new THREE.Mesh(starGeo, starMat.clone());
+    m.position.set(x, y, .55); m.scale.setScalar(.01);
+    scene.add(m); starPops.push({ m, t: 0 });
+  }
+  function updateStarPops(dt) {
+    for (let i = starPops.length - 1; i >= 0; i--) {
+      const s = starPops[i]; s.t += dt;
+      const k = s.t / .9;
+      if (k >= 1) { scene.remove(s.m); s.m.material.dispose(); starPops.splice(i, 1); continue; }
+      s.m.position.y += dt * 1.1;
+      s.m.rotation.z += dt * 3;
+      s.m.scale.setScalar(Math.sin(Math.min(1, k * 1.6) * Math.PI * .5) * (1.15 - k * .35));
+      s.m.material.opacity = k > .6 ? (1 - k) / .4 : 1;
+    }
+  }
   // dashed drop line (little dash boxes, always visible) + bouncing down-chevrons
   const dashMat = new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: .95 });
   const dashGeo = new THREE.BoxGeometry(.08, .14, .08);
@@ -345,9 +398,11 @@ function build(api, level, index) {
     const vp = validPlacement(name, ghost.rot, ghost.col);
     ghost.ok = !!vp;
     ghost.row = vp ? vp.row : Math.max(0, ...cells.map(([x, y]) => top[ghost.col + x] + 1 - y));
+    const h = nextHint();
+    const fillsHint = !!(vp && h && vp.cells.some(([c, r]) => c === h.c && r === h.r));
     ghostCells.forEach((m, i) => {
       if (i < cells.length) {
-        m.visible = true; m.material = ghost.ok ? ghostMat : ghostBadMat;
+        m.visible = true; m.material = !ghost.ok ? ghostBadMat : fillsHint ? ghostGoodMat : ghostMat;
         m.position.set(colX(ghost.col + cells[i][0]), rowY(ghost.row + cells[i][1]), 0);
       } else m.visible = false;
     });
@@ -385,26 +440,30 @@ function build(api, level, index) {
 
   // ---- place a piece ----
   let placing = 0;
+  function placeCells(name, rot, anchor) {
+    const vp = validPlacement(name, rot, anchor);
+    if (!vp) return false;
+    placing = .3;
+    // candy palette cycle: every brick takes the next bright color -> a rainbow staircase
+    for (const [c, r] of vp.cells) {
+      if (bricks.length < MAXB) bricks.push({ c, r, color: BRICK_COLORS[colorCycle++ % 6], drop: 2.4, squash: 0, age: 0, vines: 0, wantsVine: Math.random() < .5 });
+    }
+    for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
+    used++; lastPlaceT = api.time;
+    // juice: pentatonic note (higher the higher it lands), pastel burst
+    const note = PENTA[Math.floor(vp.row / 2) % PENTA.length] * (vp.row > 9 ? 2 : 1);
+    api.melody([note]);
+    api.burst(new THREE.Vector3(colX(vp.cells[0][0]), rowY(vp.row) + .8, .6), PASTELS, 8);
+    updateStars(); planWalk();
+    return true;
+  }
   function place() {
     if (placing > 0 || won) return;
     const name = traySlots[ghost.slot];
     if (!name) return;
-    const vp = validPlacement(name, ghost.rot, ghost.col);
-    if (!vp) { api.sfx('boing'); kid.wobble(); return; }
-    placing = .3;
-    // candy palette, cream only as a rare accent (keeps the tower bright, never dull grey)
-    const color = Math.random() < .12 ? CANDY.cream : BRICK_COLORS[Math.floor(Math.random() * 6)];
-    for (const [c, r] of vp.cells) { if (bricks.length < MAXB) bricks.push({ c, r, color, drop: 2.4, squash: 0, age: 0, vines: 0, wantsVine: Math.random() < .5 }); }
-    for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
-    used++;
+    if (!placeCells(name, ghost.rot, ghost.col)) { api.sfx('boing'); kid.wobble(); return; }
     traySlots[ghost.slot] = null;
     refillBag(); drawTray(); refreshGhost();
-    // juice: pentatonic note (higher the higher it lands), pastel burst
-    const note = PENTA[Math.floor(vp.row / 2) % PENTA.length] * (vp.row > 9 ? 2 : 1);
-    api.melody([note]);
-    api.burst(new THREE.Vector3(colX(ghost.col), rowY(vp.row) + .8, .6), PASTELS, 8);
-    updateStars();
-    planWalk();
   }
   function updateStars() {
     const par = level.par / 6;
@@ -432,18 +491,30 @@ function build(api, level, index) {
     while (c !== -1) { path.unshift(c); c = seen.get(c).parent; }
     return path.slice(1);
   }
-  const distToGoal = c => Math.min(Math.abs(c - goalCols[0]), Math.abs(c - goalCols[1]));
   function planWalk() {
     if (won) return;
     const seen = reach(K.col);
     let goalCol = -1;
     for (const c of goalCols) if (seen.has(c) && seen.get(c).stand >= goalStand) { goalCol = c; break; }
     if (goalCol >= 0) { K.path = pathTo(seen, goalCol); K.target = goalCol; return; }
-    // otherwise walk toward the goal as far as reachable
-    let best = K.col, bd = distToGoal(K.col);
-    for (const [c, v] of seen) { const d = distToGoal(c); if (d < bd || (d === bd && v.stand > standOf(best))) { bd = d; best = c; } }
-    if (best !== K.col) { K.path = pathTo(seen, best); K.target = best; }
-    else { K.path = []; K.target = K.col; K.idleT = 0; }
+    // gated stroll: the kid only steps onto columns the staircase has reached, toward the goal.
+    // It never runs ahead of the build and never stands where the next brick will go.
+    const h = nextHint();
+    let n = K.col;
+    while (true) {
+      const nx = n + dir;
+      if (nx < 0 || nx >= COLS) break;
+      if (h && nx === h.c) break;                                // that cell is about to become a brick
+      const s = standOf(n);
+      if (Math.abs(standOf(nx) - s) > 1) break;
+      if (!goalCols.includes(nx) && top[nx] < s - 1) break;      // wait for the build (flat or one up)
+      n = nx;
+    }
+    if (n !== K.col) {
+      K.path = [];
+      for (let c = K.col + dir; ; c += dir) { K.path.push(c); if (c === n) break; }
+      K.target = n;
+    } else { K.path = []; K.target = K.col; K.idleT = 0; }
   }
   planWalk();
 
@@ -462,7 +533,12 @@ function build(api, level, index) {
         if (r > K.row) { jump = { t: 0, from: K.row * H, to: r * H }; kid.hop(); puff(5, K.row * H + .05); }
         K.row = r;
         K.pause = .35;
-        if (K.row > K.best) { K.best = K.row; kid.cheer(); api.burst(new THREE.Vector3(K.x, K.row * H + 1.2, .4), [0xffd23f, 0xfff7c0], 10); api.sfx('star'); }
+        if (K.row > K.best) {
+          K.best = K.row; kid.cheer();
+          api.burst(new THREE.Vector3(K.x, K.row * H + 1.2, .4), [0xffd23f, 0xfff7c0], 10);
+          api.sfx('star'); starPop(K.x, K.row * H + 1.5);
+          api.melody([PENTA[(K.row - 1) % PENTA.length]]);   // rising note = progress
+        }
         if (!K.path.length) planWalk();
       }
     }
@@ -476,14 +552,15 @@ function build(api, level, index) {
     }
     if (walking) { dustT += dt; if (dustT > .25) { dustT = 0; puff(2, kid.object.position.y + .05); } }
     kid.update(dt, walking * .8);
-    const face = walking ? Math.sign(colX(K.path[0]) - K.x) * 1.1 : (dir > 0 ? .4 : -.4);
+    // face the walking direction while walking; turn back to the camera when idle/cheering
+    const face = walking ? Math.sign(colX(K.path[0]) - K.x) * 1.2 : 0;
     kid.object.rotation.y += (face - kid.object.rotation.y) * Math.min(1, dt * 6);
-    if (ghostGroup.visible && !won) kid.lookAt(new THREE.Vector3(colX(ghost.col), rowY(ghost.row) + 1.2, 0));
-    else if (!K.path.length && !won) {
+    if (walking) kid.lookAt(null);
+    else if (!won) {
       K.idleT += dt;
-      kid.lookAt(new THREE.Vector3(colX(THREE.MathUtils.clamp(K.col + dir, 0, 9)), (standOf(K.col + dir) + 2.5) * H, 0)); // look up at the wall
+      kid.lookAt(api.camera.position);   // say hi to the player
       if (K.idleT > 5 && Math.random() < dt * .4) kid.wave();
-    } else kid.lookAt(null);
+    }
   }
 
   // ---- input: pointer ghost + tap to place; keyboard/joystick ----
@@ -588,31 +665,16 @@ function build(api, level, index) {
     }
   }
 
-  // ---- autoplay: greedy search over piece × rotation × column ----
-  let botFrame = 0;
-  function botPlan() {
-    let best = null;
-    for (let slot = 0; slot < 4; slot++) {
-      const name = traySlots[slot]; if (!name) continue;
-      for (let rot = 0; rot < ROTS[name].length; rot++) {
-        const w = shapeW(ROTS[name][rot]);
-        for (let anchor = 0; anchor <= COLS - w; anchor++) {
-          const vp = validPlacement(name, rot, anchor);
-          if (!vp) continue;
-          const saved = top.slice();
-          for (const [c, r] of vp.cells) top[c] = Math.max(top[c], r);
-          const seen = reach(K.col);
-          let reachGoal = false, maxStand = -1, minDist = 99;
-          for (const c of goalCols) if (seen.has(c) && seen.get(c).stand >= goalStand) reachGoal = true;
-          for (const [, v] of seen) if (v.stand > maxStand) maxStand = v.stand;
-          for (const [c, v] of seen) if (v.stand === maxStand) minDist = Math.min(minDist, distToGoal(c));
-          for (let c = 0; c < COLS; c++) top[c] = saved[c];
-          const score = reachGoal ? 1e6 + maxStand : maxStand * 10 - minDist;
-          if (!best || score > best.score) best = { score, slot, rot, anchor };
-        }
-      }
-    }
-    return best;
+  // ---- autoplay: the perfect-builder bot ----
+  // Fills only the hint cell with one flat 2-brick step toward the goal: a clean,
+  // colorful staircase in exactly goalUp pieces (that's what par is set to).
+  let botT = -1;
+  function botTick() {
+    if (won || api.time - botT < .55) return;
+    const h = nextHint();
+    if (!h) return;
+    if (placeCells('I2', 0, dir > 0 ? h.c : h.c - 1)) botT = api.time;
+    else botT = api.time - .3;   // blocked (shouldn't happen) — retry soon
   }
 
   // ---- fireworks ----
@@ -632,6 +694,7 @@ function build(api, level, index) {
     update(dt, input) {
       const t = api.time;
       placing = Math.max(0, placing - dt);
+      updateStarPops(dt);
       // brick drop / squash animation
       let anim = false;
       for (const b of bricks) {
@@ -656,8 +719,20 @@ function build(api, level, index) {
       } else {
         kid.update(dt, 0); winT += dt;
         kid.object.position.y = K.row * H + Math.abs(Math.sin(winT * 6)) * .12;
+        kid.object.rotation.y += (0 - kid.object.rotation.y) * Math.min(1, dt * 4);   // cheer at the camera
+        if (Math.floor(winT * 2) !== Math.floor((winT - dt) * 2)) { const v = new THREE.Vector3().copy(kid.object.position).project(api.camera); console.log('WIN', JSON.stringify({ pos: [+kid.object.position.x.toFixed(2), +kid.object.position.y.toFixed(2), +kid.object.position.z.toFixed(2)], ndc: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)], parent: kid.object.parent ? kid.object.parent.type : 'none', kids: kid.object.children.length })); }
         fireworks(dt, level.castle ? 2 : 1);
         if (winT > 1.1) api.win();
+      }
+      // build hint: levels 1-4 always; level 5+ only after 6 s without placing (gentle help)
+      const h = nextHint();
+      const showHint = !!h && !won && (index < 4 || t - lastPlaceT > 6);
+      hintMesh.visible = showHint;
+      if (showHint) {
+        hintMesh.position.set(colX(h.c), rowY(h.r), 0);
+        const p = 1 + Math.sin(t * 3.2) * .06;
+        hintMesh.scale.set(p, p, p);
+        hintMat.opacity = .3 + Math.sin(t * 3.2) * .12;
       }
       // extras
       wind(dt);
@@ -673,19 +748,20 @@ function build(api, level, index) {
           if (butterfly.position.distanceTo(tgt) < .3) u.landed = true;
         }
       }
-      // camera (closer: kid + a few rows above) + HUD; the tray lives in api.ui (hidden on menu/result)
-      api.follow(kid.object, new THREE.Vector3(0, 1.9, 8.0), .06);
-      api.setHud('⛰️ ' + Math.max(0, K.row - 1) + ' / ' + level.goalUp + '   🧱 ' + used);
+      // camera: keep the kid AND the goal flag island in frame — look at their midpoint,
+      // distance grows with their separation (clamped). HUD; tray lives in api.ui.
+      {
+        const sep = Math.abs(K.x - gcx);
+        _camT.set((K.x + gcx) / 2, (K.row * H + .7 + rowY(goalStand) + 1.3) / 2 + .3, 0);
+        _camP.set(_camT.x, _camT.y + 1 + sep * .1, THREE.MathUtils.clamp(7.2 + sep * .45, 8.6, 13));
+        api.camera.position.lerp(_camP, .06);
+        api.camera.lookAt(_camT);
+      }
+      api.setHud('⛰️ ' + Math.min(level.goalUp, Math.max(0, K.row - 1)) + ' / ' + level.goalUp + '   🧱 ' + used);
     },
     autoplay() {
-      if (won) return { x: 0, y: 0, action: false };
-      const plan = botPlan();
-      botFrame++;
-      if (!plan) return { x: 0, y: 0, action: false };
-      if (ghost.slot !== plan.slot || !traySlots[plan.slot]) { ghost.slot = plan.slot; ghost.rot = 0; drawTray(); }
-      ghost.rot = plan.rot;
-      if (ghost.col !== plan.anchor) { clampGhost(plan.anchor); return { x: 0, y: 0, action: false }; }
-      return { x: 0, y: 0, action: botFrame % 2 === 0 };
+      botTick();
+      return { x: 0, y: 0, action: false };
     },
   };
 }
