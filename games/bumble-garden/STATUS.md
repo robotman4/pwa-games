@@ -1,6 +1,6 @@
 # Bumble Garden — status
-phase: published (adding levels 6-10)
-iteration: 4
+phase: published (10 levels)
+iteration: 5
 ## Log
 - Task 001: first playable version. Cute fluffy bee (chase cam, bob/lean/flutter), pollen-carry + hover-to-bloom loop with
   PERFECT inner-circle skill bonus, 5 levels (2 colors→sprinkler→pond/lilies→wind+hedgehog+gnome easter egg),
@@ -16,6 +16,14 @@ iteration: 4
   head geometry, instanceColor petals, random tilt/height, gentle sway); flight feel: bank-into-turns from yaw rate, eased
   take-off, dotted pollen-colored sparkle trail (ring-buffer instanced), loop-the-loop after PERFECT blooms; level 1 has a
   bouncing gold arrow bee→giver→nearest bud. ~110–165 draw calls. Test PASS.
+- Task 005: levels 6–10 + surprises (levels 1–5 untouched). 6 vegetable patch (instanced cabbages/carrots/pumpkin rows,
+  waving scarecrow, par 75); 7 glass greenhouse with open door + potted flowers on shelves, buds inside (par 80);
+  8 sunset garden (golden-pink sky + tinted lights, drifting fireflies, white night-blooming flowers get a glowing halo,
+  par 85); 9 windy sunflower-ring level where every PERFECT bloom makes a butterfly friend orbit the bee (par 85);
+  10 flower-show finale (perimeter party bunting, gnome, and on the last bloom every bed flower pops open in a wave from
+  the bee with bursts, a jingle and a 5 s gnome dance, par 110). Surprises: tapping the bee → happy spin + giggle buzz;
+  flying near the bird bath → splash, a bird lands, chirps and flies off (12 s cooldown). New scenery lives in props.js
+  (game.js stays slim). 156–213 draw calls, ≤175k tris. Autoplay wins level 10 in 78 s. Test PASS.
 
 ## Publish gate (Claude, 2026-12-06)
 - Skill: steady hover inside the inner circle for a PERFECT bloom (bigger flower, golden sparkle, loop-the-loop).

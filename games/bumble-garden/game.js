@@ -1,6 +1,7 @@
 import { startGame, THREE } from '../../shared/engine.js';
 import { startMusic } from '../../shared/music.js';
 import { RoundedBoxGeometry } from '../../shared/vendor/RoundedBoxGeometry.js';
+import { addVegetablePatch, addGreenhouse, addSunflowers, addBunting, addFireflies, tintSunset, makeBird } from './props.js';
 
 // ---------------------------------------------------------------- palette
 const COLORS = {
@@ -8,6 +9,7 @@ const COLORS = {
   yellow: { c: 0xffd23f, hud: '🟡' },
   purple: { c: 0xb98aff, hud: '🟣' },
   blue:   { c: 0x6ab7ff, hud: '🔵' },
+  white:  { c: 0xfff6e0, hud: '🤍' }, // night-blooming (level 8)
 };
 const NOTES = [523, 587, 659, 784, 880, 1047, 1175];
 const SPEED = 5.6;                 // bee top speed
@@ -37,6 +39,36 @@ const levels = [
     buds: [['pink', -15, -13], ['pink', -12.5, -10.5], ['pink', -8, 2],
            ['yellow', 12, -1], ['yellow', 8, 3], ['yellow', 13, -12],
            ['purple', -4, 8], ['purple', 4, 8], ['purple', 0, -3]] },
+  // 6 — vegetable patch: cabbages, carrots, pumpkins, a waving scarecrow
+  { par: 75, patch: true,
+    givers: [['pink', -10, -9], ['yellow', 9, -10]],
+    buds: [['pink', -12, 1], ['pink', -7, 4], ['pink', -12, 9], ['pink', -3, 13],
+           ['yellow', 9, 3.3], ['yellow', 12.5, 3.3], ['yellow', 16, 3.3],
+           ['yellow', 10.5, 5.7], ['yellow', 14, 5.7]] },
+  // 7 — the glass greenhouse: fly in through the door to the buds on the shelves' floor
+  { par: 80, greenhouse: [13, -1],
+    givers: [['pink', -10, -8], ['yellow', -3, -13]],
+    buds: [['pink', -10, 2], ['pink', 11, -3.5], ['pink', 15, -3.5], ['pink', 13, -1],
+           ['yellow', -6, 8], ['yellow', 11, 1.2], ['yellow', 15, 1.2]] },
+  // 8 — sunset garden: golden-pink light, fireflies, glowing night-blooming white flowers
+  { par: 85, sunset: true,
+    givers: [['white', -9, -9], ['pink', 9, -8]],
+    buds: [['white', -12, -1], ['white', -6, 3], ['white', -11, 8], ['white', 2, -13],
+           ['white', 8, -12], ['white', 0, 9],
+           ['pink', 12, -3], ['pink', 10, 6], ['pink', -2, 12]] },
+  // 9 — butterfly friends: perfect blooms make butterflies follow you; windy sunflower ring
+  { par: 85, wind: true, friends: true, sunflowers: true,
+    givers: [['yellow', 10, -10], ['pink', -10, -9], ['purple', 0, 12]],
+    buds: [['yellow', 13, -3], ['yellow', 9, -6], ['yellow', 15, -11],
+           ['pink', -11, 1], ['pink', -6, 5], ['pink', -12, 9],
+           ['purple', -3, 13], ['purple', 4, 11], ['purple', 1, -4]] },
+  // 10 — grand finale, the flower show: party bunting, and the whole garden bursts open in a wave
+  { par: 110, party: true,
+    givers: [['pink', -10, -9], ['yellow', 10, -9], ['purple', 0, 10], ['blue', -9, 8]],
+    buds: [['pink', -13, -1], ['pink', -8, 3], ['pink', -13, 8],
+           ['yellow', 11, -3], ['yellow', 8, -8], ['yellow', 13, 2],
+           ['purple', -3, -13], ['purple', -6, 12], ['purple', 3, 14],
+           ['blue', 15, -10], ['blue', 16, 6], ['blue', 5, -13]] },
 ];
 
 let music = null; // only ONE music instance ever lives
@@ -46,7 +78,7 @@ startGame({
   build(api, level, index) {
     music?.stop(); music = null;
     const { scene } = api;
-    scene.background = new THREE.Color(0xbfe8ff);
+    scene.background = new THREE.Color(level.sunset ? 0xffa46b : 0xbfe8ff); // sunset: golden-pink sky
 
     // -------------------------------------------------- shared stuff for this level
     const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .5, ...extra });
@@ -286,18 +318,22 @@ startGame({
     }
 
     // -------------------------------------------------- bench + bird bath by the path
+    const BATH = [1.5, -6.5];
     { const bench = new THREE.Group(); bench.position.set(3, groundY(3, 10), 10); bench.rotation.y = 2.7; scene.add(bench);
       const woodM = mat(0xb98a5a, { roughness: .8 });
       add(new RoundedBoxGeometry(2.2, .12, .7, 2, .05), woodM, 0, .62, 0, bench);
       add(new RoundedBoxGeometry(2.2, .55, .1, 2, .04), woodM, 0, 1.05, -.32, bench);
       for (const s of [-1, 1]) add(new RoundedBoxGeometry(.12, .62, .6, 2, .04), woodM, s * .95, .31, 0, bench);
     }
-    { const bx = 1.5, bz = -6.5, by = groundY(bx, bz);
+    { const bx = BATH[0], bz = BATH[1], by = groundY(bx, bz);
       add(CYL, mat(0xe8e2d8, { roughness: .8 }), bx, by + .45, bz).scale.set(.16, .9, .16);
       add(CYL, mat(0xe8e2d8, { roughness: .7 }), bx, by + .96, bz).scale.set(.68, .16, .68);
       const wtr = add(new THREE.CircleGeometry(.58, 14), mat(0x6fd3e8, { roughness: .15 }), bx, by + 1.06, bz);
       wtr.rotation.x = -Math.PI / 2; wtr.castShadow = false;
     }
+    // surprise: touch the bird bath → a splash and a little bird lands for a while
+    const bird = makeBird(scene);
+    let birdT = 0, bathCd = 0;
 
     // -------------------------------------------------- shed, watering can, wheelbarrow
     { const [sx, sz] = SHED, sy = groundY(sx, sz), shed = new THREE.Group();
@@ -425,9 +461,9 @@ startGame({
       hog = { g, face, spines, body, curl: 0, x: hx, z: hz };
     }
 
-    // -------------------------------------------------- gnome easter egg (level 5)
+    // -------------------------------------------------- gnome easter egg (levels 5 & 10)
     let gnome = null;
-    if (level.wind) {
+    if (level.wind || level.party) {
       const [gx, gz] = [SHED[0] + 2.6, SHED[1] + 2.8], gy = groundY(gx, gz);
       const g = new THREE.Group(); g.position.set(gx, gy, gz); g.rotation.y = .9; scene.add(g);
       add(new RoundedBoxGeometry(.6, .7, .45, 3, .15), mat(0x5a7fe0), 0, .35, 0, g);          // body
@@ -449,8 +485,16 @@ startGame({
         w.scale.set(1, .1, .7); w.position.x = s * .2; g.add(w); return w;
       });
       g.traverse(o => o.castShadow = false);
-      butterflies.push({ g, wings, cx: Math.sin(i * 4) * 10, cz: Math.cos(i * 3) * 8, ph: i * 2.1 });
+      butterflies.push({ g, wings, cx: Math.sin(i * 4) * 10, cz: Math.cos(i * 3) * 8, ph: i * 2.1, follow: false, idx: i });
     }
+
+    // -------------------------------------------------- level 6–10 scenery (props.js)
+    let patch = null, fireflies = null;
+    if (level.patch) patch = addVegetablePatch(scene, groundY);
+    if (level.greenhouse) addGreenhouse(scene, groundY, level.greenhouse[0], level.greenhouse[1]);
+    if (level.sunflowers) addSunflowers(scene, groundY, [[SHED[0], SHED[1], 5.5]]);
+    if (level.party) addBunting(scene, groundY);
+    if (level.sunset) { fireflies = addFireflies(scene); tintSunset(scene); }
 
     // -------------------------------------------------- drifting dandelion fluff (instanced)
     const FLUFF = 34;
@@ -506,6 +550,14 @@ startGame({
     }
 
     bee.position.set(0, 1.5, 1);
+    // surprise: tapping the bee makes it do a happy spin with a giggle buzz
+    api.onTap((raycaster) => {
+      if (!api.playing || spinT > 0) return;
+      if (raycaster.ray.distanceToPoint(bee.position) < 1.1) {
+        spinT = .9; api.sfx('boing'); api.melody([880, 1047, 1319], .07);
+        api.burst(bee.position, [0xffd23f, 0xffffff], 12);
+      }
+    });
     const vel = new THREE.Vector3();
     let yaw = 0, prevYaw = 0, shakeT = 0, bobPh = 0, loopT = 0;
     const camLook = new THREE.Vector3(0, 3.5, -4);
@@ -513,6 +565,8 @@ startGame({
     // -------------------------------------------------- state
     let pollenColor = null, pollenCount = 0, perfectCount = 0, combo = 0, t = 0;
     let winTimer = -1, gustT = 3 + Math.random() * 3, gust = 0, gustDir = 1;
+    let spinT = 0; // happy spin when the bee is tapped
+    const wave = { on: false, t: 0, x: 0, z: 0, bursts: 0 }; // level 10 finale wave
     const totalBuds = buds.length;
     const starsFor = (time, hits, par) => (hits === 0 || time <= par) ? 3 : (hits <= 3 || time <= par * 2) ? 2 : 1;
 
@@ -536,13 +590,29 @@ startGame({
         perfectCount++; api.sfx('star'); loopT = 1.15; // victory loop-the-loop!
         api.burst(pos, [0xffd700, 0xfff3b0, 0xffee55], 18);
         music?.note(NOTES[Math.min(combo + 2, NOTES.length - 1)], .7);
+        if (level.friends) { // a butterfly friend comes to follow the bee
+          const fr = butterflies.find(f => !f.follow);
+          if (fr) { fr.follow = true; api.burst(fr.g.position, [0xffffff, 0xfff0a0], 10); music?.note(NOTES[4], .7); }
+        }
       }
-      if (gnome && !gnome.done && gnome.buds.every(bb => bb.state === 'bloom')) {
+      if (b.color === 'white') { // night-blooming: a soft glowing halo
+        const halo = new THREE.Mesh(SPH, new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: .3, depthWrite: false }));
+        halo.scale.setScalar(.8); halo.position.y = .1; halo.castShadow = false; b.head.add(halo); b.halo = halo;
+      }
+      if (gnome && !gnome.done && !level.party && gnome.buds.every(bb => bb.state === 'bloom')) {
         gnome.done = true; gnome.dance = 3.5;
         api.melody([659, 784, 880, 1047, 880, 1047]);
         api.burst(gnome.g.position.clone().add(new THREE.Vector3(0, 1.2, 0)), [0xffd700, 0xff7ab6, 0x6ab7ff], 30);
       }
-      if (buds.every(bb => bb.state === 'bloom')) winTimer = .9;
+      if (buds.every(bb => bb.state === 'bloom')) {
+        winTimer = level.party ? 2.8 : .9;
+        if (level.party) { // GRAND FINALE: the whole garden bursts open in a wave from the bee
+          wave.on = true; wave.t = 0; wave.x = bee.position.x; wave.z = bee.position.z; wave.bursts = 0;
+          api.melody([523, 659, 784, 1047, 1319, 1568, 2093], .14);
+          if (gnome) { gnome.done = true; gnome.dance = 5; }
+          api.burst(bee.position, [0xffd700, 0xff7ab6, 0x6ab7ff, 0xb98aff], 30);
+        }
+      }
     }
 
     // -------------------------------------------------- per-frame
@@ -591,6 +661,12 @@ startGame({
       const flap = Math.sin(t * 46);
       wings[0].rotation.z = .35 + flap * .55; wings[1].rotation.z = -.35 - flap * .55;
       wings[0].scale.setScalar(1 + Math.abs(flap) * .12); wings[1].scale.setScalar(1 + Math.abs(flap) * .12);
+      // happy spin when tapped (giggle buzz already played on tap)
+      if (spinT > 0) {
+        spinT -= dt;
+        beeBody.rotation.y += dt * 16;
+        bee.position.y += Math.sin((1 - spinT / .9) * Math.PI) * .55;
+      }
 
       // --- giver: pick up pollen (needs to leave the ring before re-arming)
       for (const gv of givers) {
@@ -642,6 +718,7 @@ startGame({
           }
           b.center.scale.setScalar(Math.max(.001, .28 * a));
         }
+        if (b.halo) b.halo.scale.setScalar(.75 + Math.sin(t * 2.5 + b.ph) * .13); // night-blooming glow
       }
 
       // --- sprinklers: rotating spray washes pollen off
@@ -674,13 +751,54 @@ startGame({
         gnome.g.position.y = groundY(gnome.g.position.x, gnome.g.position.z) + Math.abs(Math.sin(t * 9)) * .5;
       }
 
-      // --- butterflies wander and flap
+      // --- butterflies wander, or orbit the bee as friends (level 9)
       for (const b of butterflies) {
-        const a = t * .35 + b.ph;
-        b.g.position.set(b.cx + Math.sin(a) * 6, 1.6 + Math.sin(a * 2.3) * .6, b.cz + Math.cos(a * 1.3) * 5);
-        b.g.rotation.y = a + Math.PI / 2;
+        if (b.follow) {
+          const a = t * 2.2 + b.idx * 2.1;
+          b.g.position.set(bee.position.x + Math.cos(a) * 1.3, bee.position.y + .5 + Math.sin(t * 3 + b.idx) * .15,
+            bee.position.z + Math.sin(a) * 1.3);
+          b.g.rotation.y = -a;
+        } else {
+          const a = t * .35 + b.ph;
+          b.g.position.set(b.cx + Math.sin(a) * 6, 1.6 + Math.sin(a * 2.3) * .6, b.cz + Math.cos(a * 1.3) * 5);
+          b.g.rotation.y = a + Math.PI / 2;
+        }
         b.wings[0].rotation.z = Math.sin(t * 18 + b.ph) * .9; b.wings[1].rotation.z = -Math.sin(t * 18 + b.ph) * .9;
       }
+
+      // --- bird bath surprise: splash, a bird lands, chirps, then flies off
+      if (bathCd > 0) bathCd -= dt;
+      {
+        const d = Math.hypot(bee.position.x - BATH[0], bee.position.z - BATH[1]);
+        const restY = groundY(BATH[0], BATH[1]) + 1.22;
+        if (birdT <= 0 && d < 1.4 && bathCd <= 0) {
+          bathCd = 12; birdT = 5; bird.phase = 'in'; bird.g.visible = true;
+          bird.g.position.set(BATH[0] + 2.5, restY + 3, BATH[1] + 2.5);
+          api.sfx('splash'); music?.note(NOTES[5]);
+          api.burst(new THREE.Vector3(BATH[0], restY, BATH[1]), [0x9fe8ff, 0xffffff, 0x6fd3e8], 12);
+        }
+        if (birdT > 0) {
+          birdT -= dt;
+          bird.g.rotation.y = Math.atan2(bee.position.x - BATH[0], bee.position.z - BATH[1]);
+          if (bird.phase === 'in') {
+            bird.g.position.lerp(PV.set(BATH[0], restY, BATH[1]), Math.min(1, dt * 4));
+            bird.wings[0].rotation.z = Math.sin(t * 22) * .7; bird.wings[1].rotation.z = -Math.sin(t * 22) * .7;
+            if (bird.g.position.distanceTo(PV.set(BATH[0], restY, BATH[1])) < .12) { bird.phase = 'sit'; api.sfx('pop'); }
+          } else if (bird.phase === 'sit') {
+            bird.g.position.y = restY + Math.sin(t * 3) * .02;
+            bird.wings[0].rotation.z *= .9; bird.wings[1].rotation.z *= .9;
+            if (birdT < 1.2) { bird.phase = 'out'; api.sfx('whoosh'); }
+          } else {
+            bird.g.position.y += dt * 3; bird.g.position.x += dt * 2.5;
+            bird.wings[0].rotation.z = Math.sin(t * 26) * .8; bird.wings[1].rotation.z = -Math.sin(t * 26) * .8;
+            if (birdT <= 0) bird.g.visible = false;
+          }
+        }
+      }
+
+      // --- level scenery updates
+      if (patch) patch.update(dt, t);
+      if (fireflies) fireflies.update(t);
 
       // --- dandelion fluff drifts (faster in wind)
       { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3();
@@ -713,11 +831,21 @@ startGame({
         trailIM.instanceMatrix.needsUpdate = true;
         if (trailIM.instanceColor) trailIM.instanceColor.needsUpdate = true; }
 
-      // --- bed flowers sway gently
+      // --- bed flowers sway gently; in the finale they pop open in a wave from the bee
+      if (wave.on) wave.t += dt;
       if (bedFlowerIM) {
         for (let i = 0; i < bedFlowerData.length; i++) { const fd = bedFlowerData[i];
+          let s = fd.hs;
+          if (wave.on) {
+            if (!fd.waved && Math.hypot(fd.x - wave.x, fd.z - wave.z) < wave.t * 9) {
+              fd.waved = true; fd.waveT = 0;
+              if (wave.bursts < 9) { wave.bursts++;
+                api.burst(PV.clone().set(fd.x, fd.y + .6, fd.z), [0xff7ab6, 0xffd23f, 0xb98aff, 0x6ab7ff], 6); }
+            }
+            if (fd.waved) { fd.waveT += dt; s *= 1 + Math.sin(Math.min(1, fd.waveT * 2.2) * Math.PI) * .9; }
+          }
           QQ.setFromEuler(EE.set(fd.tx + Math.sin(t * 1.4 + fd.ph) * .07, fd.ry, fd.tz + Math.cos(t * 1.1 + fd.ph) * .07));
-          PV.set(fd.x, fd.y, fd.z); SV.set(1, fd.hs, 1);
+          PV.set(fd.x, fd.y, fd.z); SV.set(1, s, 1);
           bedFlowerIM.setMatrixAt(i, M4.compose(PV, QQ, SV)); }
         bedFlowerIM.instanceMatrix.needsUpdate = true; }
 
