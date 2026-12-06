@@ -7,6 +7,10 @@ import { makeBuildingGhosts } from './ghosts.js';
 import { makeCars, makeBirds } from './streets.js';
 import { buildRooftopDetails } from './rooftops.js';
 import { makeChibi } from '../../shared/toys.js';
+import { startMusic } from '../../shared/music.js';
+
+// one background-music instance for the whole game; stopped when a level is rebuilt
+let music = null;
 
 // Splashy Copter: fly a cute round red helicopter over a toy city and put out rooftop fires.
 // Grid: 5x5 blocks, pitch 8 (5-wide buildings, 3-wide roads). Copter flies at y = 8.
@@ -74,7 +78,13 @@ const mergeArcs = (THREE, arcs) => {
 startGame({
   id: 'splashy-copter', title: 'Splashy Copter', icon: '🚁', action: '💧', levels,
   build(api, level, levelIndex) {
+    if (music) { music.stop(); music = null; }        // never leave an old level's music running
     const { scene } = api;
+    // gentle background music: starts on the first tap/keys during play
+    const mood = level.evening ? 'cozy' : 'happy';
+    const startBg = () => {
+      if (!music && api.playing && api.audio) music = startMusic(api.audio, { mood });
+    };
     const S = (c, opts = {}) => new THREE.MeshStandardMaterial({ color: c, ...opts });
     // little synthesized slides/glides (the engine's api.audio, null until first tap)
     const blip = (f0, f1, dur, type = 'sine', vol = .12, when = 0) => {
@@ -83,7 +93,7 @@ startGame({
       o.type = type;
       o.frequency.setValueAtTime(f0, t0);
       o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
-      g.gain.setValueAtTime(vol, t0);
+      g.gain.setValueAtTime(Math.min(vol, .1), t0);   // never louder than the background music
       g.gain.exponentialRampToValueAtTime(.001, t0 + dur);
       o.connect(g); g.connect(ac.destination);
       o.start(t0); o.stop(t0 + dur + .02);
@@ -532,6 +542,7 @@ startGame({
     let rollT = 0;
     const ROLL_DUR = .8;
     api.onTap(ray => {
+      startBg();
       if (rollT <= 0 && ray.intersectObject(copter, true).length) {
         rollT = ROLL_DUR;
         blip(300, 1400, .7, 'sine', .1);
@@ -615,7 +626,7 @@ startGame({
     let loopT = 0, pilotWaveT = 2;
     const LOOP_DUR = 1.8;
     const loopStart = new THREE.Vector3(), loopDir = new THREE.Vector3(0, 0, 1);
-    const honk = when => { blip(370, 370, .2, 'square', .16, when); blip(466, 466, .2, 'square', .13, when + .02); };
+    const honk = when => { blip(370, 370, .2, 'square', .1, when); blip(466, 466, .2, 'square', .08, when + .02); };
     // ---------- sounds: soft looping "shhh" while spraying + crackling fires when close ----------
     let noiseBuf = null, sprayNodes = null;
     const getNoise = () => {
@@ -677,6 +688,7 @@ startGame({
 
     return {
       update(dt, input) {
+        if (input.actionPressed || input.action || Math.abs(input.x) + Math.abs(input.y) > .01) startBg();
         if (loopT > 0) {
           // happy victory loop: a little vertical circle, nose pitching all the way round
           loopT = Math.max(0, loopT - dt);
@@ -823,7 +835,7 @@ startGame({
               if (cat.cool <= 0 && cat.jumpY === 0 &&
                 Math.abs(sx - cat.x) < 1.4 && Math.abs(sz - cat.z) < 1.4) {
                 cat.vy = 4.5; cat.cool = 1.6;
-                blip(850, 480, .25, 'triangle', .16);            // meow slide
+                blip(850, 480, .25, 'triangle', .1);            // meow slide
                 blip(600, 900, .12, 'triangle', .1, .22);
               }
             }
@@ -911,6 +923,7 @@ startGame({
                 }
                 api.sfx('star');
                 api.melody(big ? [659, 784, 988, 1319, 1568, 2093] : [880, 1175, 1568], .08);        // PERFECT splash chime
+                if (music) { music.note(.9); setTimeout(() => music && music.note(.9), 140); }   // two quick notes in the music
                 sprayRainbowT = big ? 2.6 : 1.5; sprayRainbowBoost = big ? 1.9 : 1;
                 sprayRainbow.visible = true;   // rainbow in the spray!
               } else {
@@ -1091,6 +1104,7 @@ startGame({
           loopDir.set(Math.sin(copter.rotation.y), 0, Math.cos(copter.rotation.y));
           celebrate = levelIndex === levels.length - 1 ? 3.2 : 2.4; fwT = 0;
           honk(0); honk(.5);
+          if (music) [0, 160, 320].forEach(d => setTimeout(() => music && music.note(.9), d));   // three notes: level complete!
           pilot.cheer();
         }
       },

@@ -5,6 +5,9 @@ import { makeFamily } from './family.js';
 import { makeHills, makeClouds, makeTrees, makeFences, makeRocks, makePebbles, makeFlowers, makeDirtPath, findDirtShortcut,
   makeBarn, makeCow, makePin, makeChevrons, roadPath, roadCurve, makeRoad } from './scenery.js';
 import { levels } from './levels.js';
+import { startMusic } from '../../shared/music.js';
+
+let music = null; // the one background-music instance (module-level, stopped in build())
 
 const EMOJI = { milk: '🥛', eggs: '🥚', hay: '🌾' };
 const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a };
@@ -12,6 +15,7 @@ const CRATE_COLORS = { milk: 0xffffff, eggs: 0xffe9b0, hay: 0xd8b04a };
 startGame({
   id: 'moo-moo-delivery', title: 'Moo-Moo Delivery', icon: '🚚', action: '📯', levels,
   build(api, level, index) {
+    if (music) { music.stop(); music = null; } // only ONE music instance alive
     const { scene } = api;
     scene.background = new THREE.Color(level.evening ? 0xff9950 : 0x9fd3f5);
     // warm golden-hour light: low sun + blue sky / grass-green bounce
@@ -334,11 +338,12 @@ startGame({
         house.bubble.add(it);
       });
       if (!house.remaining) { house.bubble.visible = false; house.ring.visible = false; } // order complete: retire the bubble & ring
-      if (item.slosh < .4) { // PERFECT delivery: golden sparkle ring + 3-note jingle
+      if (item.slosh < .4) { // PERFECT delivery: golden sparkle ring + 3-note jingle + two music notes
         delivPerfect++;
         goldRing(house.ringPos);
         api.burst(house.ringPos.clone().setY(1), [0xffd700, 0xffee88, 0xffffff], 40);
         api.melody([659, 784, 988], .12);
+        if (music) { music.note(.9); setTimeout(() => music && music.note(.9), 150); }
       } else if (item.slosh > .7) { // wobbly crate: family still smiles, milk splats on the ground
         put(scene, SPH, mat(0xf4f8ff), house.ringPos.x, .17, house.ringPos.z, 1.3, .03, 1); // milk puddle
         api.burst(house.ringPos.clone().setY(1), 0xffffff, 12);
@@ -354,7 +359,10 @@ startGame({
       if (mooCd <= 0) { moo(); mooCd = 1; }
       hud = remaining.map(c => EMOJI[c.type]).join('');
       api.setHud(hud);
-      if (!remaining.length) api.win();
+      if (!remaining.length) {
+        if (music) [0, 1, 2].forEach(i => setTimeout(() => music && music.note(.9), i * 170)); // three-note victory phrase
+        api.win();
+      }
     }
 
     // ----- sounds -----
@@ -363,12 +371,13 @@ startGame({
       const ac = api.audio; if (!ac) return;
       const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
       o.type = 'sawtooth'; o.frequency.setValueAtTime(140, t); o.frequency.linearRampToValueAtTime(90, t + .5);
-      g.gain.setValueAtTime(.15, t); g.gain.exponentialRampToValueAtTime(.001, t + .6);
+      g.gain.setValueAtTime(.09, t); g.gain.exponentialRampToValueAtTime(.001, t + .6);
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .6);
     };
     const flap = () => api.melody([900, 1200], .05, 'square');
     api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
     api.onTap((ray) => { // tap: cows moo & spin, sheep hop, everything else goes "flap"
+      if (!music && api.audio) music = startMusic(api.audio, { mood: level.evening ? 'cozy' : 'happy' });
       const cowHit = ray.intersectObjects(cows.map(c => c.mesh), true)[0];
       if (cowHit) {
         let o = cowHit.object;
@@ -392,6 +401,9 @@ startGame({
       update(dt, input) {
         // HUD: one emoji per item still to deliver — set every frame so it's never empty
         api.setHud(remaining.map(c => EMOJI[c.type]).join(''));
+        // background music starts on the first tap/key (input) once audio is unlocked
+        if (!music && api.audio && (Math.hypot(input.x, input.y) > .05 || input.actionPressed))
+          music = startMusic(api.audio, { mood: level.evening ? 'cozy' : 'happy' });
         // --- driving: joystick is camera-relative (up = drive straight ahead) ---
         const mag = Math.hypot(input.x, input.y);
         if (mag > .05) {
@@ -587,7 +599,7 @@ startGame({
               const ac = api.audio;
               if (ac) { const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
                 o.type = 'sawtooth'; o.frequency.setValueAtTime(320, t); o.frequency.linearRampToValueAtTime(240, t + .3);
-                g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
+                g.gain.setValueAtTime(.09, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
                 o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .35); }
               baaCd = .5;
             }
